@@ -7,7 +7,7 @@
 #include <conjkit/orbital_fleet.hpp>
 #include <conjkit/encounter.hpp>
 #include <conjkit/methods.hpp>
-#include "../core/encounter_arithmetic.hpp"
+#include "pair_geometry.hpp"
 #include "../screening/fleet/visit_support.hpp"
 
 #include <algorithm>
@@ -19,24 +19,7 @@
 
 namespace conjkit::pair_screen {
 namespace {
-using namespace encounter::detail;
-
-/// @brief Count TAI nanoseconds without signed overflow across the origin.
-/// @param first Earlier instant.
-/// @param last Later instant.
-/// @return Nonnegative duration in integer nanoseconds.
-std::uint64_t elapsed(Instant first, Instant last) {
-    return std::uint64_t(last.tai_ns) - std::uint64_t(first.tai_ns);
-}
-
-/// @brief Subtract integer epochs before converting a local offset to binary64.
-/// @param origin Local time origin.
-/// @param t Epoch on the grid.
-/// @return Signed difference in nanoseconds.
-double delta_ns(Instant origin, Instant t) {
-    return t >= origin ? static_cast<double>(elapsed(origin, t))
-                       : -static_cast<double>(elapsed(t, origin));
-}
+using namespace detail;
 
 /// @brief Convert a dyadic fraction of an analyzed slab to an outward integer bound.
 /// @param grid Common sample grid.
@@ -56,46 +39,6 @@ Instant endpoint(std::span<const Instant> grid, schedule::detail::Point point, b
         if (!upper && residual < 0.) --ns;
     }
     return {grid[i].tai_ns + ns};
-}
-
-/// @brief Retain interpolation residuals until the subtraction of geocentric states.
-struct State {
-    Row<3> position{}; ///< Position in the common inertial frame, in meters.
-    Row<3> velocity{}; ///< Derivative of the selected interpolant, in meters per second.
-};
-
-/// @brief Evaluate the original source stencil to avoid differentiating rounded short subarcs.
-/// @param arc Normalized arc supporting the query.
-/// @param origin Integer midpoint of the enclosing TCA bracket.
-/// @param offset_ns Signed fractional nanoseconds from that midpoint.
-/// @return Inertial state on the source chord or Hermite cubic.
-State sample(const trajectory::Arc& arc, Instant origin, double offset_ns) {
-    const auto& stencil = arc.state;
-    const Wide ns = static_cast<double>(elapsed(stencil.begin, stencil.end));
-    const auto time = Wide{delta_ns(stencil.begin, origin)} + offset_ns;
-    const auto u = time / ns;
-    const auto seconds = time / 1.e9;
-    const auto dt = ns / 1.e9;
-    const auto& [p, q] = stencil.samples;
-    State value;
-    for (unsigned k = 0; k < 3; ++k) {
-        const Wide x = p.position_m[k], dx = Wide{q.position_m[k]} - x;
-        if (arc.profile == trajectory::Profile::linear) {
-            value.position[k] = x + u * dx;
-            value.velocity[k] = dx / dt;
-            continue;
-        }
-        if (offset_ns == delta_ns(origin, stencil.end)) {
-            value.position[k] = q.position_m[k];
-            value.velocity[k] = q.velocity_mps[k];
-            continue;
-        }
-        const Wide a = p.velocity_mps[k], b = q.velocity_mps[k];
-        const auto c = 3. * dx - dt * (2. * a + b), d = dt * (a + b) - 2. * dx;
-        value.position[k] = x + seconds * a + u * u * (c + u * d);
-        value.velocity[k] = a + u * (2. * c + 3. * u * d) / dt;
-    }
-    return value;
 }
 
 /// @brief Nominal geometry at one epoch inside the certified minimum bracket.
@@ -167,42 +110,6 @@ std::optional<Point> estimate(const trajectory::Ledger& ledger, TcaWindow bracke
     return {};
 }
 
-/// @brief Resolve secondary minus primary along primary radial, transverse and normal axes.
-/// @param primary Reference state on the nominal path.
-/// @param delta Relative position in meters.
-/// @return RTN displacement, absent for undefined or poorly conditioned axes.
-std::optional<Vec3> rtn(const State& primary, Vec3 delta) {
-    const auto length = [](const Row<3>& x) { return std::hypot(x[0].hi, x[1].hi, x[2].hi); };
-    const auto r = length(primary.position), v = length(primary.velocity);
-    if (!std::isnormal(r) || !std::isnormal(v)) return {};
-    const auto radial = normalized(primary.position, r);
-    const auto h = perpendicular(radial, normalized(primary.velocity, v));
-    if (!(inner(h, h).hi > std::numeric_limits<double>::epsilon())) return {};
-    const auto normal = normalized(h);
-    const Row<3> d{delta[0], delta[1], delta[2]};
-    return Vec3{inner(d, radial).hi, inner(d, perpendicular(normal, radial)).hi,
-                inner(d, normal).hi};
-}
-
-/// @brief Convert a trajectory support status to a stable diagnostic.
-/// @param status Original state or covariance bracket status.
-/// @return Static identifier, or an empty string for usable support.
-std::string_view reason(trajectory::Status status) {
-    static constexpr std::string_view names[]{"",
-                                              "outside_product",
-                                              "gap",
-                                              "outside_usable_window",
-                                              "outside_validity",
-                                              "unsupported_frame",
-                                              "unsupported_interpolation",
-                                              "spacing_limit",
-                                              "missing_covariance",
-                                              "invalid_covariance",
-                                              "arithmetic_range"};
-    static_assert(std::size(names) == unsigned(trajectory::Status::arithmetic_range) + 1);
-    return names[unsigned(status)];
-}
-
 /// @brief Preserve why the diagnostic cannot isolate a single minimum.
 /// @param issue Original minimum diagnosis.
 /// @return Static identifier for the unresolved visit.
@@ -233,7 +140,7 @@ std::string_view covariance(const trajectory::Track& track, std::size_t i, doubl
     const auto& arc = track.arcs[i];
     if (arc.profile != trajectory::Profile::cubic) return "linear_interpolation";
     if (arc.covariance_status != trajectory::Status::available)
-        return reason(arc.covariance_status);
+        return status_reason(arc.covariance_status);
     const auto& cov = arc.covariance;
     if (offset_ns < delta_ns(body.epoch, cov.begin) || offset_ns > delta_ns(body.epoch, cov.end))
         return "outside_window";
@@ -265,9 +172,10 @@ static_assert(keys.size() == unsigned(Method::principal_circle) + 1);
 /// @brief Preserve each estimator's outcome independently of the other results.
 /// @param row One record from the ordered comparison.
 /// @param[out] pc_value Destination for a successful probability.
+/// @param[out] details Optional comparison row for numerical diagnostics.
 /// @return An empty string or the reason the calculation did not produce an estimate.
-std::string_view extract(const methods::Record& row,
-                         std::optional<CollisionProbability>& pc_value) {
+std::string_view extract(const methods::Record& row, std::optional<CollisionProbability>& pc_value,
+                         Estimate* details = nullptr) {
     if (!row.outcome) {
         const auto& error = row.outcome.error();
         if (const auto* e = std::get_if<pc::Error>(&error))
@@ -281,12 +189,26 @@ std::string_view extract(const methods::Record& row,
         }
         return "invalid_method";
     }
+    const auto record = [&](const auto& value, bool fallback) {
+        pc_value = CollisionProbability{value.probability};
+        if (details) {
+            details->evaluations = value.evaluations;
+            details->refinement_delta = value.refinement_delta;
+            details->adaptive_fallback = fallback;
+        }
+    };
     std::visit(
         [&](const auto& value) {
-            if constexpr (requires { value.probability; })
-                pc_value = CollisionProbability{value.probability};
-            else if constexpr (requires { value.estimate.probability; })
-                pc_value = CollisionProbability{value.estimate.probability};
+            if constexpr (requires {
+                              value.probability;
+                              value.evaluations;
+                          })
+                record(value, false);
+            else if constexpr (requires {
+                                   value.estimate.probability;
+                                   value.fallback;
+                               })
+                record(value.estimate, value.fallback);
         },
         *row.outcome);
     return pc_value ? "" : "invalid_method";
@@ -343,8 +265,10 @@ std::string_view probability(const trajectory::Ledger& ledger, const Request& re
                                       {request.minimum_speed_mps, std::max(left, right)});
     if (!p) return encounter::error_name(p.error()).substr(std::string_view{"encounter."}.size());
     if (p->offset_s < -left || p->offset_s > right) return "outside_window";
+    visit.plane = p->plane;
     const std::span<const Method> selected =
         request.method ? std::span{&*request.method, 1} : std::span{request.methods};
+    if (selected.empty()) return {};
     std::array<methods::Request, keys.size()> plan{};
     std::array<methods::Record, keys.size()> rows{};
     for (std::size_t i = 0; i < selected.size(); ++i)
@@ -355,7 +279,7 @@ std::string_view probability(const trajectory::Ledger& ledger, const Request& re
     if (request.method) return extract(rows[0], visit.pc);
     for (std::size_t i = 0; i < selected.size(); ++i) {
         auto& estimate = visit.estimates[i];
-        estimate.reason = extract(rows[i], estimate.pc);
+        estimate.reason = extract(rows[i], estimate.pc, &estimate);
     }
     return {};
 }
@@ -388,6 +312,8 @@ Visit characterize(const trajectory::Ledger& ledger, const orbital_fleet::Pair& 
             visit.exit = *TcaWindow::between(endpoint(grid, core->end, false), visit.end);
     }
     visit.pc_reason = request.method ? "unresolved_tca" : "not_requested";
+    const bool project = request.prepare_plane || request.method || !request.methods.empty();
+    if (project) visit.plane_reason = "unresolved_tca";
     visit.estimates.reserve(request.methods.size());
     for (const auto method : request.methods)
         visit.estimates.push_back({method, {}, "unresolved_tca"});
@@ -417,8 +343,9 @@ Visit characterize(const trajectory::Ledger& ledger, const orbital_fleet::Pair& 
         visit.velocity_mps = relative.velocity_mps;
         visit.speed_mps = speed;
     }
-    if (request.method || !visit.estimates.empty()) {
+    if (project) {
         const auto why = probability(ledger, request, radius, t, *point, visit);
+        visit.plane_reason = visit.plane ? "" : why;
         if (request.method)
             visit.pc_reason = why;
         else if (!why.empty())
@@ -449,9 +376,10 @@ std::string_view gap(const orbital_fleet::Record& row) {
     case unresolved:
         return "unresolved_contact";
     case fleet::Status::gap:
-        if (row.primary_status != trajectory::Status::available) return reason(row.primary_status);
+        if (row.primary_status != trajectory::Status::available)
+            return status_reason(row.primary_status);
         if (row.secondary_status != trajectory::Status::available)
-            return reason(row.secondary_status);
+            return status_reason(row.secondary_status);
         return "missing_motion_bounds";
     case hit:
     case outside:

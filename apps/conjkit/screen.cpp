@@ -3,7 +3,8 @@
  * @brief Parse direct and YAML pair screens and dispatch the numerical service.
  * @author Watson
  */
-#include "screen.hpp"
+#include "screen_input.hpp"
+#include "advanced_pc.hpp"
 #include "json.hpp"
 #include "yaml_fields.hpp"
 #include <iostream>
@@ -15,6 +16,7 @@ using pair_screen::Method;
 using yaml::Field;
 
 /// @brief Print only the switches applicable to the selected command.
+/// @param command Trajectory subcommand whose usage is requested.
 void usage(std::string_view command) {
     const bool batch = command == "catalog" || command == "compare-trajectories";
     if (command == "screen")
@@ -27,8 +29,10 @@ conjkit screen encounter.yaml [--json] [--out NEW_DIR]
             << R"(conjkit pc A.oem B.oem --primary-radius-m M --secondary-radius-m M --independent [options]
 conjkit pc encounter.yaml [--methods LIST] [--json] [--out NEW_DIR]
 
+  --method auto                Select a local estimator and report eligibility
   --methods LIST               Ordered list (default foster,elrod,disk,principal_circle)
-                               All methods share one encounter plane per visit.
+                               Also mc, orbital, ephemeris or all. Separate quantities.
+  --trials N --seed N          Fixed Monte Carlo controls (defaults 8192 and 1)
 )";
     if (command == "catalog") std::cout << "conjkit catalog A.oem --against DIR [options]\n";
     if (command == "compare-trajectories")
@@ -43,6 +47,10 @@ Both paths must represent the same object. Each comparison uses the three-way ov
   --against DIR                Read CSV, OEM, XML and KVN files directly in DIR
   --radii FILE                 YAML secondary radii keyed by OEM ID or CSV stem
                                Use instead of a uniform --secondary-radius-m.
+  --sort file|pc|miss|tca      Order results (Pc descending, miss or time ascending)
+  --review                     Prioritize unresolved coverage, new visits and missing Pc
+  --top N                      Limit console rows only, preserving unresolved evidence
+  --jobs N --progress          Bound workers (default 1) and show ETA on stderr
   A member named B.csv or B.oem may have a B_cov.csv covariance file.
 )";
     if (command != "screen")
@@ -57,6 +65,12 @@ Both paths must represent the same object. Each comparison uses the three-way ov
         << R"(  --max-gap-s S                Maximum original sample spacing in seconds (default 60)
   --frame GCRF|EME2000         CSV frame or required OEM frame (CSV default GCRF)
   --independent                Assert independent Gaussian errors for local plane Pc
+  --start TIME --stop TIME     Requested interval in UTC or shared elapsed seconds
+  --require-full-coverage      Treat clipped coverage as incomplete
+  --config FILE                Read reusable defaults and command options
+  --explain                    Show assumptions and reasons for missing results
+  --quiet                      Suppress routine text and progress
+  --html | --open              Save offline HTML with --out, optionally open it
 )";
     if (command != "pc")
         std::cout
@@ -83,34 +97,17 @@ constexpr std::array names{"disk", "elrod", "foster", "principal_circle"};
 constexpr std::array ids{"conjkit.pc.disk", "conjkit.pc.elrod", "conjkit.pc.foster.circle",
                          "conjkit.pc.principal_circle"};
 
+} // namespace
 /// @brief Reject methods that require a different statistical model or output quantity.
 /// @param text Short name or registry ID.
 /// @return Requested plane method without substitution.
-Method method(std::string_view text) {
+Method parse_method(std::string_view text) {
     for (std::size_t i = 0; i < names.size(); ++i)
         if (text == names[i] || text == ids[i]) return static_cast<Method>(i);
     fail(2, "unsupported screen Pc method, use disk, elrod, foster or principal_circle");
 }
 
-/// @brief Translate common inertial axes without rotating inputs.
-/// @param name Exact frame designation.
-/// @return Recognized frame.
-ReferenceFrame frame(std::string_view name) {
-    if (name == "GCRF") return ReferenceFrame::gcrf;
-    if (name == "EME2000") return ReferenceFrame::eme2000;
-    fail(2, "expected GCRF or EME2000");
-}
-
-/// @brief Require a positive gap representable in integer nanoseconds.
-/// @param seconds Maximum original spacing in SI seconds.
-/// @return Exact resolution supported by the trajectory ledger.
-std::chrono::nanoseconds gap(double seconds) {
-    const double ns = seconds * 1.e9;
-    if (!(ns >= 1. && ns <= 0x1p53) || std::round(ns) / 1.e9 != seconds)
-        fail(2, "max_gap_s must be a positive whole number of nanoseconds up to 2^53 ns");
-    return std::chrono::nanoseconds{std::llround(ns)};
-}
-
+namespace {
 /// @brief Bind the probability policy without inventing independence.
 /// @param[out] o Application settings.
 /// @param policy Whether local Pc availability affects completion.
@@ -123,7 +120,7 @@ void policy(Options& o, std::string_view policy, std::string_view selected) {
     if (policy != "when_available" && policy != "required")
         fail(2, "compute_pc must be when_available, required or never");
     o.require_pc = policy == "required";
-    o.request.method = selected.empty() ? Method::disk : method(selected);
+    o.request.method = selected.empty() ? Method::disk : parse_method(selected);
 }
 
 /// @brief Load a separate object-radius catalog keyed by unique object ID.
@@ -185,26 +182,13 @@ void configure(const std::filesystem::path& path, Options& o) {
            a.keys.contains("pc_method") ? a["pc_method"].text() : "");
 }
 
-/// @brief Parse an ordered set of estimators. Aliases count as the same method.
-std::vector<Method> methods(std::string_view list) {
-    std::vector<Method> selected;
-    while (true) {
-        const auto end = list.find(',');
-        const auto next = method(list.substr(0, end));
-        if (std::ranges::find(selected, next) != selected.end())
-            fail(2, "duplicate probability method");
-        selected.push_back(next);
-        if (end == list.npos) return selected;
-        list.remove_prefix(end + 1);
-    }
-}
-
 /// @brief Split positional files from options, rejecting repeated or missing arguments.
 struct Arguments {
     std::vector<std::string> files;           ///< Positional input paths, in order.
     std::map<std::string, std::string> flags; ///< Named options, consumed once.
 
     /// @brief Parse the command tokens before interpreting any paths.
+    /// @param args Command options and positional arguments.
     explicit Arguments(std::span<const std::string> args) {
         for (std::size_t i = 0; i < args.size(); ++i) {
             const auto& key = args[i];
@@ -213,7 +197,8 @@ struct Arguments {
                 continue;
             }
             std::string value = "true";
-            if (key != "--json" && key != "--independent") {
+            if (key != "--json" && key != "--independent" && key != "--require-full-coverage" &&
+                key != "--html" && key != "--explain" && key != "--review" && key != "--progress") {
                 if (++i == args.size() || args[i].empty() || args[i].starts_with("--"))
                     fail(2, "missing value for " + key);
                 value = args[i];
@@ -223,7 +208,24 @@ struct Arguments {
     }
 };
 
+/// @brief Enforce positive bounds on worker, sample and rendering budgets.
+/// @param key Option name for diagnostics.
+/// @param value Base-ten input token.
+/// @param low Inclusive lower limit.
+/// @param high Inclusive upper limit.
+/// @return Validated unsigned value.
+std::uint64_t count(const std::string& key, const std::string& value, std::uint64_t low,
+                    std::uint64_t high) {
+    Field field;
+    field.path = key;
+    field.value = value;
+    return field.integer(low, high);
+}
+
 /// @brief Consume directory options, leaving the common input and screening settings.
+/// @param[in,out] args Parsed command with catalog-specific options removed on return.
+/// @param compare Whether a proposed primary is also required.
+/// @return Selected members, controls and optional proposal.
 Catalog directory(Arguments& args, bool compare) {
     Catalog targets;
     auto path = args.flags.extract("--against");
@@ -244,10 +246,27 @@ Catalog directory(Arguments& args, bool compare) {
         targets.radii = read_radii(node.mapped());
         if (targets.radii->empty()) fail(2, "empty secondary radius catalog");
     }
+    if (auto node = args.flags.extract("--jobs"); node)
+        targets.jobs = count(node.key(), node.mapped(), 1, 256);
+    if (auto node = args.flags.extract("--top"); node)
+        targets.top = count(node.key(), node.mapped(), 1, SIZE_MAX);
+    targets.progress = args.flags.erase("--progress");
+    if (auto order = args.flags.extract("--sort"); order) {
+        targets.sort = order.mapped();
+        if (targets.sort != "file" && targets.sort != "miss" && targets.sort != "pc" &&
+            targets.sort != "tca")
+            fail(2, "expected --sort file, miss, pc or tca");
+        if (args.flags.contains("--review")) fail(2, "choose --review or --sort");
+    }
+    if (args.flags.erase("--review")) targets.sort = "review";
     return targets;
 }
 
 /// @brief Apply direct trajectory options shared by all four commands.
+/// @param[in,out] o Destination for paths, physical properties and screen limits.
+/// @param args Remaining options and original file arguments.
+/// @param command Subcommand controlling the supported options and default radius.
+/// @param batch Whether the secondary comes from a directory.
 void direct(Options& o, const Arguments& args, std::string_view command, bool batch) {
     o.objects[0].ephemeris = args.files[0];
     if (!batch) o.objects[1].ephemeris = args.files[1];
@@ -303,6 +322,13 @@ void bind_radii(Options& o) {
                 "or equivalent input settings");
 }
 
+Options read_pair(const std::filesystem::path& path) {
+    Options options;
+    configure(path, options);
+    bind_radii(options);
+    return options;
+}
+
 std::string_view method_id(pair_screen::Method method) {
     return ids.at(static_cast<std::size_t>(method));
 }
@@ -315,7 +341,7 @@ pair_screen::Result evaluate(const Options& options, const Inputs& inputs) {
 
 bool complete(const Options& o, const pair_screen::Result& r) {
     if (!r.complete || r.contact == pair_screen::Decision::indeterminate) return false;
-    if (!o.require_pc) return true;
+    if (!o.require_pc || !o.selection.empty()) return true;
     if (!o.request.methods.empty()) {
         return !r.visits.empty() && std::ranges::all_of(r.visits, [&](const auto& v) {
             return v.estimates.size() == o.request.methods.size() &&
@@ -334,14 +360,36 @@ int run(std::string_view command, std::span<const std::string> tokens) {
     Options o;
     o.json = args.flags.erase("--json") != 0;
     if (auto node = args.flags.extract("--out"); node) o.output = node.mapped();
+    o.html = args.flags.erase("--html");
+    if (o.html && !o.output) fail(2, "--html and --open need --out NEW_DIR");
+    o.explain = args.flags.erase("--explain");
+    if (auto node = args.flags.extract("--start"); node) o.window.start = node.mapped();
+    if (auto node = args.flags.extract("--stop"); node) o.window.stop = node.mapped();
+    o.window.require_full = args.flags.erase("--require-full-coverage");
+    if (o.window.require_full && o.window.start.empty() && o.window.stop.empty())
+        fail(2, "--require-full-coverage needs --start or --stop");
     if (command == "catalog" || command == "compare-trajectories") {
         auto targets = directory(args, command == "compare-trajectories");
         direct(o, args, command, true);
         return run_catalog(std::move(o), std::move(targets));
     }
-    std::string selection = "foster,elrod,disk,principal_circle";
     if (command == "pc") {
-        if (auto node = args.flags.extract("--methods"); node) selection = node.mapped();
+        o.pc_command = true;
+        o.selection = "foster,elrod,disk,principal_circle";
+        if (auto node = args.flags.extract("--method"); node) {
+            if (args.flags.contains("--methods") || node.mapped().contains(','))
+                fail(2, "use --method NAME or --methods LIST");
+            o.selection = node.mapped();
+        }
+        if (auto node = args.flags.extract("--methods"); node) o.selection = node.mapped();
+        if (auto node = args.flags.extract("--trials"); node) {
+            o.trials = count(node.key(), node.mapped(), 1, 1000000);
+            o.sampling_controls = true;
+        }
+        if (auto node = args.flags.extract("--seed"); node) {
+            o.seed = count(node.key(), node.mapped(), 0, UINT64_MAX);
+            o.sampling_controls = true;
+        }
     }
     if (args.files.size() == 1) {
         if (!args.flags.empty())
@@ -354,14 +402,17 @@ int run(std::string_view command, std::span<const std::string> tokens) {
     if (command == "pc") {
         if (!o.request.method) fail(2, "pc conflicts with compute_pc=never");
         o.request.method.reset();
-        o.request.methods = methods(selection);
         o.require_pc = true;
+        select_methods(o);
     }
     bind_radii(o);
-    const auto inputs = load_inputs(o.objects, o.max_gap);
+    const auto inputs = load_inputs(o.objects, o.max_gap, o.window, o.orbital);
     const auto result = evaluate(o, inputs);
-    const bool finished = complete(o, result);
-    report(o, inputs, result, finished);
+    bool finished = complete(o, result) && (!o.window.require_full || inputs.full);
+    std::string text, analysis;
+    if (!o.selection.empty()) analysis = advanced(o, inputs, result, finished, text);
+    report(o, inputs, result, finished, analysis);
+    if (!o.json && !text.empty()) std::cout << text << '\n';
     return finished ? 0 : 4;
 }
 } // namespace conjkit::case_io::pair

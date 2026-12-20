@@ -1,0 +1,885 @@
+<!doctype html>
+<!-- @file viewer.html
+@brief Offline encounter, fleet and message review. All labels are inert text.
+@author Watson -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Conjkit · Encounter review</title>
+<style>
+:root{--ink:#132f40;--hint:#476475;--rule:#d4dee4;--blue:#11648d;--orange:#b14d17;--teal:#08766c;--red:#ad2844;--paper:#fff;--wash:#eff4f6}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--wash);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header>div,footer{max-width:1360px;padding:0 clamp(14px,3vw,42px);margin:auto}
+header{background:#122f40;color:white;border-bottom:4px solid #37b3a5}
+header>div,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header>div{padding-block:15px}
+header strong{font-size:22px;letter-spacing:-.6px}
+header span{color:#c5d8e3;font-size:13px}
+header button{border-color:#608092;background:none;color:white;margin-left:auto}
+h1{font-size:clamp(22px,2.4vw,31px);line-height:1.3;margin:22px 0 8px;overflow-wrap:anywhere}
+h2{font-size:18px;line-height:1.4;margin:0 0 8px}
+p{margin:6px 0;color:var(--hint);overflow-wrap:anywhere}
+small,footer,.note{font-size:13px;color:var(--hint)}
+button,input,select{font:inherit;color:inherit;border:1px solid #a5b9c5;background:white;border-radius:5px;padding:6px 11px}
+button,select{cursor:pointer}button:hover,tr[tabindex]:hover{background:#e3f2f5;color:#123e56}
+input[type=range]{padding:0;accent-color:var(--blue);flex:1;min-width:100px}
+section,.panel,.metrics{border:1px solid var(--rule);border-radius:8px;margin:14px 0;background:white}
+section,.panel{padding:17px 20px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:14px 0}
+.grid>.panel{margin:0}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));overflow:hidden}
+.metrics div{padding:12px 18px;border-left:1px solid var(--rule)}
+.metrics b{display:block;font-size:20px;font-weight:600;overflow-wrap:anywhere}
+.metrics small{display:block;letter-spacing:.05em;text-transform:uppercase;font-size:11px;font-weight:650}
+.warn{border-left:4px solid var(--orange);padding:9px 14px;background:#fff4e6;color:#733509}
+.ok{color:var(--teal);font-weight:650}
+.scroll{overflow:auto;max-height:395px;margin-top:8px}
+table{border-collapse:separate;border-spacing:0;text-align:right;white-space:nowrap;width:100%;font-size:13px}
+td,th{border-bottom:1px solid #e2eaee;padding:9px 10px}
+td:first-child,th:first-child{text-align:left}
+th{color:#395368;background:#f1f6f8;position:sticky;top:0;z-index:1}
+th[tabindex],tr[tabindex]{cursor:pointer}
+tr.selected{background:#def2ef;color:#064f4a}
+svg{width:100%;height:auto;display:block;overflow:visible;font:12px system-ui,sans-serif;color:var(--ink)}
+svg text{fill:currentColor}
+svg.drag{cursor:grab;touch-action:none}
+.legend{display:flex;gap:15px;flex-wrap:wrap;margin-top:7px}
+.legend span{font-size:12px;font-weight:620;border-top:2px solid currentColor;padding-top:3px}
+.controls{margin:14px 0}
+footer{padding-block:18px 34px}
+#detail{scroll-margin-top:12px}
+@media(max-width:840px){.grid{grid-template-columns:1fr}.panel,section{padding:12px}header span{display:none}.metrics{grid-template-columns:1fr 1fr}.metrics b{font-size:16px}.row{gap:9px}input{max-width:100%}}
+@media print{body{background:white;font-size:11px}.controls,button{display:none}header{background:white;color:var(--ink)}.grid{grid-template-columns:1fr 1fr}.panel,section,.metrics{break-inside:avoid}.scroll{overflow:visible;max-height:none}table{font-size:9px;white-space:normal}td,th{padding:4px}svg{font-size:14px}}
+</style>
+<header><div><strong>conjkit</strong><span>Ground research &nbsp; / &nbsp; Offline review</span><button id="print">Print / Save PDF</button></div></header>
+<main><div id="summary"></div><div id="detail"></div></main>
+<footer>For ground research only. The analysis covers the supplied data and model. Missing values are shown as —. Local probabilities cannot be added across separate visits.</footer>
+<script id="source" type="application/json">__CONJKIT_DATA__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.querySelector("#source").textContent);
+const summary = document.querySelector("#summary"), detail = document.querySelector("#detail");
+const colors = ["#12658f", "#bd5018", "#067469", "#883c76"], finite = Number.isFinite;
+const num = (v, n = 5) => finite(v) ? String(+v.toPrecision(n)) : "—";
+const prob = v => finite(v) ? v === 0 ? "0" : v.toExponential(5) : "—";
+const seconds = (time, origin) =>
+    time != null && origin != null ? Number(BigInt(time) - BigInt(origin)) * 1e-9 : null;
+const stamp = (t, basis) => t == null ? "—" :
+    basis === "elapsed"               ? num(seconds(t, "0"), 12) + " s" :
+                                        t + " ns TAI";
+const tca = (p, v) => v?.tca_estimate_utc || stamp(v?.tca_estimate_ns, p.time_basis);
+const label = x => String(x ?? "—").replaceAll("_", " ");
+const make = (parent, tag, content, cls) => {
+  const node = document.createElement(tag);
+  if (content != null) node.textContent = String(content);
+  if (cls) node.className = cls;
+  parent.append(node);
+  return node;
+};
+
+/** @brief Group related figures or tables under their own heading. */
+function panel(parent, title) {
+  const p = make(parent, "div", null, "panel");
+  make(p, "h2", title);
+  return p;
+}
+
+/** @brief Display labeled values, preserving zeros and absent estimates. */
+function metrics(parent, items) {
+  const row = make(parent, "div", null, "metrics");
+  for (const [key, value] of items) {
+    const cell = make(row, "div");
+    make(cell, "small", key);
+    make(cell, "b", value ?? "—");
+  }
+}
+
+/** @brief Attach a button to a local view operation. */
+function action(parent, text, fn) {
+  const b = make(parent, "button", text);
+  b.onclick = fn;
+  return b;
+}
+
+/** @brief Choose one recorded item using its original array index. */
+function select(parent, name, options, fn) {
+  const l = make(parent, "label", name + "  "), s = make(l, "select");
+  options.forEach((v, i) => {
+    const el = make(s, "option", v);
+    el.value = i;
+  });
+  s.onchange = () => fn(+s.value);
+  return s;
+}
+
+/** @brief Support both pointer and keyboard selection. */
+function clickable(n, fn) {
+  n.tabIndex = 0;
+  n.onclick = fn;
+  n.onkeydown = e => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      fn();
+    }
+  };
+}
+
+/** @brief Build a scrollable table with optional row selection and column sorting. */
+function table(parent, headers, values, click, sort) {
+  const t = make(make(parent, "div", null, "scroll"), "table");
+  const row = make(make(t, "thead"), "tr");
+  headers.forEach((s, i) => {
+    const th = make(row, "th", s + (sort ? " ↕" : ""));
+    if (sort) clickable(th, () => sort(i));
+  });
+  const body = make(t, "tbody");
+  values.forEach((r, i) => {
+    const tr = make(body, "tr");
+    r.forEach(v => make(tr, "td", v ?? "—"));
+    if (click)
+      clickable(tr, () => {
+        for (const other of body.rows) other.classList.remove("selected");
+        tr.classList.add("selected");
+        click(i);
+      });
+  });
+  return body;
+}
+
+/** @brief Add a vector graphic element with inert text labels. */
+function svg(parent, tag, attrs = {}, content) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, val] of Object.entries(attrs)) el.setAttribute(key, val);
+  if (content != null) el.textContent = content;
+  parent.append(el);
+  return el;
+}
+
+/** @brief Match series labels to the plot colors. */
+function legend(parent, series) {
+  const l = make(parent, "div", null, "legend");
+  series.forEach((s, i) => {
+    make(l, "span", s).style.color = colors[i % colors.length];
+  });
+}
+
+/** @brief Find finite bounds and expand nearly constant data for display. */
+function span(values, zero = false) {
+  let lo = zero ? 0 : Infinity, hi = zero ? 0 : -Infinity;
+  for (const v of values)
+    if (finite(v)) {
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    }
+  if (!finite(lo)) return [0, 1];
+  if (hi - lo <= Math.abs(lo) * 1e-6) {
+    const d = Math.abs(lo) * .1 || 1;
+    lo -= d;
+    hi += d;
+  }
+  return [lo, hi];
+}
+
+/** @brief Draw SVG data series and return a movable time cursor. Gaps split the path. */
+function plot(parent, series, xTitle, yTitle, opts = {}) {
+  const points = series.flatMap(s => s[1].filter(p => p && finite(p[0]) && finite(p[1])));
+  if (!points.length) {
+    make(parent, "p", "No supported samples in the selected interval.");
+    return null;
+  }
+  const [lo, hi] = opts.revisions ? [1, opts.revisions] : span(points.map(p => p[0]));
+  let [bottom, top] = span(points.map(p => p[1]), opts.zero);
+  if (opts.bars) {
+    bottom = 0;
+    top = Math.ceil(top / 4) * 4;
+  }
+  const x = v => 78 + 435 * (v - lo) / (hi - lo), y = v => 210 - 177 * (v - bottom) / (top - bottom);
+  const s =
+      svg(parent, "svg", {viewBox: "0 0 550 263", role: "img", "aria-label": yTitle + " by " + xTitle});
+  const axis = (x1, y1, x2, y2, c = "#dfe8ed") => svg(s, "line", {x1, y1, x2, y2, stroke: c});
+  svg(s, "text", {x: 12, y: 16, "font-weight": 600}, yTitle);
+  for (let i = 0; i <= 4; i++) {
+    const u = lo + (hi - lo) * i / 4, v = bottom + (top - bottom) * i / 4;
+    axis(78, y(v), 513, y(v));
+    svg(s, "text", {x: 70, y: y(v) + 4, "text-anchor": "end"}, num(v, 3));
+    if (!opts.revisions) svg(s, "text", {x: x(u), y: 230, "text-anchor": "middle"}, num(u, 4));
+  }
+  if (opts.revisions) {
+    const steps = Math.min(5, hi - 1);
+    for (let i = 0; i <= steps; i++) {
+      const u = Math.round(1 + i * (hi - 1) / steps);
+      svg(s, "text", {x: x(u), y: 230, "text-anchor": "middle"}, u);
+    }
+  }
+  axis(78, 33, 78, 210, "#75919d");
+  axis(78, 210, 513, 210, "#75919d");
+  svg(s, "text", {x: 295, y: 255, "text-anchor": "middle"}, xTitle);
+  series.forEach(([name, rows], i) => {
+    let path = "", pen = false;
+    for (const p of rows) {
+      if (!p || !finite(p[0]) || !finite(p[1])) {
+        pen = false;
+        continue;
+      }
+      const [u, v, tip] = p, c = colors[i % colors.length];
+      if (opts.bars)
+        svg(s, "rect", {x: x(u) - 11, y: y(v), width: 22, height: Math.max(0, y(0) - y(v)), fill: c});
+      else if (!opts.scatter)
+        path += (pen ? "L" : "M") + x(u) + "," + y(v) + " ";
+      pen = true;
+      if (opts.scatter || opts.revisions || (!opts.bars && rows.length <= 40)) {
+        const dot = svg(s, "circle", {
+          cx: x(u),
+          cy: y(v),
+          r: opts.scatter ? (i === 0 && series.length > 1 ? 8 : 4.5) : 3,
+          fill: c
+        });
+        svg(dot, "title", {}, tip || name + " · " + num(u) + " / " + num(v, 7));
+        if (opts.choose) clickable(dot, () => opts.choose(p[3]));
+      }
+    }
+    if (path)
+      svg(s, "path", {
+        d: path,
+        fill: "none",
+        "pointer-events": "none",
+        stroke: colors[i % colors.length],
+        "stroke-width": 2,
+        "stroke-dasharray": i === 1 ? "6 3" :
+            i === 2                 ? "2 3" :
+                                      "none"
+      });
+  });
+  if (series.length > 1) legend(parent, series.map(s => s[0]));
+  const cursor = axis(78, 33, 78, 210, "#8e4050");
+  cursor.style.display = "none";
+  return t => {
+    cursor.style.display = t < lo || t > hi ? "none" : "";
+    cursor.setAttribute("x1", x(t));
+    cursor.setAttribute("x2", x(t));
+  };
+}
+
+/** @brief Draw covariance contours and the combined hard-body circle on equal axes. */
+function plane(parent, v, radius) {
+  const p = v?.plane;
+  if (!p || !finite(radius)) {
+    make(
+        parent, "p",
+        "No projected covariance. Check the hard-body radii, independent error assumption and covariance support at closest approach.");
+    return;
+  }
+  const [a, b] = p.mean_m, angle = .5 * Math.atan2(2 * p.xy_m2, p.xx_m2 - p.yy_m2);
+  if (!v.principal_sigma_m) {
+    make(parent, "p", "No supported principal-axis estimate for this covariance.");
+    return;
+  }
+  const [major, minor] = v.principal_sigma_m;
+  const limit = Math.max(radius, Math.hypot(a, b) + 3 * major) * 1.09, scale = 133 / limit;
+  const s = svg(
+      parent, "svg",
+      {viewBox: "0 0 460 327", role: "img", "aria-label": "Encounter plane with equal spatial scales"});
+  for (let i = -2; i <= 2; i++) {
+    const u = i * 64;
+    svg(s, "path",
+        {d: "M" + (230 + u) + " 17v266 M97 " + (150 + u) + "h266", stroke: i ? "#dce6eb" : "#78919d"});
+    svg(s, "text", {x: 230 + u, y: 302, "text-anchor": "middle"}, num(u / scale, 3));
+    svg(s, "text", {x: 86, y: 154 - u, "text-anchor": "end"}, num(u / scale, 3));
+  }
+  const g = svg(s, "g", {transform: "translate(230 150) scale(" + scale + " " + (-scale) + ")"});
+  for (const k of [3, 2, 1])
+    svg(g, "ellipse", {
+      cx: a,
+      cy: b,
+      rx: k * major,
+      ry: k * minor,
+      transform: "rotate(" + angle * 180 / Math.PI + " " + a + " " + b + ")",
+      stroke: colors[0],
+      fill: "#165e9212",
+      "vector-effect": "non-scaling-stroke"
+    });
+  svg(g, "circle", {
+    cx: 0,
+    cy: 0,
+    r: radius,
+    fill: "#cb542b48",
+    stroke: colors[1],
+    "vector-effect": "non-scaling-stroke"
+  });
+  svg(g, "circle", {cx: a, cy: b, r: 3 / scale, fill: colors[0]});
+  svg(s, "text", {x: 230, y: 324, "text-anchor": "middle"}, "Encounter axes (m)");
+  legend(parent, ["1, 2, 3 σ covariance contours", "Combined radius"]);
+  make(
+      parent, "p",
+      "Principal standard deviations " + num(major) + " m and " + num(minor) + " m. Equal axis scales.",
+      "note");
+}
+
+/** @brief Rotate the sampled three-dimensional path and synchronize the time plots. */
+function trajectory(parent, p, v) {
+  const samples = p.trace?.filter(Boolean);
+  if (!samples?.length) {
+    make(parent, "p", "This result has no sampled trajectory.");
+    return;
+  }
+  const grid = make(parent, "div", null, "grid");
+  const orbit = panel(grid, "Relative trajectory · " + p.frame);
+  const chart = panel(grid, "Primary RTN frame");
+  const range = panel(grid, "Center distance");
+  const speed = panel(grid, "Relative speed");
+  const at = seconds(v?.tca_estimate_ns, p.begin_ns);
+  const origin = at ?? 0,
+        title = at == null ? "Time from overlap start (s)" : "Time from estimated TCA (s)";
+  const column = (name, fn) => [name, p.trace.map(r => r && [r[0] - origin, fn(r)])];
+  const distance = r => Math.hypot(r[1], r[2], r[3]);
+  const curves = [
+    plot(
+        chart, ["Radial", "Transverse", "Normal"].map((name, i) => column(name, r => r[i + 5])), title,
+        "Displacement (m)"),
+    plot(range, [column("Range", distance)], title, "Range (m)", {zero: true}),
+    plot(speed, [column("Speed", r => r[4])], title, "Speed (m/s)")
+  ];
+  const s = svg(orbit, "svg", {
+    viewBox: "0 0 540 275",
+    class: "drag",
+    role: "img",
+    "aria-label": "Rotatable secondary position relative to the primary"
+  });
+  const controls = make(orbit, "div", null, "row controls");
+  let index = samples.reduce(
+      (best, r, i) => Math.abs(r[0] - origin) < Math.abs(samples[best][0] - origin) ? i : best, 0);
+  const start = index;
+  let yaw = .55, pitch = .4, zoom = 1, drag = null, timer = null;
+  const button = action(controls, "Play", () => {
+    if (timer !== null) {
+      stop();
+      return;
+    }
+    if (index === samples.length - 1) index = 0;
+    button.textContent = "Pause";
+    timer = setInterval(() => {
+      if (!orbit.isConnected || index >= samples.length - 1) {
+        stop();
+        return;
+      }
+      index++;
+      draw();
+    }, 70);
+  });
+
+  /** @brief End playback when the user seeks or the view changes. */
+  function stop() {
+    clearInterval(timer);
+    timer = null;
+    button.textContent = "Play";
+  }
+  const slider = make(controls, "input");
+  slider.type = "range";
+  slider.min = 0;
+  slider.max = samples.length - 1;
+  slider.setAttribute("aria-label", "Trajectory sample");
+  slider.oninput = () => {
+    stop();
+    index = +slider.value;
+    draw();
+  };
+  action(controls, at == null ? "Start" : "TCA", () => {
+    stop();
+    index = start;
+    draw();
+  });
+  const view = make(orbit, "div", null, "row controls");
+  make(view, "small", "Drag to rotate");
+  action(view, "−", () => {
+    zoom = Math.max(.25, zoom / 1.5);
+    draw();
+  });
+  action(view, "+", () => {
+    zoom = Math.min(128, zoom * 1.5);
+    draw();
+  });
+  action(view, "Reset view", () => {
+    yaw = .55;
+    pitch = .4;
+    zoom = 1;
+    draw();
+  });
+  const readout = make(orbit, "p");
+  const span = samples.reduce((m, r) => Math.max(m, distance(r)), p.combined_radius_m || 1);
+
+  /** @brief Rotate a 3D displacement and project orthographically to the display. */
+  function project(x, y, z, k) {
+    const u = x * Math.sin(yaw) + y * Math.cos(yaw);
+    return [
+      k * (x * Math.cos(yaw) - y * Math.sin(yaw)), k * (u * Math.sin(pitch) - z * Math.cos(pitch))
+    ];
+  }
+
+  /** @brief Refresh the visible data for the current controls. */
+  function draw() {
+    slider.value = index;
+    const r = samples[index], scale = zoom * 125 / span;
+    readout.textContent =
+        num(r[0] - origin, 7) + " s · " + num(distance(r), 7) + " m · " + num(r[4], 6) + " m/s";
+    for (const cursor of curves)
+      if (cursor) cursor(r[0] - origin);
+    s.replaceChildren();
+    s.style.overflow = "hidden";
+    const g = svg(s, "g", {transform: "translate(270 137)"});
+    const xy = r => project(r[1], r[2], r[3], scale);
+    if (p.combined_radius_m)
+      svg(g, "circle", {r: scale * p.combined_radius_m, stroke: colors[1], fill: "#c44f1725"});
+    svg(g, "path", {d: "M-5 0H5 M0 -5V5", stroke: colors[1], "stroke-width": 2});
+    let d = "", pen = false;
+    for (const row of p.trace) {
+      if (row) {
+        d += (pen ? "L" : "M") + xy(row).join(",") + " ";
+        pen = true;
+      } else
+        pen = false;
+    }
+    svg(g, "path", {d, stroke: colors[0], "stroke-width": 2, fill: "none"});
+    const [x, y] = xy(r);
+    svg(g, "line", {x2: x, y2: y, stroke: "#3c5869", "stroke-dasharray": "4 3"});
+    svg(g, "circle", {cx: x, cy: y, r: 6, fill: colors[0], stroke: "white", "stroke-width": 1.5});
+    const basis = svg(s, "g", {transform: "translate(52 55)"});
+    ["X", "Y", "Z"].forEach((name, i) => {
+      const [x, y] = project(+(i === 0), +(i === 1), +(i === 2), 32);
+      svg(basis, "line", {x2: x, y2: y, stroke: colors[i], "stroke-width": 2});
+      svg(basis, "text", {x: x * 1.28, y: y * 1.28 + 4, "text-anchor": "middle"}, name);
+    });
+    svg(s, "path", {d: "M422 249v6h92v-6", stroke: "#627c87", fill: "none"});
+    svg(s, "text", {x: 468, y: 245, "text-anchor": "middle"}, num(92 / scale, 3) + " m");
+  }
+  s.onpointerdown = e => {
+    drag = [e.clientX, e.clientY];
+    s.setPointerCapture(e.pointerId);
+  };
+  s.onpointermove = e => {
+    if (!drag) return;
+    yaw += (e.clientX - drag[0]) * .012;
+    pitch += (e.clientY - drag[1]) * .012;
+    drag = [e.clientX, e.clientY];
+    draw();
+  };
+  s.onlostpointercapture = () => {
+    drag = null;
+  };
+  draw();
+  legend(
+      orbit,
+      ["Secondary path", p.combined_radius_m ? "Primary origin and combined radius" : "Primary origin"]);
+  make(
+      chart, "p",
+      "Plots sample the interpolated states. Playback advances one display sample at a time. Distances and speeds use the full three-dimensional vectors.",
+      "note");
+}
+
+/** @brief Summarize the sampled covariance multipliers without interpolating a maximum. */
+function sensitivity(parent, v, radius) {
+  const grid = make(parent, "div", null, "grid");
+  plane(panel(grid, "Encounter plane"), v, radius);
+  const box = panel(grid, "Covariance scaling and dilution");
+  if (!v?.sweep) {
+    make(box, "p", "No supported projected disk calculation.");
+    return;
+  }
+  const values = v.sweep.filter(r => finite(r[1]));
+  const peak = values.reduce((best, r) => !best || r[1] > best[1] ? r : best, null);
+  plot(
+      box, [["Disk Pc", v.sweep.map(r => [Math.log2(r[0]), r[1], num(r[0]) + " × · " + prob(r[1])])]],
+      "log₂ covariance multiplier (0 = nominal)", "Disk Pc", {zero: true});
+  if (peak)
+    make(
+        box, "p",
+        "Highest sampled Pc " + prob(peak[1]) + " at " + num(peak[0]) +
+            " × covariance. Mean and radius held fixed.");
+  const nominal = v.sweep.find(r => r[0] === 1)?.[1];
+  const higher = finite(nominal) && values.some(r => r[0] < 1 && r[1] > nominal);
+  make(
+      box, "p",
+      higher                               ? "A smaller sampled covariance produces higher Pc." :
+          values.length === v.sweep.length ? "No increase at smaller sampled covariances." :
+                                             "Some scales are unavailable. Dilution is unresolved.",
+      "note");
+}
+
+/** @brief Report fixed-sample hit fractions and their confidence intervals. */
+function trials(parent, name, m) {
+  if (!m) return;
+  const card = panel(parent, name);
+  if (m.reason) make(card, "p", label(m.reason), "warn");
+  if (finite(m.fraction)) {
+    metrics(card, [
+      ["Hit fraction", prob(m.fraction)], ["Hits / trials", m.hits + " / " + m.trials],
+      [num(100 * m.confidence) + "% interval", m.interval.map(prob).join(" – ")], ["Seed", m.seed]
+    ]);
+    make(card, "p", "The interval describes sampling uncertainty under this model.", "note");
+  }
+  if (m.epoch_ns != null)
+    make(
+        card, "p",
+        "Reference epoch " + stamp(m.epoch_ns, parent.dataset.basis) + ". Model window " +
+            num(m.begin_s) + " to " + num(m.end_s) + " s relative to the epoch.");
+}
+
+/** @brief Compare local integrals and show the corresponding projected distribution. */
+function local(parent, p, v, i) {
+  const m = p.analysis?.local?.find(r => r.visit === i + 1);
+  const rows =
+      v.estimates ?? (p.pc_method ? [{method: p.pc_method, pc: v.pc, reason: v.pc_reason}] : []);
+  if (rows.length) {
+    const panelPc = panel(parent, "Local probability of collision");
+    if (p.analysis?.policy) make(panelPc, "p", p.analysis.policy);
+    table(panelPc, ["Integral", "Pc", "Evaluations", "Refinement Δ", "Status"], rows.map(r => {
+      const d = m?.diagnostics?.find(x => x.method === r.method);
+      return [
+        r.method.replace("conjkit.pc.", ""), prob(r.pc), d?.evaluations, prob(d?.refinement_delta),
+        r.reason                     ? label(r.reason) :
+            r.method === m?.selected ? "selected" :
+            d?.adaptive_fallback     ? "adaptive fallback" :
+                                       "computed"
+      ];
+    }));
+    if (finite(m?.absolute_spread))
+      make(
+          panelPc, "p",
+          "Absolute spread " + prob(m.absolute_spread) +
+              ". Refinement changes and differences between methods are numerical diagnostics.",
+          "note");
+    make(
+        panelPc, "p",
+        "A local estimate assumes approximately linear relative motion and constant Gaussian covariance over the encounter.",
+        "note");
+  }
+  trials(parent, "Projected Monte Carlo", m?.monte_carlo);
+  if (v.plane) sensitivity(parent, v, p.combined_radius_m);
+}
+
+/** @brief Present one screen, separating per-visit estimates from window measures. */
+function pair(parent, p, initial = 0) {
+  parent.dataset.basis = p.time_basis;
+  make(parent, "h1", p.objects.map(o => o.id).join("  /  "));
+  make(
+      parent, "p",
+      "Screen result · " + label(p.decision) + "   /   Physical spheres · " + label(p.nominal_contact) +
+          " · " + p.frame + " · " + (p.complete ? "complete" : "incomplete"),
+      p.complete && p.nominal_contact !== "contact" ? "ok" : "warn");
+  if (p.full_coverage === false)
+    make(parent, "p", "Coverage is incomplete. Restrict conclusions to supported intervals.", "warn");
+  const visits = p.visits;
+  const controls = make(parent, "div", null, "row controls");
+  const selected = make(parent, "div");
+
+  /** @brief Refresh the details for the selected record. */
+  function show(i) {
+    selected.replaceChildren();
+    const v = visits[i];
+    if (v) {
+      const local = p.analysis?.local?.find(r => r.visit === i + 1);
+      make(
+          selected, "p",
+          (v.confirmed ? "Confirmed visit" : "Possible visit") + " · Estimated TCA " + tca(p, v) +
+              (v.tca_reason ? " · " + label(v.tca_reason) : ""));
+      const facts = [
+        ["Miss distance (m)", num(v.miss_m, 7)], ["Relative speed (m/s)", num(v.relative_speed_mps, 7)],
+        ["Surface clearance (m)", num(v.surface_clearance_m)],
+        ["Combined radius (m)", num(p.combined_radius_m)]
+      ];
+      if (p.pc_method || local?.selected) facts.push(["Local Pc", prob(v.pc ?? local?.pc)]);
+      metrics(selected, facts);
+      if (v.pc_reason && v.pc_reason !== "not_requested")
+        make(selected, "p", "Local Pc · " + label(v.pc_reason), "warn");
+    } else
+      make(selected, "p", p.pc_reason ? label(p.pc_reason) : "No visits recorded within the screen.");
+    trajectory(selected, p, v);
+    if (v) local(selected, p, v, i);
+    if (v?.tca_ns)
+      make(
+          selected, "p",
+          "TCA bracket [" + (v.tca_utc ?? v.tca_ns.map(t => stamp(t, p.time_basis))).join(", ") + "]",
+          "note");
+  }
+  if (visits.length > 1)
+    select(
+        controls, "Visit",
+        visits.map((v, i) => (i + 1) + " · " + tca(p, v) + " · " + num(v.miss_m) + " m"), show)
+        .value = initial;
+  show(initial);
+  trials(parent, "Two-body orbital Monte Carlo · window contact", p.analysis?.orbital);
+  const flux = p.analysis?.ephemeris;
+  if (flux) {
+    const box = panel(parent, "Ephemeris integration");
+    metrics(box, [
+      ["Expected inward entries", prob(flux.expected_entries)], ["Evaluations", flux.evaluations],
+      ["Converged", flux.converged ? "yes" : "no"]
+    ]);
+    if (flux.reason) make(box, "p", label(flux.reason), "warn");
+    if (flux.underflow)
+      make(box, "p", "Numerical underflow occurred at one or more flux samples.", "warn");
+    make(box, "p", "Counts repeated entries and excludes initial occupancy. This count can exceed one.");
+  }
+  const box = panel(parent, "Coverage and assumptions");
+  const clock = t => stamp(t, p.time_basis);
+  if (p.requested_start_ns || p.requested_stop_ns)
+    make(
+        box, "p",
+        "Requested " + (p.requested_start_utc ?? clock(p.requested_start_ns)) + " to " +
+            (p.requested_stop_utc ?? clock(p.requested_stop_ns)));
+  make(
+      box, "p",
+      "Analyzed " + (p.begin_utc ?? clock(p.begin_ns)) + " to " + (p.end_utc ?? clock(p.end_ns)) +
+          " · Screening radius " + num(p.screen_radius_m) + " m · Error dependence " +
+          label(p.dependence));
+  table(
+      box, ["Object", "Radius (m)", "Intervals with covariance", "Source ID"],
+      p.objects.map(o => [o.id, num(o.radius_m), o.covariance_intervals, o.source_id]));
+  const c = p.coverage;
+  make(
+      box, "p",
+      c.intervals + " intervals · " + c.missing + " missing · " + c.unresolved + " unresolved · " +
+          c.faults + " faults");
+  if (p.gaps.length)
+    table(
+        box, ["Start", "Stop", "Reason"],
+        p.gaps.map(g => [clock(g.begin_ns), clock(g.end_ns), label(g.reason)]));
+  for (const line of [...p.explanations ?? [], ...p.analysis?.assumptions ?? []]) make(box, "p", line);
+}
+
+/** @brief Compare paths by member and display visits on a common time basis. */
+function catalog() {
+  const results = data.results, stats = data.summary ?? {}, compare = !!data.proposed_file;
+  make(summary, "h1", data.primary + " · " + (compare ? "Trajectory comparison" : "Catalog screening"));
+  make(
+      summary, "p",
+      data.nominal_file + (compare ? " / " + data.proposed_file : "") + " · " +
+          num(data.screen_radius_m) + " m screen");
+  const facts = [
+    ["Members", results.length], ["Confirmed visits", stats.confirmed_visits],
+    ["Unresolved visits", stats.unresolved_visits], ["Missing Pc", stats.missing_pc],
+    ["Incomplete", stats.incomplete_members], ["Clipped", stats.clipped_members]
+  ];
+  if (compare) facts.push(["Introduced", stats.introduced], ["Removed", stats.removed]);
+  metrics(summary, facts);
+  if (data.ignored?.length) make(summary, "p", "Ignored inputs · " + data.ignored.join(", "), "warn");
+  if (data.requested_start || data.requested_stop)
+    make(
+        summary, "p",
+        "Requested " + (data.requested_start || "earliest") + " to " +
+            (data.requested_stop || "latest"));
+  const records = results.flatMap(r => (compare ? ["nominal", "proposed"] : ["nominal"]).map(path => {
+    const p = r[path], visits = p?.visits ?? [];
+    const misses = visits.map(v => v.miss_m).filter(finite), pc = visits.map(v => v.pc).filter(finite);
+    return {
+      r,
+      p,
+      path,
+      visits,
+      values: [
+        r.id, r.file, path, r.change ?? p?.decision,
+        !p || !p.complete             ? "incomplete" :
+            p.full_coverage === false ? "clipped" :
+                                        "complete",
+        visits.length, misses.length ? misses.reduce((a, b) => Math.min(a, b)) : null,
+        pc.length ? pc.reduce((a, b) => Math.max(a, b)) : null,
+        visits.filter(v => v.pc_reason && v.pc_reason !== "not_requested").length
+      ]
+    };
+  }));
+
+  /** @brief Open the requested visit while retaining the catalog selection. */
+  function choose(record, visit = 0) {
+    detail.replaceChildren();
+    make(detail, "p", record.r.file + " · " + record.path);
+    if (record.p)
+      pair(detail, record.p, visit);
+    else
+      make(
+          detail, "p",
+          [record.r.error ?? "No usable coverage.", record.r.advice].filter(Boolean).join(" "), "warn");
+    detail.scrollIntoView();
+  }
+  const grid = make(summary, "div", null, "grid");
+  const timeline = panel(grid, "Encounter timeline");
+  const events = records.flatMap(r => r.visits.map((v, index) => ({r, v, index})));
+  const timed = events.filter(e => e.v.tca_estimate_ns != null && finite(e.v.miss_m));
+  if (!timed.length) make(timeline, "p", "No resolved closest approaches.");
+  for (const basis of new Set(timed.map(e => e.r.p.time_basis))) {
+    const rows = timed.filter(e => e.r.p.time_basis === basis);
+    const first = rows.reduce(
+        (t, e) => BigInt(e.v.tca_estimate_ns) < BigInt(t) ? e.v.tca_estimate_ns : t,
+        rows[0].v.tca_estimate_ns);
+    const series = (compare ? ["nominal", "proposed"] : ["nominal"])
+                       .map(
+                           path =>
+                               [path,
+                                rows.filter(e => e.r.path === path)
+                                    .map(
+                                        ({r, v, index}) =>
+                                            [seconds(v.tca_estimate_ns, first), v.miss_m,
+                                             r.r.id + " · " + path + " · " + tca(r.p, v) + " · " +
+                                                 num(v.miss_m) + " m",
+                                             {r, index}])]);
+    plot(
+        timeline, series, "Time from earliest TCA (s)", "Miss distance (m)",
+        {scatter: true, choose: e => choose(e.r, e.index), zero: true});
+    make(
+        timeline, "p",
+        "Origin " +
+            (rows.find(e => e.v.tca_estimate_ns === first).v.tca_estimate_utc ?? stamp(first, basis)) +
+            ". Points can overlap. Select a point or a table row for details.",
+        "note");
+  }
+  const risk = panel(grid, "Local Pc distribution");
+  const pcs = events.map(e => e.v.pc).filter(finite);
+  const positive = pcs.filter(x => x > 0);
+  if (positive.length) {
+    const bins = Array.from({length: 13}, (_, i) => [i - 12, 0]);
+    for (const pc of positive) bins[Math.max(0, Math.min(12, 12 + Math.floor(Math.log10(pc))))][1]++;
+    plot(
+        risk, [["Visits", bins]], "log₁₀ Pc · lower edge of decade", "Visits", {bars: true, zero: true});
+    make(risk, "p", "The first bar includes all positive Pc below 10⁻¹¹.", "note");
+  }
+  make(
+      risk, "p",
+      positive.length + " positive · " + (pcs.length - positive.length) + " zero · " +
+          (events.length - pcs.length) + " unavailable or skipped");
+  const box = panel(summary, "Screening results");
+  make(
+      box, "p",
+      "Each row summarizes a single path. Minimum miss and maximum Pc can occur at different visits.",
+      "note");
+  const search = make(box, "input");
+  search.type = "search";
+  search.placeholder = "Filter ID, file or status";
+  search.setAttribute("aria-label", search.placeholder);
+  const list = make(box, "div");
+  let key = -1, order = 1;
+
+  /** @brief Refresh the visible data for the current controls. */
+  function draw() {
+    list.replaceChildren();
+    const shown =
+        records.filter(r => r.values.join(" ").toLowerCase().includes(search.value.toLowerCase()));
+    if (key >= 0)
+      shown.sort((a, b) => {
+        const x = a.values[key], y = b.values[key];
+        return x == null ? +(y != null) : y == null ? -1 : order * (x < y ? -1 : x > y ? 1 : 0);
+      });
+    table(
+        list,
+        ["ID", "File", "Path", "Outcome", "Status", "Visits", "Min miss (m)", "Max Pc", "Missing Pc"],
+        shown.map(
+            r => r.values.map(
+                (v, i) => i === 6 ? num(v, 7) :
+                    i === 7       ? prob(v) :
+                    i === 3       ? label(v) :
+                                    v)),
+        i => choose(shown[i]), i => {
+          order = key === i ? -order : i === 7 ? -1 : 1;
+          key = i;
+          draw();
+        });
+  }
+  search.oninput = draw;
+  draw();
+}
+
+/** @brief Show provider and local evidence in creation order. */
+function messages() {
+  const rows = data.rows, history = data.command === "history", forecast = data.source === "predictions";
+  make(
+      summary, "h1",
+      history ? (forecast ? "Prediction history" : "CDM revision history") : "Conjunction data message");
+  if (!data.complete)
+    make(summary, "p", "Some results are unavailable. Review the status for each revision.", "warn");
+  let revisions;
+  if (history && rows.length > 1) {
+    const grid = make(summary, "div", null, "grid");
+    const sequence = key => rows.flatMap(
+        (r,
+         i) => [...(r.gap ? [null] : []), [i + 1, r[key], r.created_utc + " · " + num(r[key], 7), i]]);
+    const options = {choose: show, revisions: rows.length};
+    plot(
+        panel(grid, "Miss distance"), [["Miss", sequence("miss_m")]], "Revision", "Distance (m)",
+        options);
+    const card = panel(grid, "Probability of collision");
+    const series = [["Local", sequence("local_pc")], ["Provider", sequence("provider_pc")]].filter(
+        s => s[1].some(point => finite(point?.[1])));
+    const values = series.flatMap(s => s[1].map(r => r?.[1]).filter(finite));
+    const [low, high] = span(values);
+    const log = low > 0 && high / low >= 100;
+    if (log)
+      for (const [, points] of series)
+        for (const point of points)
+          if (finite(point?.[1])) point[1] = Math.log10(point[1]);
+    plot(card, series, "Revision", log ? "log₁₀ Pc" : "Pc", {...options, zero: !log});
+    if (series.length === 1) legend(card, [series[0][0]]);
+  }
+
+  /** @brief Refresh the details for the selected record. */
+  function show(i) {
+    const r = rows[i];
+    detail.replaceChildren();
+    if (revisions)
+      for (const tr of revisions.rows) tr.classList.toggle("selected", tr.sectionRowIndex === i);
+    make(detail, "h1", r.message_id ?? "Revision " + (i + 1));
+    make(detail, "p", [
+      r.originator, r.created_utc, "TCA " + (r.tca_utc ?? "—"), label(r.status)
+    ].filter(Boolean).join(" · "));
+    if (r.gap)
+      make(detail, "p", "The interval since the previous issue exceeds the configured limit.", "warn");
+    metrics(detail, [
+      ["Miss (m)", num(r.miss_m, 7)], ["Speed (m/s)", num(r.relative_speed_m_s, 7)],
+      ["Provider Pc", prob(r.provider_pc)], ["Local Pc", prob(r.local_pc)],
+      ["Local − provider", prob(r.pc_difference)]
+    ]);
+    if (r.screen) {
+      pair(detail, r.screen);
+      return;
+    }
+    if (r.objects?.length) {
+      const box = panel(detail, "Object uncertainty");
+      table(
+          box, ["Object", "ID", "Frame", "σ radial (m)", "σ transverse (m)", "σ normal (m)"],
+          r.objects.map(
+              o => [o.name, o.id, o.frame, ...(o.sigma_rtn_m ?? [null, null, null]).map(v => num(v))]));
+      make(
+          box, "p",
+          "Provider method " + label(r.provider_method) + " · Combined radius " + num(r.radius_m) +
+              " m · Local TCA correction " + num(r.local_tca_offset_s) + " s");
+      if (data.independent)
+        make(
+            box, "p",
+            "Local disk Pc assumes independent object errors. The provider may use different inputs and conventions.");
+    }
+    if (r.plane) sensitivity(detail, r, r.radius_m);
+  }
+  if (history) {
+    const box = panel(summary, "Revisions by creation time");
+    revisions = table(
+        box,
+        [
+          "Created (UTC)", "Δ issue (s)", "TCA (UTC)", "Δ TCA (s)", "Miss (m)", "Provider Pc",
+          "Local Pc", "Status"
+        ],
+        rows.map(
+            r =>
+                [r.created_utc, num(r.creation_gap_s), r.tca_utc, num(r.tca_shift_s), num(r.miss_m),
+                 prob(r.provider_pc), prob(r.local_pc), (r.gap ? "Gap · " : "") + label(r.status)]),
+        show);
+  }
+  for (const line of data.explanations ?? []) make(summary, "p", line);
+  if (rows.length) show(rows.length - 1);
+}
+document.querySelector("#print").onclick = () => window.print();
+if (data.results)
+  catalog();
+else if (data.rows)
+  messages();
+else
+  pair(detail, data);
+</script>
+</html>

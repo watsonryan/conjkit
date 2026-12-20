@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include "screen.hpp"
-#include "publication.hpp"
+#include "viewer.hpp"
 #include <algorithm>
 #include <iostream>
 #include <sstream>
@@ -76,13 +76,76 @@ std::string interval(const std::optional<TcaWindow>& time) {
 
 } // namespace
 
+std::string_view advice(std::string_view why) {
+    if (why.contains("covariance"))
+        return "Check for valid bracketing covariance on both objects in the state frame. Use "
+               "--primary-covariance and --secondary-covariance for separate series.";
+    if (why.contains("dependence") || why.contains("independent"))
+        return "Use --independent only when independent Gaussian errors are justified.";
+    if (why.contains("radius") || why.contains("radii"))
+        return "Provide physical radii in meters and a screen covering their sum.";
+    if (why.contains("spacing") || why.contains("gap"))
+        return "Check the original sample spacing with inspect. Supply denser samples or justify a "
+               "larger --max-gap-s.";
+    if (why.contains("frame"))
+        return "Supply matching inertial axes. --frame declares CSV axes and never rotates data.";
+    if (why.contains("slow"))
+        return "Relative motion may curve across the encounter. Review the speed and use a "
+               "supported orbital model.";
+    if (why.contains("linear"))
+        return "Include Cartesian velocities at each state for a local Pc estimate.";
+    if (why.contains("overlap") || why.contains("boundary") || why.contains("window"))
+        return "Extend the ephemerides across the requested interval and check the time origin.";
+    if (why.contains("unavailable input"))
+        return "Verify the file exists and is readable. YAML paths are relative to their document.";
+    if (why.contains("output")) return "Use a new directory under an existing writable parent.";
+    return "Inspect the input epochs and coverage, then check the numerical and model limits in "
+           "the trajectory guide.";
+}
+
+/// @brief Summarize assumptions and collect each distinct remedy once.
+/// @param o Selected statistical model and explanation flag.
+/// @param inputs Requested and actual temporal support.
+/// @param r Pair geometry and probability diagnostics.
+/// @return Applicable model notes and distinct checks for unresolved evidence.
+std::vector<std::string_view> explanations(const Options& o, const Inputs& inputs,
+                                           const ps::Result& r) {
+    std::vector<std::string_view> notes;
+    if (!o.explain) return notes;
+    notes.push_back(
+        "The screen tests nominal center distance. Physical contact uses the sum of both radii.");
+    if (o.request.independent &&
+        (o.request.method || !o.request.methods.empty() || o.request.prepare_plane))
+        notes.push_back("Local 2D Pc assumes independent Gaussian errors, nearly straight relative "
+                        "motion and nearly constant covariance at closest approach.");
+    const auto add = [&](std::string_view reason) {
+        if (reason.empty() || reason == "not_requested") return;
+        const auto hint = advice(reason);
+        if (std::ranges::find(notes, hint) == notes.end()) notes.push_back(hint);
+    };
+    if (!inputs.full) add("window");
+    for (const auto& gap : r.gaps)
+        add(gap.reason);
+    for (const auto& v : r.visits) {
+        add(v.pc_reason);
+        if (o.request.prepare_plane) add(v.plane_reason);
+        add(v.tca_reason);
+        for (const auto& e : v.estimates)
+            add(e.reason);
+    }
+    return notes;
+}
+
 /// @brief Write a complete machine-readable pair result.
 /// @param o Parsed settings.
 /// @param inputs Both normalized tracks.
 /// @param r Results over the overlap.
 /// @param complete Whether all required work succeeded.
+/// @param analysis Additional method evidence as JSON or an empty string.
 /// @return Pair result with a final newline.
-std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& r, bool complete) {
+/// @param catalog Skip plotting samples for catalog members with no visits.
+std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& r, bool complete,
+                      const std::string& analysis, bool catalog) {
     json::List objects, visits, gaps;
     const auto& req = o.request;
     const auto& ledger = inputs.ledger;
@@ -114,7 +177,7 @@ std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& 
             {"relative_velocity_mps", vector_json(v.velocity_mps)},
             {"relative_speed_mps", scalar(v.speed_mps)},
             {"rtn_m", vector_json(v.rtn_m)}};
-        if (req.methods.empty()) {
+        if (!o.pc_command) {
             row["pc"] = v.pc ? number(v.pc->value) : "null";
             row["pc_reason"] = v.pc ? "null" : q(v.pc_reason);
         } else {
@@ -124,6 +187,13 @@ std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& 
                                          {"pc", e.pc ? number(e.pc->value) : "null"},
                                          {"reason", e.pc ? "null" : q(e.reason)}}));
             row["estimates"] = json::list(estimates);
+        }
+        if (v.plane) {
+            const auto& p = *v.plane;
+            row["plane"] = obj({{"mean_m", json::list({number(p.mean_m[0]), number(p.mean_m[1])})},
+                                {"xx_m2", number(p.xx_m2)},
+                                {"xy_m2", number(p.xy_m2)},
+                                {"yy_m2", number(p.yy_m2)}});
         }
         if (!inputs.relative && v.tca) {
             const auto first = utc_label(v.tca->earliest()), last = utc_label(v.tca->latest());
@@ -141,7 +211,7 @@ std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& 
                             {"reason", q(g.reason)}}));
     const auto& c = r.coverage;
     json::Object data{
-        {"schema", q(req.methods.empty() ? "conjkit.screen/v1" : "conjkit.pc/v1")},
+        {"schema", q(!o.pc_command ? "conjkit.screen/v1" : "conjkit.pc/v1")},
         {"version", q(CONJKIT_VERSION)},
         {"objects", json::list(objects)},
         {"ledger_sha256", q(digest::hex(ledger.identity()))},
@@ -170,18 +240,40 @@ std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& 
         {"time_tolerance_s", number(req.refinement.tolerance_s)},
         {"visits", json::list(visits)},
         {"gaps", json::list(gaps)}};
-    if (req.methods.empty()) {
+    if (!o.pc_command) {
         data["pc_method"] = req.method ? q(method_id(*req.method)) : "null";
     } else {
         json::List names;
         for (auto method : req.methods)
             names.push_back(q(method_id(method)));
         data["methods"] = json::list(names);
-        if (r.visits.empty())
+        if (r.visits.empty() && (!req.methods.empty() || req.prepare_plane))
             data["pc_reason"] =
                 q(r.complete && r.decision == ps::Decision::outside ? "no_screening_visit"
                                                                     : "incomplete_screen");
     }
+    data["full_coverage"] = flag(inputs.full && r.complete);
+    if (!inputs.relative) {
+        const auto put_utc = [&](const char* key, Instant t) {
+            if (auto label = utc_label(t)) data[key] = q(*label);
+        };
+        put_utc("begin_utc", grid.front());
+        put_utc("end_utc", grid.back());
+        if (inputs.requested_start) put_utc("requested_start_utc", *inputs.requested_start);
+        if (inputs.requested_stop) put_utc("requested_stop_utc", *inputs.requested_stop);
+    }
+    data["require_full_coverage"] = flag(o.window.require_full);
+    if (inputs.requested_start)
+        data["requested_start_ns"] = integer(inputs.requested_start->tai_ns);
+    if (inputs.requested_stop) data["requested_stop_ns"] = integer(inputs.requested_stop->tai_ns);
+    if (!analysis.empty()) data["analysis"] = analysis;
+    if (o.explain) {
+        json::List notes;
+        for (auto line : explanations(o, inputs, r))
+            notes.push_back(q(line));
+        data["explanations"] = json::list(notes);
+    }
+    if (!catalog || !r.visits.empty()) data["trace"] = trace(inputs, r);
     return obj(data) + "\n";
 }
 
@@ -190,14 +282,20 @@ namespace {
 /// @param o Requested method.
 /// @param inputs Time basis.
 /// @param r All retained visits.
+/// @param analysis Supplemental method evidence, including the projected sampling rows.
 /// @return CSV including a header even if no visits were retained.
-std::string csv(const Options& o, const Inputs& inputs, const ps::Result& r) {
+std::string csv(const Options& o, const Inputs& inputs, const ps::Result& r,
+                const std::string& analysis) {
+    const bool sampled = o.request.prepare_plane;
+    const auto extra = sampled ? json::parse(analysis) : json::Document{};
     std::ostringstream out;
     out << "visit,time_basis,confirmed,begin_ns,end_ns,entry_lo_ns,entry_hi_ns,exit_lo_ns,exit_hi_"
            "ns,"
            "tca_lo_ns,tca_hi_ns,tca_estimate_ns,tca_offset_ns,tca_reason,miss_m,surface_clearance_"
            "m,vx_mps,vy_mps,vz_mps,"
-           "speed_mps,radial_m,transverse_m,normal_m,pc_method,pc,pc_reason\n";
+           "speed_mps,radial_m,transverse_m,normal_m,pc_method,pc,pc_reason";
+    if (sampled) out << ",hits,trials,seed,confidence,lower,upper";
+    out << '\n';
     const auto bounds = [&](const auto& w) {
         if (w)
             out << w->earliest().tai_ns << ',' << w->latest().tai_ns;
@@ -214,8 +312,7 @@ std::string csv(const Options& o, const Inputs& inputs, const ps::Result& r) {
         }
     };
     unsigned index{};
-    const auto write = [&](const ps::Visit& v, std::optional<ps::Method> method,
-                           const std::optional<CollisionProbability>& pc, std::string_view why) {
+    const auto geometry = [&](const ps::Visit& v) {
         out << index << ',' << (inputs.relative ? "elapsed" : "TAI_1970") << ','
             << flag(v.confirmed) << ',' << v.begin.tai_ns << ',' << v.end.tai_ns << ',';
         bounds(v.entry);
@@ -236,16 +333,37 @@ std::string csv(const Options& o, const Inputs& inputs, const ps::Result& r) {
         value(v.speed_mps);
         vec(v.rtn_m);
         out << ',';
+    };
+    const auto write = [&](const ps::Visit& v, std::optional<ps::Method> method,
+                           const std::optional<CollisionProbability>& pc, std::string_view why) {
+        geometry(v);
         if (method) out << method_id(*method);
         out << ',';
         if (pc) out << number(pc->value);
-        out << ',' << why << '\n';
+        out << ',' << why << (sampled ? ",,,,,," : "") << '\n';
     };
     for (const auto& v : r.visits) {
         ++index;
-        if (v.estimates.empty()) write(v, o.request.method, v.pc, v.pc_reason);
+        if (v.estimates.empty() && !sampled) write(v, o.request.method, v.pc, v.pc_reason);
         for (const auto& e : v.estimates)
             write(v, e.method, e.pc, e.reason);
+        if (sampled) {
+            geometry(v);
+            const auto& mc = extra["local"][index - 1]["monte_carlo"];
+            out << json::str(mc, "method");
+            for (auto name : {"fraction", "reason", "hits", "trials", "seed", "confidence"}) {
+                out << ',';
+                if (mc[name].IsString())
+                    out << json::str(mc, name);
+                else if (mc[name].IsNumber())
+                    out << json::dump(mc[name]);
+            }
+            if (mc["interval"].IsArray())
+                out << ',' << json::dump(mc["interval"][0]) << ',' << json::dump(mc["interval"][1]);
+            else
+                out << ",,";
+            out << '\n';
+        }
     }
     return out.str();
 }
@@ -263,12 +381,17 @@ void print(const Options& o, const Inputs& inputs, const ps::Result& r, bool com
         << decision(r.decision) << "   " << (complete ? "complete" : "incomplete") << '\n'
         << "Overlap [" << time(grid.front()) << ", " << time(grid.back()) << "]\n"
         << "Screen " << o.request.sphere.radius_m << " m";
+    if (!inputs.full) out << "   requested window clipped";
     if (r.combined) out << "   HBR " << r.combined->meters << " m   nominal " << contact(r);
+    if (inputs.requested_start || inputs.requested_stop)
+        out << "\nRequested ["
+            << (inputs.requested_start ? time(*inputs.requested_start) : "earliest") << ", "
+            << (inputs.requested_stop ? time(*inputs.requested_stop) : "latest") << "]";
     out << "\nIntervals " << r.coverage.total << "   missing " << r.coverage.missing
         << "   unresolved " << r.coverage.unresolved << "   faults " << r.coverage.faults << '\n';
     for (const auto& g : r.gaps)
         out << "  " << g.reason << " [" << time(g.begin) << ", " << time(g.end) << "]\n";
-    if (!o.request.methods.empty() && r.visits.empty())
+    if ((!o.request.methods.empty() || o.request.prepare_plane) && r.visits.empty())
         out << "No screening visit available for a local Pc comparison.\n";
     unsigned i{};
     for (const auto& v : r.visits) {
@@ -313,18 +436,23 @@ void print(const Options& o, const Inputs& inputs, const ps::Result& r, bool com
 } // namespace
 
 void report(const Options& options, const Inputs& inputs, const pair_screen::Result& result,
-            bool complete) {
-    const auto data = serialize(options, inputs, result, complete);
+            bool complete, const std::string& analysis) {
+    const auto data = (options.output || options.json)
+                          ? serialize(options, inputs, result, complete, analysis)
+                          : std::string{};
     if (options.output) {
-        Publication(*options.output)
-            .commit({{options.request.methods.empty() ? "screen.json" : "pc.json", data},
-                     {"encounters.csv", csv(options, inputs, result)},
-                     {"range.svg", plot(options, inputs, result)}});
+        publish_report(*options.output,
+                       {{!options.pc_command ? "screen.json" : "pc.json", data},
+                        {"encounters.csv", csv(options, inputs, result, analysis)},
+                        {"range.svg", plot(options, inputs, result)}},
+                       data, options.html);
     }
     if (options.json)
         std::cout << data;
     else {
         print(options, inputs, result, complete);
+        for (auto note : explanations(options, inputs, result))
+            std::cout << note << '\n';
         if (options.output) std::cout << "\nResults in " << options.output->string() << '\n';
     }
 }

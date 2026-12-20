@@ -142,6 +142,9 @@ jobs:
           python3 -B tests/study/cli.py "$PWD/relocated/bin/conjkit"
           python3 -B tests/screen_cli.py "$PWD/relocated/bin/conjkit"
           python3 -B tests/trajectory_commands.py "$PWD/relocated/bin/conjkit"
+          for test in operator geometry messages advanced_pc; do
+            python3 -B "tests/${test}_cli.py" "$PWD/relocated/bin/conjkit"
+          done
       - name: Check optional SP3 and SPK conversion
         if: matrix.mode == 'cli'
         run: |

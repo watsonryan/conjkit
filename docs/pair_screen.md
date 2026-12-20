@@ -25,6 +25,10 @@ A 30 m miss enters the screen and leaves 25 m of nominal surface clearance.
 Increasing the screening radius changes which visits are retained.
 The Pc integration uses the physical radius.
 
+Use [screening windows and catalog controls](operator.md#review-a-catalog)
+to limit the analysis interval, require complete coverage or rank results.
+For a minimum distance without choosing a screen, use [closest](geometry_cli.md).
+
 ## Trajectories and covariance
 
 Use one Earth-centered inertial frame and one time origin. Both series
@@ -121,14 +125,17 @@ command has no model for inter-object correlation.
 ```
 
 `pc` screens once and projects the covariance once per eligible visit.
-Each method receives the same plane and combined radius. The default
+Each local method receives the same plane and combined radius. The default
 order is `foster,elrod,disk,principal_circle`. With a [pair YAML](#save-a-configuration),
 the list replaces the single `pc_method` for this invocation. The YAML
-must allow Pc. Each requested estimate is required.
+must allow Pc. See [method selection](advanced_pc.md) for `--method auto`,
+`--methods all`, Monte Carlo and integration over the covered window.
 
 `--out NEW_DIR` writes `pc.json` with ordered `estimates` per visit,
-`encounters.csv` with one row per visit and method, `range.svg` and
-checksums. Exit 4 preserves available results if an estimator fails or
+`encounters.csv` with per-visit results, `range.svg` and checksums.
+Projected Monte Carlo rows include hits, trials, seed and interval limits.
+Window results belong to `pc.json` under `analysis`. Exit 4 preserves
+available results if a required estimator fails or
 no comparison can be made. With no visits, `no_screening_visit` means
 the trajectories stayed outside the screen. `incomplete_screen` means
 coverage was insufficient. Neither supplies a zero Pc.

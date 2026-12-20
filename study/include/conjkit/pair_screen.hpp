@@ -5,6 +5,7 @@
  */
 #pragma once
 #include <conjkit/orbital_fleet.hpp>
+#include <conjkit/plane.hpp>
 #include <conjkit/units.hpp>
 
 #include <expected>
@@ -44,6 +45,7 @@ struct Request {
     double minimum_speed_mps{1.};            ///< Minimum relative speed for a local plane estimate.
     screen::RefinementOptions refinement{1.e-6, 40, 8191}; ///< Per-interval work limits.
     std::vector<Method> methods{}; ///< Distinct ordered estimators, mutually exclusive with method.
+    bool prepare_plane{};          ///< Also support projection alone for external plane estimators.
 };
 
 /// @brief One comparison result at the same projected encounter as the other estimates.
@@ -51,6 +53,9 @@ struct Estimate {
     Method method;                          ///< Requested estimator.
     std::optional<CollisionProbability> pc; ///< Local probability when available.
     std::string_view reason{};              ///< Empty on success, otherwise the failure reason.
+    unsigned evaluations{}; ///< Completed quadrature nodes, zero for a closed form or no estimate.
+    double refinement_delta{}; ///< Final absolute change on success, never an error bound.
+    bool adaptive_fallback{};  ///< A fixed principal rule fell back to adaptive integration.
 };
 
 /// @brief One connected candidate, possibly containing multiple local extrema.
@@ -72,6 +77,8 @@ struct Visit {
     std::optional<CollisionProbability> pc; ///< Local probability for Request::method.
     std::string_view pc_reason{};           ///< Why the single estimate was omitted or unavailable.
     std::vector<Estimate> estimates{};      ///< One row for each entry in Request::methods.
+    std::optional<pc::Plane> plane{}; ///< Shared relative moments at the corrected local minimum.
+    std::string_view plane_reason{"not_requested"}; ///< Empty on successful preparation.
 };
 
 /// @brief Source or numerical issue affecting one interval.
@@ -94,8 +101,8 @@ struct Result {
 
 /// @brief Screen a normalized track pair in ledger order.
 /// @param ledger Two tracks with explicit motion bounds on one common time grid.
-/// @param request Leave both method selectors empty for geometry alone. A comparison shares one
-/// encounter plane for all methods at each visit.
+/// @param request Leave both selectors empty and prepare_plane false for geometry alone. A
+/// comparison shares one encounter plane for all methods at each visit.
 /// @return A geometric result even when optional statistical evidence is unavailable.
 [[nodiscard]] std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger,
                                                     const Request& request);

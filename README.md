@@ -7,12 +7,15 @@
 # conjkit
 
 Conjkit is a standalone C++23 library and command-line tool for satellite
-conjunction assessment. It reads CSV time series and Orbit Ephemeris Messages (OEMs).
+conjunction assessment. It reads CSV time series, Orbit Ephemeris Messages
+(OEMs) and Conjunction Data Messages (CDMs).
 
 | Command | Use it to |
 | --- | --- |
+| [`inspect`, `closest`](docs/geometry_cli.md) | Check a trajectory or find the minimum separation without choosing a threshold. |
 | [`screen`](#screen-two-trajectories) | Find the time, miss distance and relative speed of each close approach. |
-| [`pc`](#compare-pc-methods) | Compare local 2D collision probability (Pc) estimates. |
+| [`pc`](#compare-pc-methods) | Compare local collision probabilities (Pc), sample orbital contact or estimate entry counts. |
+| [`cdm`, `history`](docs/messages.md) | Review a provider message or compare revisions of one encounter. |
 | [`catalog`](#screen-a-catalog) | Screen one object against a directory of trajectories. |
 | [`compare-trajectories`](#compare-trajectories) | Identify conjunctions a proposed trajectory adds or removes. |
 
@@ -29,8 +32,12 @@ in a macOS or Linux shell.
 cmake --preset cli -DCONJKIT_DEPENDENCIES=FETCH
 cmake --build --preset cli --target conjkit_cli --parallel 2
 export PATH="$PWD/build/presets/cli:$PATH"
-conjkit --help
+conjkit demo --open
 ```
+
+The demo opens a self-contained report. Omit `--open` on a server.
+Run `conjkit init tracks` for editable inputs. See the [operator guide](docs/operator.md)
+for time windows, reusable settings, parallel catalogs and offline reports.
 
 The first configuration downloads [pinned parser sources](cmake/dependencies/fetch.cmake).
 For an offline build, use [installed parsers](docs/study.md#build-the-optional-application).
@@ -56,7 +63,8 @@ conjkit pc examples/screen/A.oem examples/screen/B.oem \
 The OEMs include covariance. With independent Gaussian errors and a 5 m
 combined radius, all four methods give **Pc ≈ 0.00169977** for this visit.
 Use local 2D Pc when relative motion is nearly straight and covariance
-changes negligibly during the encounter.
+changes negligibly during the encounter. Use [`--method auto` or `--methods all`](docs/advanced_pc.md)
+with `conjkit pc` to review method selection and uncertainty.
 
 ### Screen a catalog
 
@@ -79,8 +87,8 @@ Supply both paths with maneuvers already applied. In this example, shifting
 A by 2 km removes a 30 m approach to B and introduces a 30 m approach to C.
 Each comparison uses the time interval shared by both paths and the secondary.
 
-All four commands accept `--json` for standard output and `--out NEW_DIR`
-for saved reports. Exit code 4 means required results are incomplete.
+`screen`, `pc`, `catalog` and `compare-trajectories` accept `--json` for standard output and `--out NEW_DIR`
+for saved reports. Add `--html` to include the interactive viewer. Exit code 4 means required results are incomplete.
 The [trajectory guide](docs/pair_screen.md) covers CSV columns, frames,
 covariance files, individual radii and coverage gaps.
 

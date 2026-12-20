@@ -286,10 +286,31 @@ if(CONJKIT_BUILD_CLI)
     PRIVATE CONJKIT_COMPILER="${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}")
   conjkit_configure_target(conjkit_archive)
 
+  find_package(Threads REQUIRED)
+  set(CONJKIT_REVISION "source")
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+    execute_process(COMMAND git describe --always --dirty --abbrev=12
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE revision
+      OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(revision MATCHES "^[A-Za-z0-9._+-]+$")
+      set(CONJKIT_REVISION "${revision}")
+    endif()
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    examples/screen/A.oem examples/screen/B.oem examples/screen/encounter.yaml apps/conjkit/viewer.html)
+  file(READ examples/screen/A.oem CONJKIT_PRIMARY)
+  file(READ examples/screen/B.oem CONJKIT_SECONDARY)
+  file(READ examples/screen/encounter.yaml CONJKIT_PAIR)
+  file(READ apps/conjkit/viewer.html CONJKIT_VIEWER)
+  configure_file(apps/conjkit/resources.hpp.in generated/resources.hpp @ONLY)
   add_executable(conjkit_cli apps/conjkit/main.cpp apps/conjkit/reports.cpp
+                 apps/conjkit/commands.cpp apps/conjkit/viewer.cpp apps/conjkit/geometry.cpp
+                 apps/conjkit/messages.cpp apps/conjkit/advanced_pc.cpp apps/conjkit/visual_data.cpp
                  apps/conjkit/screen.cpp apps/conjkit/screen_input.cpp apps/conjkit/screen_report.cpp
                  apps/conjkit/screen_plot.cpp apps/conjkit/catalog.cpp)
-  target_link_libraries(conjkit_cli PRIVATE conjkit::case_io conjkit_archive yaml-cpp::yaml-cpp)
+  target_include_directories(conjkit_cli PRIVATE study "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  target_link_libraries(conjkit_cli PRIVATE conjkit::case_io conjkit_archive yaml-cpp::yaml-cpp
+                        conjkit::analysis Threads::Threads)
   set_target_properties(conjkit_cli PROPERTIES OUTPUT_NAME conjkit)
   conjkit_configure_target(conjkit_cli)
   install(TARGETS conjkit_cli RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
@@ -306,6 +327,11 @@ if(CONJKIT_BUILD_CLI)
     add_test(NAME cli.trajectories COMMAND "${Python3_EXECUTABLE}" -B
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/trajectory_commands.py" $<TARGET_FILE:conjkit_cli>)
     set_tests_properties(cli.study cli.screen cli.trajectories PROPERTIES LABELS "cli;review_regression")
+    foreach(name IN ITEMS operator geometry messages advanced_pc)
+      add_test(NAME cli.${name} COMMAND "${Python3_EXECUTABLE}" -B
+               "${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}_cli.py" $<TARGET_FILE:conjkit_cli>)
+      set_tests_properties(cli.${name} PROPERTIES LABELS "cli;review_regression")
+    endforeach()
   endif()
 endif()
 

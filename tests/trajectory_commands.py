@@ -11,10 +11,14 @@ import tempfile
 
 from screen_cli import reference
 
+## @brief Bundled trajectories, covariance samples and pair settings.
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "screen"
 
 
 ## @brief Run the same executable that a user installs, including its process exit status.
+# @param args Command and argument tokens before the JSON switch.
+# @param code Expected exit status.
+# @return Parsed result or diagnostic.
 def invoke(*args, code=0):
     result = subprocess.run([sys.argv[1], *map(str, args), "--json"], text=True,
                             capture_output=True, check=False)
@@ -23,6 +27,7 @@ def invoke(*args, code=0):
 
 
 ## @brief A 2 km offset removes the B visit and introduces a C visit at the same epoch.
+# @param tmp Temporary directory for the catalog, alternate trajectory and reports.
 def catalog(tmp):
     directory = tmp / "tracks"
     directory.mkdir()
@@ -74,6 +79,7 @@ def catalog(tmp):
 
 
 ## @brief Resolve each member's own uncertainty and radius and reject ambiguous sources.
+# @param tmp Temporary directory for catalog members and physical inputs.
 def members(tmp):
     directory = tmp / "catalog"
     directory.mkdir()
@@ -110,6 +116,7 @@ def members(tmp):
 
 
 ## @brief An OEM declaration must not change the default CSV axes of another input.
+# @param tmp Temporary directory for mixed-frame OEM and CSV inputs.
 def frames(tmp):
     directory = tmp / "eme"
     directory.mkdir()
@@ -125,6 +132,7 @@ def frames(tmp):
 
 
 ## @brief Compare a noncentral disk CDF against each named estimate at the same instant.
+# @param tmp Temporary directory for the saved method comparison.
 def probabilities(tmp):
     a, b = EXAMPLES / "A.oem", EXAMPLES / "B.oem"
     radii = ["--primary-radius-m", 2, "--secondary-radius-m", 3]
