@@ -17,6 +17,7 @@ complete samples.
 | Reproducible numerical checks | [Synthetic region and cross-build reports](../validation/README.md#portable-numerical-report) and [bounded row 45 study](../validation/rare_event.md) |
 | Ground review | [Original failures](Conjkit_Implementation_Plan.md#failure-to-test-map) and [follow-up tests](verification/141560e.md#integrated-rerun) |
 | Workbook and independent calculation | [Method coverage](coverage.md), [stage differences](#ground-review-comparisons) and [high-precision diagnostics](#high-precision-diagnostics) |
+| Installed CLI | [52 eligible CARA estimates and one slow encounter](../validation/README.md#replay-the-public-cara-files). [Synthetic fleet and OCM comparison](tracss.md#check-the-workflow-offline) passed. Official TraCSS comparison pending. |
 | CARA method selection | [Octave replay](#full-octave-comparison) and [correlated 3D results](#correlated-3d-counts) |
 | Incomplete sampling study | [Original counts and precision](coverage.md#monte-carlo-precision) and [checkpoint audit](../validation/cohort_audit.md) |
 

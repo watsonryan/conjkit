@@ -39,7 +39,7 @@ std::vector<Object> members(const fs::path& directory, const Object& defaults,
         auto ext = path.extension().string();
         for (auto& c : ext)
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (ext != ".oem" && ext != ".kvn" && ext != ".xml" && ext != ".csv") {
+        if (ext != ".oem" && ext != ".ocm" && ext != ".kvn" && ext != ".xml" && ext != ".csv") {
             ignored.push_back(path.filename().string());
             continue;
         }

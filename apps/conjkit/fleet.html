@@ -1,0 +1,323 @@
+<!doctype html>
+<!-- @file fleet.html
+@brief Offline fleet screening and event comparison report.
+@author Watson -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Conjkit · Fleet review</title>
+<style>
+:root{--ink:#132f40;--hint:#476475;--rule:#d4dee4;--blue:#11648d;--orange:#aa4e16;--teal:#08766c;--red:#ad2844;--wash:#eff4f6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--wash);color:var(--ink);font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1360px;padding:0 clamp(14px,3vw,42px);margin:auto}
+header{background:#122f40;color:white;border-bottom:4px solid #37b3a5}
+header>div,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header>div{padding-block:14px}
+header strong{font-size:22px;letter-spacing:-.6px}
+header span{color:#c5d8e3;font-size:13px}
+header button{border-color:#608092;background:none;color:white;margin-left:auto}
+h1{font-size:clamp(23px,2.4vw,31px);line-height:1.3;margin:0}
+h2{font-size:18px;line-height:1.4;margin:0 0 8px}
+p{margin:5px 0;color:var(--hint);overflow-wrap:anywhere}
+button,input,select{font:inherit;color:inherit;border:1px solid #a5b9c5;background:white;border-radius:5px;padding:6px 11px}
+button,select{cursor:pointer}button:hover,tbody tr:hover{background:#e3f2f5;color:var(--ink)}
+input{min-width:0;flex:1;max-width:420px}
+:focus-visible{outline:3px solid #cb6e26;outline-offset:2px}
+.heading{margin-top:22px}
+.badge{border:1px solid currentColor;border-radius:4px;font-size:13px;font-weight:600;padding:3px 9px;color:var(--teal)}
+.warn{color:var(--red);font-weight:600}
+section,.stats{border:1px solid var(--rule);border-radius:8px;background:white;margin:15px 0;min-width:0}
+section{padding:16px clamp(12px,1.6vw,20px)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin:15px 0}
+.grid section{margin:0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));overflow:hidden}
+.stats div{padding:13px 18px;border-left:1px solid var(--rule)}
+.stats b{display:block;font-size:22px;font-weight:600;overflow-wrap:anywhere}
+small,.note,.stats span,footer{font-size:13px;color:var(--hint)}
+.note{margin-left:auto}
+footer{padding:0 0 24px}
+.scroll{overflow:auto;max-height:480px;border-bottom:1px solid var(--rule)}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:14px}
+caption{text-align:left;color:var(--hint);font-size:13px;padding:2px 0 9px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{position:sticky;top:0;background:#edf4f7;font-weight:600}
+th button{border:0;padding:0;background:transparent;font-weight:inherit}
+th[aria-sort=ascending] button::after{content:" ↑"}th[aria-sort=descending] button::after{content:" ↓"}
+.left,td:first-child,th:first-child{text-align:left}
+.filters{margin:14px 0}
+.bins{display:grid;grid-template-columns:max-content 1fr max-content;gap:7px 12px;align-items:center;margin:15px 0 0;font-size:13px;text-align:right}
+.bins .bar{background:#edf3f6;height:13px;display:flex}
+.bar i{background:var(--blue);display:block}
+.bar i+ i{background:var(--orange)}
+.key{display:inline-block;width:10px;height:10px;margin:0 4px 0 10px;background:var(--blue)}
+.key:first-child{margin-left:0}.key.alt{background:var(--orange)}
+@media(max-width:850px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{gap:8px}.filters input{flex-basis:100%}}
+@media print{body{background:white;font-size:10pt}header,.filters{display:none}.scroll{max-height:none;overflow:visible}th{position:static}table{font-size:8pt;white-space:normal}td,th{padding:3px;overflow-wrap:anywhere}.bar i,.key{print-color-adjust:exact}tr,.stats,.grid section{break-inside:avoid}}
+</style>
+<body>
+<header><div><strong>Conjkit</strong><span>Conjunction assessment</span><button id="print">Print / PDF</button></div></header>
+<main>
+<div class="row heading"><h1 id="title">Fleet review</h1><span id="coverage" class="badge"></span></div>
+<p id="scope"></p>
+<div id="stats" class="stats"></div>
+<p id="issues" class="warn"></p>
+<div id="charts" class="grid"></div>
+<section>
+<h2>Event sample</h2>
+<p id="sample-note"></p>
+<div class="row filters">
+<input type="search" id="query" aria-label="Search event sample" placeholder="Search objects or event ID">
+<select id="filter" aria-label="Filter event sample"></select>
+<span id="count" class="note" role="status"></span>
+</div>
+<div id="events" class="scroll" tabindex="0" aria-label="Event sample table"></div>
+</section>
+<footer id="foot"></footer>
+</main>
+<script type="application/json" id="data">__FLEET_DATA__</script>
+<script>
+"use strict";
+/** @brief Find one fixed element in the report shell. */
+const byId = id => document.getElementById(id);
+const run = JSON.parse(byId("data").textContent);
+const comparison = run.schema === "conjkit.benchmark.v1";
+const sample = run.sample;
+const title = comparison ? "TraCSS event comparison" : "Fleet screening";
+const total = comparison ? run.matched + run.extra + run.missing : run.events;
+const counts = new Intl.NumberFormat("en-US");
+const numbers = new Intl.NumberFormat("en-US",{maximumSignificantDigits:6});
+/** @brief Keep missing, zero and small nonzero values distinct. */
+function number(x) {
+  if (!Number.isFinite(x)) return "—";
+  return x && (Math.abs(x)<.001 || Math.abs(x)>=1e6) ? x.toExponential(4) : numbers.format(x);
+}
+/** @brief Display a probability without rounding small nonzero values to zero. */
+const pc = x => Number.isFinite(x) && x>0 ? x.toExponential(5) : number(x);
+/** @brief Insert all source values as inert text. */
+function add(parent,tag,text="",cls="") {
+  const node=document.createElement(tag);
+  node.textContent=text;
+  if(cls) node.className=cls;
+  parent.append(node);
+  return node;
+}
+/** @brief Present run-wide counts separately from the sampled events. */
+function stat(label,value,alert=false) {
+  const card=add(byId("stats"),"div");
+  add(card,"span",label);
+  add(card,"b",counts.format(value),alert && value ? "warn" : "");
+}
+/** @brief Add a labeled chart with a description of its population. */
+function panel(title,note) {
+  const card=add(byId("charts"),"section");
+  add(card,"h2",title);
+  add(card,"p",note);
+  return card;
+}
+/** @brief Draw categorical event counts on a shared linear scale starting at zero. */
+function bars(card,rows,paired=false) {
+  const max=Math.max(1,...rows.map(r=>r[1]+(r[2]||0)));
+  const bins=add(card,"div","","bins");
+  for(const [label,a,b=0] of rows) {
+    add(bins,"span",label);
+    const bar=add(bins,"div","","bar");
+    bar.setAttribute("aria-hidden","true");
+    for(const x of [a,b]) add(bar,"i").style.width=(100*x/max)+"%";
+    add(bins,"span",counts.format(a)+(paired ? " / "+counts.format(b) : ""));
+  }
+}
+/** @brief Build a semantic table with visible units and horizontal overflow on narrow screens. */
+function table(parent,label) {
+  const table=add(parent,"table");
+  table.setAttribute("aria-label",label);
+  return [table.createTHead().insertRow(),table.createTBody()];
+}
+/** @brief Summarize the errors for every matched event with the required data. */
+function errors() {
+  const card=panel("Matched event errors","Each row uses the matched pairs with both values available.");
+  const labels={
+    dt_ms:"TCA (ms)", miss_error_m:"Miss (m)", speed_error_mps:"Relative speed (m/s)",
+    pc_abs_error:"Pc, absolute", pc_rel_error:"Pc, relative"
+  };
+  for(const i of [1,2]) {
+    labels["position_error_"+i+"_m"]="Position "+i+" (m)";
+    labels["velocity_error_"+i+"_mps"]="Velocity "+i+" (m/s)";
+    labels["covariance_error_"+i+"_m2"]="Covariance "+i+" (m²)";
+    labels["covariance_relative_error_"+i]="Covariance "+i+", relative";
+  }
+  const wrap=add(card,"div","","scroll");
+  wrap.tabIndex=0;
+  const [head,body]=table(wrap,"Errors across all matched events");
+  for(const name of ["Quantity","Count","Mean |Δ|","RMS","Max |Δ|"]) add(head,"th",name);
+  for(const [key,label] of Object.entries(labels)) {
+    const m=run.metrics[key];
+    if(!m) continue;
+    const row=body.insertRow();
+    add(row,"td",label);
+    add(row,"td",counts.format(m.count));
+    for(const x of [m.mean_abs,m.rms,m.max_abs]) add(row,"td",number(x));
+  }
+}
+/** @brief Show event matching, threshold disagreements and missing probability coverage. */
+function benchmark() {
+  byId("scope").textContent="TCA matching window ±"+number(run.match_window_s)+" s  ·  EME2000  ·  "+
+    (run.covariance_units ? "Reference covariance in "+(run.covariance_units==="km2" ? "km²" : "m²") :
+     "Reference covariance units unspecified");
+  stat("Matched",run.matched);
+  stat("Missing",run.missing,true);
+  stat("Extra",run.extra,true);
+  stat("Criteria mismatches",run.criteria_mismatches,true);
+  stat("Pc compared",run.pc_compared);
+  stat("Pc threshold flips",run.pc_threshold_flips,true);
+  const card=panel("Pc threshold disagreements","Each bar counts matched events where only one Pc reached the indicated threshold.");
+  const legend=add(card,"p");
+  add(legend,"i","","key");
+  add(legend,"small","Conjkit only");
+  add(legend,"i","","key alt");
+  add(legend,"small","Reference only");
+  bars(card,run.thresholds.map(t=>[t.threshold.toExponential(),t.above_only_local,t.above_only_reference]),true);
+  add(card,"p","An event can cross more than one threshold. The total above counts each event once.");
+  add(card,"h2","Missing probabilities");
+  add(card,"p",counts.format(run.pc_missing_reference)+" matched events lack reference Pc. "+
+    counts.format(run.pc_missing_local)+" have a reference Pc but no Conjkit Pc.");
+  errors();
+  byId("foot").textContent="Δ = Conjkit − reference. The matching window controls association only. See comparison.csv for individual residuals.";
+}
+/** @brief Plot positive probabilities against miss distance for the displayed event sample. */
+function scatter(card,rows) {
+  const points=rows.filter(r=>Number.isFinite(r.miss_m) && Number.isFinite(r.pc) && r.pc>0);
+  card.replaceChildren();
+  add(card,"h2","Pc by miss distance");
+  add(card,"p",points.length+" of "+rows.length+" filtered sample rows have positive Pc. The vertical scale is logarithmic.");
+  if(!points.length) return;
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("viewBox","0 0 510 245");
+  svg.setAttribute("role","img");
+  svg.setAttribute("aria-label","Positive Pc by miss distance for the filtered sample. Values are in the event table.");
+  svg.style.width="100%";
+  card.append(svg);
+  /** @brief Create graph marks with numeric coordinates and inert labels. */
+  function mark(parent,tag,attrs,text="") {
+    const el=document.createElementNS(svg.namespaceURI,tag);
+    for(const [key,value] of Object.entries(attrs)) el.setAttribute(key,value);
+    el.textContent=text;
+    parent.append(el);
+    return el;
+  }
+  const max=Math.max(1,...points.map(r=>r.miss_m));
+  const logs=points.map(r=>Math.log10(r.pc));
+  const low=Math.floor(Math.min(...logs));
+  const high=Math.max(low+1,Math.ceil(Math.max(...logs)));
+  const step=Math.ceil((high-low)/5);
+  const y=v=>201-180*(v-low)/(high-low);
+  const label={fill:"#476475","font-size":12};
+  for(let t=low;t<=high;t+=step) {
+    mark(svg,"line",{x1:65,y1:y(t),x2:478,y2:y(t),stroke:"#d4dee4"});
+    mark(svg,"text",{x:57,y:y(t)+4,...label,"text-anchor":"end"},"1e"+t);
+  }
+  for(let i=0;i<=4;i++) {
+    const x=65+413*i/4;
+    mark(svg,"line",{x1:x,x2:x,y1:21,y2:201,stroke:"#d4dee4"});
+    mark(svg,"text",{x,y:219,...label,"text-anchor":"middle"},number(Number((max*i/4).toPrecision(4))));
+  }
+  mark(svg,"text",{x:65,y:13,...label},"Pc");
+  mark(svg,"text",{x:271,y:240,...label,"text-anchor":"middle"},"Miss distance (m)");
+  points.forEach((r,i)=>{
+    const point=mark(svg,"circle",{cx:65+413*r.miss_m/max,cy:y(logs[i]),r:4,fill:"#11648d",opacity:.8});
+    mark(point,"title",{},r.obj1+" / "+r.obj2+" · "+number(r.miss_m)+" m · Pc "+pc(r.pc));
+  });
+}
+/** @brief Report all screening events, coverage and computational cost. */
+function fleet() {
+  byId("scope").textContent=run.frame+"  ·  "+(run.relative ? "Elapsed time" : "UTC")+"  ·  "+
+    (run.screen_radius_m==null ? "Object screening volumes" : "Screen radius "+number(run.screen_radius_m)+" m")+
+    "  ·  "+(run.pc_method ?? "Pc disabled");
+  stat("Trajectories",run.sources);
+  stat("Objects",run.objects);
+  stat("Pairs",run.pairs);
+  stat("Events",run.events);
+  stat("Pc available",run.pc_available);
+  stat("Unresolved",run.unresolved,true);
+  const card=panel("Miss distance distribution","Counts cover all events. Bin labels give the upper bound in meters.");
+  bars(card,run.miss_histogram.map(bin=>[bin.upper_m==null ? "Overflow" : number(bin.upper_m)+" m",bin.count]));
+  add(card,"p",counts.format(run.unavailable_intervals)+" unavailable intervals · "+counts.format(run.directional_events)+" directional events");
+  const missing=Object.entries(run.pc_unavailable || {});
+  if(missing.length) {
+    add(card,"h2","Unavailable Pc");
+    for(const [reason,count] of missing) add(card,"p",counts.format(count)+" · "+reason.replaceAll("_"," "));
+  }
+  byId("foot").textContent=counts.format(run.jobs)+(run.jobs===1 ? " worker" : " workers")+" · "+number(run.elapsed_s)+" s elapsed · "+
+    number(run.events_per_s)+" events/s · "+(run.peak_rss_bytes ? number(run.peak_rss_bytes/1048576)+" MiB peak resident memory" : "Peak memory unavailable");
+  return panel("Pc by miss distance","");
+}
+
+document.title="Conjkit · "+title;
+byId("title").textContent=title;
+byId("print").onclick=()=>window.print();
+const differences=comparison && (run.missing || run.extra || run.criteria_mismatches || run.pc_threshold_flips);
+byId("coverage").textContent=!run.complete ? "Coverage incomplete" : differences ? "Discrepancies found" : "Coverage complete";
+if(differences) byId("coverage").classList.add("warn");
+if(!run.complete) {
+  byId("coverage").classList.add("warn");
+  byId("issues").textContent=comparison ? "Review the fleet coverage and missing local Pc values before interpreting the comparison." :
+    "Check pair eligibility, interval coverage and required Pc values in fleet.json.";
+}
+const plot=comparison ? benchmark() : fleet();
+byId("sample-note").textContent="First "+sample.length+" of "+counts.format(total)+" rows in file order. Search, filters and sorting apply only to this sample. A dash indicates an unavailable value.";
+const ids=[["obj1","Object 1"],["obj2","Object 2"]];
+const columns=comparison ?
+  [["status","Status"],["conj_id","Event ID"],...ids,["dt_ms","Δ TCA (ms)",number],["miss_error_m","Δ miss (m)",number],["reference_pc","Reference Pc",pc],["actual_pc","Conjkit Pc",pc]] :
+  [...ids,["tca",run.relative ? "TCA (s)" : "TCA (UTC)"],["miss_m","Miss (m)",number],["speed_mps","Relative speed (m/s)",number],["pc","Pc",pc],["pc_reason","Pc diagnostic"]];
+const filters=comparison ?
+  [["All statuses",()=>true],["Matched",r=>r.status==="matched"],["Missing",r=>r.status==="missing"],["Extra",r=>r.status==="extra"],["Pc unavailable",r=>r.status==="matched" && (r.reference_pc==null || r.actual_pc==null)]] :
+  [["All events",()=>true],["Pc available",r=>r.pc!=null],["Pc unavailable",r=>r.pc==null]];
+if(comparison) filters.push(["Pc threshold flips",r=>r.actual_pc!=null && r.reference_pc!=null &&
+  run.thresholds.some(t=>(r.actual_pc>=t.threshold)!==(r.reference_pc>=t.threshold))]);
+const filter=byId("filter"), query=byId("query");
+filters.forEach(([label],i)=>add(filter,"option",label).value=i);
+const [head,body]=table(byId("events"),"Event sample");
+let order=-1, direction=1;
+/** @brief Sort the current sample while keeping unavailable values last in either direction. */
+function compare(a,b) {
+  const key=columns[order][0], x=a[key], y=b[key];
+  if(x==null || y==null) return Number(x==null)-Number(y==null);
+  return direction*(typeof x==="number" ? x-y : String(x).localeCompare(String(y),"en",{numeric:true}));
+}
+/** @brief Update the sample table and chart without changing full-run counts. */
+function update() {
+  const term=query.value.toLowerCase().trim();
+  const rows=sample.filter(r=>filters[filter.selectedIndex][1](r) &&
+    [r.obj1,r.obj2,r.conj_id].some(x=>String(x??"").toLowerCase().includes(term)));
+  if(order>=0) rows.sort(compare);
+  if(plot) scatter(plot,rows);
+  byId("count").textContent=rows.length+" of "+sample.length+" rows";
+  body.replaceChildren();
+  for(const event of rows) {
+    const row=body.insertRow();
+    for(const [key,,format] of columns) {
+      const value=event[key];
+      const cell=add(row,"td",format ? format(value) : (value==null || value==="" ? "—" : value),format ? "" : "left");
+      if(key==="status" && value!=="matched") cell.classList.add("warn");
+    }
+  }
+  if(!rows.length) add(body.insertRow(),"td","No matching rows.","left").colSpan=columns.length;
+}
+columns.forEach(([,label,format],index)=>{
+  const th=add(head,"th","",format ? "" : "left");
+  const button=add(th,"button",label);
+  button.title="Sort by "+label;
+  button.onclick=()=>{
+    if(order>=0) head.children[order].removeAttribute("aria-sort");
+    direction=order===index ? -direction : 1;
+    order=index;
+    th.setAttribute("aria-sort",direction===1 ? "ascending" : "descending");
+    update();
+  };
+});
+query.oninput=filter.onchange=update;
+update();
+</script>
+</body>
+</html>

@@ -10,6 +10,7 @@
 #include "messages.hpp"
 #include "viewer.hpp"
 #include "geometry.hpp"
+#include "fleet.hpp"
 #include <iostream>
 
 namespace conjkit::case_io {
@@ -27,6 +28,8 @@ int invoke(const std::vector<std::string>& args) {
         return 0;
     }
     if (size && (args[0] == "demo" || args[0] == "init")) return example(args);
+    if (size && (args[0] == "fleet" || args[0] == "benchmark"))
+        return tracss::run(args[0] == "benchmark", std::span(args).subspan(1));
     if (size && (args[0] == "cdm" || args[0] == "history"))
         return messages(args.front(), std::span(args).subspan(1));
     if (size && (args[0] == "closest" || args[0] == "inspect"))
@@ -102,9 +105,12 @@ int invoke(const std::vector<std::string>& args) {
                "conjkit closest --help    Find the minimum separation without a screen radius\n"
                "conjkit cdm --help        Check a provider message and recompute local Pc\n"
                "conjkit history --help    Compare revisions of the same encounter\n"
-            << "conjkit screen --help     Screen two trajectories from CSV, OEM or a YAML pair "
+            << "conjkit screen --help     Screen two trajectories from CSV, OEM, OCM or a YAML "
+               "pair "
                "file\n"
                "conjkit catalog --help    Screen a trajectory against a directory of tracks\n"
+               "conjkit fleet --help      Find local minima for all pairs in a directory\n"
+               "conjkit benchmark tracss --help    Compare a fleet run to a CSieve key\n"
                "conjkit compare-trajectories --help    Compare two paths against the same tracks\n"
                "conjkit pc --help         Compute local Pc, sample contact or count expected "
                "entries\n"
@@ -119,7 +125,7 @@ int invoke(const std::vector<std::string>& args) {
                "--json\n"
                "\nUse --version for build identity, --quiet to suppress routine text.\n"
                "Trajectory and CDM options include --config FILE and --explain.\n"
-               "Use --out DIR --open for screen, pc, catalog, compare-trajectories, cdm and history.\n"
+               "Use --out DIR --open for trajectory screens, fleet, benchmark, cdm and history.\n"
                "\nCASE is a YAML file. Exit 4 leaves an incomplete run for review.\n"
                "Exit 5 means at least one reference comparison failed.\n";
         return 0;
@@ -138,7 +144,8 @@ int dispatch(std::span<char*> arguments) noexcept {
         explain = command.explain;
         if (command.quiet) std::cout.setstate(std::ios::failbit);
         const auto status = invoke(command.args);
-        if (!command.open.empty() && (status == 0 || status == 4)) open_report(command.open);
+        if (!command.open.empty() && (status == 0 || status == 4 || status == 5))
+            open_report(command.open);
         return status;
     } catch (const Diagnostic& e) {
         json::Object error{{"code", std::to_string(e.code)}, {"error", json::q(e.message)}};

@@ -1,0 +1,123 @@
+## @file fleet_cli.py
+# @brief Exercise all-pairs event detection and independent analytic minima.
+# @author Watson
+import json
+import math
+from pathlib import Path
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+
+## @brief CLI under test.
+CLI = Path(sys.argv[1]).resolve()
+## @brief Synthetic rectilinear tracks on asynchronous state grids.
+TRACKS = Path(__file__).resolve().parents[1] / "examples" / "screen"
+
+
+## @brief Run a CLI operation, preserving its process status.
+# @param args Command tokens.
+# @param code Expected exit code.
+# @return Captured process.
+def run(*args, code=0):
+    p = subprocess.run([CLI, *map(str, args)], text=True, capture_output=True)
+    assert p.returncode == code, (args, p.returncode, p.stdout[:400], p.stderr[:600])
+    return p
+
+
+## @brief Verify TCA-only semantics, deterministic ordering and complete coverage accounting.
+# @param tmp Temporary case directory.
+def examples(tmp):
+    src = tmp / "tracks"
+    src.mkdir()
+    for file in ["A.csv", "A_cov.csv", "B.csv", "B_cov.csv", "proposed.csv"]:
+        shutil.copy(TRACKS / file, src / file)
+    base = ["fleet", src, "--screen-radius-m", 100, "--independent", "--radius-m", 2.5, "--json"]
+    saved = tmp / "saved"
+    p = run(*base, "--out", saved, "--html", "--jobs", 2, "--progress")
+    assert "100%" in p.stderr
+    info = json.loads(p.stdout)
+    assert info == json.loads((saved / "fleet.json").read_text())
+    assert info["pairs"] == 3 and info["events"] == 1 and info["complete"]
+    event, = [json.loads(s) for s in (saved / "results.jsonl").read_text().splitlines()]
+    assert event["ids"] == ["A", "B"] and event["tca_ns"] == "5000000000"
+    assert event["criteria"] == [True, True] and event["miss_m"] == 30
+    assert math.isclose(event["pc"], .001699767294460626, rel_tol=1e-12)
+    serial = tmp / "serial"
+    run(*base, "--out", serial, "--tile-s", 2)
+    assert (serial / "results.jsonl").read_bytes() == (saved / "results.jsonl").read_bytes()
+    run("render", saved, "--out", tmp / "report")
+    assert (tmp / "report/index.html").read_bytes() == (saved / "index.html").read_bytes()
+    assert json.loads(run(*base, "--stop", 4.9).stdout)["events"] == 0
+    assert json.loads(run(*base, "--start", 5).stdout)["events"] == 1
+    assert not json.loads(run(*base, "--start", -1, "--require-full-coverage", code=4).stdout)["complete"]
+    assert json.loads(run(*base, "--max-gap-s", 3, code=4).stdout)["unavailable_intervals"] > 0
+    # At 10 km, A and proposed are at constant separation for the entire window.
+    # There is no isolated TCA. Quiet mode must preserve the incomplete exit status.
+    plateau = run("fleet", src, "--quiet", "--progress", "--json", code=4)
+    assert not plateau.stderr and json.loads(plateau.stdout)["issues"][0]["reason"] == "plateau"
+    assert not run(*base, "--quiet", "--progress").stderr
+    run(*base, "--jobs", 0, code=2)
+    run(*base, "--out", saved, code=6)
+    (saved / "results.jsonl").write_text("{}\n")
+    run("render", saved, "--out", tmp / "bad", code=3)
+    mapping = tmp / "volumes.csv"
+    mapping.write_text("id,u_km,v_km,w_km,radius_m\nA,.04,.1,.1,2\nB,.02,.1,.1,3\n")
+    run("fleet", src, "--volumes", mapping, "--independent", "--out", tmp / "box")
+    box = json.loads((tmp / "box/results.jsonl").read_text())
+    assert box["criteria"] == [True, False]
+    assert box["pc"] == event["pc"]
+    mapping.write_text("id,u_km,v_km,w_km,radius_m\nA,.04,.1,.1,2\nB,,,,3\n")
+    one = json.loads(run("fleet", src, "--volumes", mapping, "--independent", "--json").stdout)
+    assert one["directional_events"] == one["pc_available"] == one["events"] == 1
+    assert json.loads(run(*base, "--compute-pc", "never").stdout)["pc_available"] == 0
+
+
+## @brief Compare every pair with the closed-form line minimum, including many shared endpoints.
+# @param tmp Temporary case directory.
+def analytic(tmp):
+    src = tmp / "many"
+    src.mkdir()
+    rng = random.Random(1327)
+    tracks = {}
+    for i in range(56):
+        name = f"{i:03d}"
+        v = [rng.randint(-200, 200) for _ in range(3)]
+        x = [rng.randint(-700, 700) - 5 * u for u in v]
+        tracks[name] = x, v
+        times = [0, i % 4 + 1, 5, 6 + i % 4, 10]
+        with (src / (name + ".csv")).open("w") as f:
+            f.write("t_s,x_m,y_m,z_m,vx_mps,vy_mps,vz_mps\n")
+            for t in times:
+                values = [t] + [a + b*t for a, b in zip(x, v)] + v
+                f.write(",".join(map(str, values)) + "\n")
+    expected = {}
+    for a, (x, v) in tracks.items():
+        for b, (y, w) in tracks.items():
+            if a >= b:
+                continue
+            d = [k-j for k, j in zip(x, y)]
+            dv = [k-j for k, j in zip(v, w)]
+            t = -sum(u*z for u, z in zip(d, dv))/sum(z*z for z in dv)
+            miss = math.sqrt(sum((u+t*z)**2 for u, z in zip(d, dv)))
+            if 0 <= t <= 10 and miss <= 350:
+                expected[a, b] = t, miss
+    folder = tmp / "analytic"
+    run("fleet", src, "--screen-radius-m", 350, "--jobs", 3, "--tile-s", 2, "--out", folder)
+    events = [json.loads(s) for s in (folder / "results.jsonl").read_text().splitlines()]
+    assert len(events) == len(expected) > 0
+    for e in events:
+        t, miss = expected.pop(tuple(e["ids"]))
+        assert abs(int(e["tca_ns"]) - t * 1e9) <= 0.501
+        assert abs(e["miss_m"] - miss) <= 2e-10
+    assert not expected
+    serial = tmp / "unpartitioned"
+    run("fleet", src, "--screen-radius-m", 350, "--out", serial)
+    assert (serial / "results.jsonl").read_bytes() == (folder / "results.jsonl").read_bytes()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as td:
+        examples(Path(td))
+        analytic(Path(td))

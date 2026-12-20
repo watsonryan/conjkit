@@ -42,9 +42,12 @@ std::optional<std::chrono::seconds> utc_offset(io::Utc label);
 /// @brief One decoded trajectory with its original state and covariance grids.
 struct Product {
     std::variant<trajectory::NativeProduct, io::Oem> data; ///< Original segments and samples.
-    std::string id;            ///< Display ID after applying any caller override.
-    ReferenceFrame frame{};    ///< Common inertial axes of all segments.
-    bool oem{};                ///< True when the provider supplies an OEM object ID.
+    std::string id;                    ///< Display ID after applying any caller override.
+    ReferenceFrame frame{};            ///< Common inertial axes of all segments.
+    bool oem{};                        ///< True when the provider supplies an OEM object ID.
+    bool ocm{};                        ///< True for an OCM decoded into the native representation.
+    std::optional<Instant> od_epoch{}; ///< Orbit determination epoch reported by the provider.
+    std::vector<trajectory::Boundary> boundaries{}; ///< Explicit joins between touching segments.
     bool relative{};           ///< Shared elapsed seconds instead of an absolute epoch.
     Instant first{};           ///< First usable epoch.
     Instant last{};            ///< Last usable epoch. Interior gaps are retained.

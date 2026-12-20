@@ -13,6 +13,8 @@ The validation tools compare its output with each reference separately.
 | Calculation or comparison | Procedure and evidence |
 | --- | --- |
 | Native disk accuracy | [Numerical study](release.md) and [stage diagnostics](#separating-projection-from-integration) |
+| Installed CLI and provider CDMs | [Replay the public CARA files](#replay-the-public-cara-files) |
+| All-pairs screening and CSieve association | [Synthetic OCM example and TraCSS workflow](../docs/tracss.md) |
 | Plane with and without density correlation | [Decimal disk moments](../docs/verification.md#density-correlation-and-plane-accuracy) |
 | Effect of correlation on the 3D expansion point | [Full rate replay](hall_geometry.md#replaying-the-full-rate-history) |
 | Correlated 3D counts | [Nonlinear crossing integral from the original CDMs](hall_geometry.md#direct-nonlinear-crossing-integral) |
@@ -37,6 +39,26 @@ For checks on the 53 external cases, set `HANDOFF` to the original reference
 bundle, `CARA` to the [pinned CARA checkout](https://github.com/nasa/CARA_Analysis_Tools/tree/4d1d54e69f8c425084c6b9dba0ff76ed9201badd)
 and `CONJKIT_CANDIDATE` to the native validation executable. Keep generated
 evidence private. Use fresh output paths for each run.
+
+## Replay the public CARA files
+
+Set `CARA` to the pinned checkout above. The [CLI replay](cdm_cli.py) checks
+the SHA-256 manifest of the 53 messages and workbook. It uses the states,
+covariances and combined radii from the messages. No handoff files or
+external numerical engine are needed.
+
+```sh
+python3 -B validation/cdm_cli.py build/presets/cli/conjkit \
+  "$CARA/DataFiles/PcTestCaseCDMs" > build/cdm-comparison.csv
+```
+
+The CLI assumes independent errors. Its 1 m/s speed limit excluded one
+encounter. For the other 52, the largest relative difference from the
+independent Decimal projection and disk integral was 1.005 × 10⁻¹³ or less.
+All 52 met the 10⁻¹² limit. Of these, 49 were within half a printed unit
+of the provider's Pc. The CSV retains the three discrepancies and the
+excluded encounter. The provider comparison uses the printed precision
+and has no effect on the independent tolerance check.
 
 ## Portable numerical report
 

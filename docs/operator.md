@@ -26,6 +26,44 @@ browser with JavaScript enabled. `--version` reports the release,
 Git revision when available at configuration, compiler and SHA-256 of the
 readable executable on macOS and Linux.
 
+## Screen all pairs
+
+```sh
+conjkit fleet tracks --screen-radius-m 100 --combined-radius-m 5 \
+  --independent --jobs 2 --progress --out all-pairs --html
+```
+
+`fleet` reads CSV, OEM and [KVN OCM](ocm.md) files recursively. Keep the
+input directory separate from previous results and reference files. A CSV
+uses its filename stem as the object ID. Put a separate covariance series
+for `A.csv` in `A_cov.csv` in the same directory. Use one time convention
+and one inertial frame throughout. Different trajectories of the same object
+are each screened against other objects. Decimal IDs ignore leading zeros
+for this test.
+
+The default screen radius is 10 km. Each event is a local minimum inside
+the volume. A pair already inside at the window boundary with its minimum
+outside the window does not count. For contact anywhere in a time interval,
+use `screen`. Optionally set `--start`, `--stop` and `--require-full-coverage`.
+By default each pair uses its available overlap. Gaps, flat ranges without
+an isolated minimum and missing required Pc produce exit 4.
+
+Use `--radius-m` for the same physical radius per object, `--combined-radius-m`
+for a pair or `--radii` for a [YAML catalog](pair_screen.md). Set `--independent`
+only when the object errors can be treated as independent. Use
+`--compute-pc required` to require an estimate for every event.
+
+`fleet.json` reports coverage, costs and the first 100 events. Each line of
+`results.jsonl` holds a full event with source files, both directional flags,
+TCA in TAI or elapsed nanoseconds, miss distance in meters, relative speed
+in m/s, Cartesian states and lower triangular covariances in SI. Missing
+estimates are null. `--jobs` limits concurrent search workers. The CLI stores
+compressed trajectory slices in a temporary file and loads one time tile at
+a time. Reduce `--tile-s` from 600 to reduce the number of simultaneous arcs
+at the cost of duplicating more boundary samples.
+
+See [TraCSS comparisons](tracss.md) for the reference CSV workflow.
+
 ## Reuse settings
 
 `init` writes `A.oem`, `B.oem`, a pair document and a separate defaults

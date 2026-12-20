@@ -32,8 +32,9 @@ probabilities would double-count almost every overlap.
 
 ## Build the optional application
 
-The host CLI needs yaml-cpp and RapidJSON. The installed C++ libraries
-have no parser dependencies. Configure one of these modes before building.
+The host CLI uses system zlib for compressed reference files and fleet scratch
+storage. The installed C++ libraries have no parser or zlib dependencies.
+Choose a mode for yaml-cpp and RapidJSON before building.
 
 | Mode | Configuration | Source |
 | --- | --- | --- |

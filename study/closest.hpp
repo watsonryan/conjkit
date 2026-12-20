@@ -52,6 +52,22 @@ void split(std::array<Row<3>, N> controls, std::array<Row<3>, N>& left,
     }
 }
 
+/// @brief Bernstein coefficients of 10 x·v, proportional to the derivative of squared range.
+/// @param curve Relative cubic and velocity controls with optional positive scale factors.
+/// @return Quintic coefficients, ordered from the left endpoint to the right.
+inline Row<6> range_slope(const Curve& curve) {
+    // These are the Bernstein coefficients of 10 x·v, using the product rule
+    // B_i^3 B_j^2 = C(3,i) C(2,j) B_{i+j}^5 / C(5,i+j). A single sign
+    // excludes interior extrema. Constant displacement needs only the endpoints.
+    const auto d = [&](unsigned i, unsigned j) { return inner(curve.x[i], curve.v[j]); };
+    return {10. * d(0, 0),
+            6. * d(1, 0) + 4. * d(0, 1),
+            3. * d(2, 0) + 6. * d(1, 1) + d(0, 2),
+            d(3, 0) + 6. * d(2, 1) + 3. * d(1, 2),
+            4. * d(3, 1) + 6. * d(2, 2),
+            10. * d(3, 2)};
+}
+
 /// @brief Test every possible stationary point, including multiple extrema in one cubic.
 /// @param curve Restricted relative position and velocity.
 /// @param a Lower time offset in nanoseconds.
@@ -62,16 +78,7 @@ void split(std::array<Row<3>, N> controls, std::array<Row<3>, N>& left,
 template <class Candidate>
 bool stationary(const Curve& curve, double a, double b, unsigned& budget,
                 const Candidate& consider) {
-    // These are the Bernstein coefficients of 10 x·v, using the product rule
-    // B_i^3 B_j^2 = C(3,i) C(2,j) B_{i+j}^5 / C(5,i+j). A single sign
-    // excludes interior extrema. Constant displacement needs only the endpoints.
-    const auto d = [&](unsigned i, unsigned j) { return inner(curve.x[i], curve.v[j]); };
-    const Row<6> slope{10. * d(0, 0),
-                       6. * d(1, 0) + 4. * d(0, 1),
-                       3. * d(2, 0) + 6. * d(1, 1) + d(0, 2),
-                       d(3, 0) + 6. * d(2, 1) + 3. * d(1, 2),
-                       4. * d(3, 1) + 6. * d(2, 2),
-                       10. * d(3, 2)};
+    const auto slope = range_slope(curve);
     bool negative{}, positive{};
     for (auto s : slope) {
         if (!std::isfinite(s.hi)) return false;

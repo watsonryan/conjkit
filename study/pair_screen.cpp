@@ -5,9 +5,7 @@
  */
 #include <conjkit/pair_screen.hpp>
 #include <conjkit/orbital_fleet.hpp>
-#include <conjkit/encounter.hpp>
-#include <conjkit/methods.hpp>
-#include "pair_geometry.hpp"
+#include "pair_probability.hpp"
 #include "../screening/fleet/visit_support.hpp"
 
 #include <algorithm>
@@ -129,91 +127,6 @@ std::string_view reason(orbital_fleet::MinimumIssue issue) {
     return names[unsigned(issue)];
 }
 
-/// @brief Interpolate the inertial marginal only between valid joint covariance samples.
-/// @param track Source track, including independent covariance support.
-/// @param i Slab containing the corrected epoch.
-/// @param offset_ns Signed offset in nanoseconds from the TCA bracket midpoint.
-/// @param[in,out] body Object with inertial basis and axes already set.
-/// @return A diagnostic on failure or an empty string on success.
-std::string_view covariance(const trajectory::Track& track, std::size_t i, double offset_ns,
-                            encounter::Object& body) {
-    const auto& arc = track.arcs[i];
-    if (arc.profile != trajectory::Profile::cubic) return "linear_interpolation";
-    if (arc.covariance_status != trajectory::Status::available)
-        return status_reason(arc.covariance_status);
-    const auto& cov = arc.covariance;
-    if (offset_ns < delta_ns(body.epoch, cov.begin) || offset_ns > delta_ns(body.epoch, cov.end))
-        return "outside_window";
-    for (const auto& sample : cov.samples) {
-        // An identity transition tests the full 6x6 matrix for positive semidefiniteness,
-        // including position-only data with a zero velocity block.
-        const trajectory::Boundary identity{body.epoch, trajectory::BoundaryKind::smooth,
-                                            arc.frame};
-        if (!trajectory::assess_transition(track.id, identity, sample, sample).compatible())
-            return "invalid_covariance";
-        for (unsigned j = 0; j < 3; ++j)
-            std::copy_n(sample[j].begin(), 3, body.covariance_m2[j].begin());
-        if (!encounter::inertial_covariance(body)) return "invalid_covariance";
-    }
-    const auto time = Wide{delta_ns(cov.begin, body.epoch)} + offset_ns;
-    const double u = (time / static_cast<double>(elapsed(cov.begin, cov.end))).hi;
-    if (!(u >= 0. && u <= 1.)) return "outside_window";
-    for (unsigned i = 0; i < 3; ++i)
-        for (unsigned j = 0; j < 3; ++j)
-            body.covariance_m2[i][j] = std::lerp(cov.samples[0][i][j], cov.samples[1][i][j], u);
-    return {};
-}
-
-/// @brief Match each pair-screen selector to the corresponding circular estimator.
-constexpr std::array keys{methods::Method::disk, methods::Method::elrod,
-                          methods::Method::foster_circle, methods::Method::principal_circle};
-static_assert(keys.size() == unsigned(Method::principal_circle) + 1);
-
-/// @brief Preserve each estimator's outcome independently of the other results.
-/// @param row One record from the ordered comparison.
-/// @param[out] pc_value Destination for a successful probability.
-/// @param[out] details Optional comparison row for numerical diagnostics.
-/// @return An empty string or the reason the calculation did not produce an estimate.
-std::string_view extract(const methods::Record& row, std::optional<CollisionProbability>& pc_value,
-                         Estimate* details = nullptr) {
-    if (!row.outcome) {
-        const auto& error = row.outcome.error();
-        if (const auto* e = std::get_if<pc::Error>(&error))
-            return pc::error_name(*e).substr(std::string_view{"pc."}.size());
-        if (const auto* e = std::get_if<pc::FosterError>(&error)) {
-            static constexpr std::string_view names[]{"invalid_input", "undefined_axis",
-                                                      "covariance", "numerical_range",
-                                                      "no_convergence"};
-            static_assert(std::size(names) == unsigned(pc::FosterError::no_convergence) + 1);
-            return names[unsigned(*e)];
-        }
-        return "invalid_method";
-    }
-    const auto record = [&](const auto& value, bool fallback) {
-        pc_value = CollisionProbability{value.probability};
-        if (details) {
-            details->evaluations = value.evaluations;
-            details->refinement_delta = value.refinement_delta;
-            details->adaptive_fallback = fallback;
-        }
-    };
-    std::visit(
-        [&](const auto& value) {
-            if constexpr (requires {
-                              value.probability;
-                              value.evaluations;
-                          })
-                record(value, false);
-            else if constexpr (requires {
-                                   value.estimate.probability;
-                                   value.fallback;
-                               })
-                record(value.estimate, value.fallback);
-        },
-        *row.outcome);
-    return pc_value ? "" : "invalid_method";
-}
-
 /// @brief Project once and evaluate the selected estimators on that encounter plane.
 /// @param ledger Frozen pair on the common time grid.
 /// @param request Selected estimators, minimum speed and independence assumption.
@@ -257,7 +170,10 @@ std::string_view probability(const trajectory::Ledger& ledger, const Request& re
             track.arcs[i - 1].status == trajectory::Status::available &&
             track.arcs[i - 1].covariance_status == trajectory::Status::available)
             --i;
-        if (const auto why = covariance(track, i, point.offset_ns, body); !why.empty()) return why;
+        if (track.arcs[i].profile != trajectory::Profile::cubic) return "linear_interpolation";
+        if (const auto why = covariance(track.id, track.arcs[i], point.offset_ns, body);
+            !why.empty())
+            return why;
     }
     const double left = (point.offset_ns - delta_ns(time, bracket.earliest())) * 1.e-9;
     const double right = (delta_ns(time, bracket.latest()) - point.offset_ns) * 1.e-9;
@@ -266,22 +182,7 @@ std::string_view probability(const trajectory::Ledger& ledger, const Request& re
     if (!p) return encounter::error_name(p.error()).substr(std::string_view{"encounter."}.size());
     if (p->offset_s < -left || p->offset_s > right) return "outside_window";
     visit.plane = p->plane;
-    const std::span<const Method> selected =
-        request.method ? std::span{&*request.method, 1} : std::span{request.methods};
-    if (selected.empty()) return {};
-    std::array<methods::Request, keys.size()> plan{};
-    std::array<methods::Record, keys.size()> rows{};
-    for (std::size_t i = 0; i < selected.size(); ++i)
-        plan[i].method = keys[unsigned(selected[i])];
-    if (!methods::evaluate(p->plane, radius->meters, std::span{plan}.first(selected.size()),
-                           {selected.size(), 0}, rows))
-        return "invalid_method";
-    if (request.method) return extract(rows[0], visit.pc);
-    for (std::size_t i = 0; i < selected.size(); ++i) {
-        auto& estimate = visit.estimates[i];
-        estimate.reason = extract(rows[i], estimate.pc, &estimate);
-    }
-    return {};
+    return integrate(p->plane, radius->meters, request, visit);
 }
 
 /// @brief Preserve candidate support and separate clipped endpoints from proved crossings.

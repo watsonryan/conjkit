@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "viewer.hpp"
+#include "fleet.hpp"
 #include "reports.hpp"
 #include "resources.hpp"
 #include <conjkit/scaling.hpp>
@@ -123,6 +124,9 @@ void publish_report(const json::Path& directory, json::Object files, const std::
 }
 
 std::string render_report(const json::Path& directory) {
+    if (std::filesystem::exists(directory / "fleet.json") ||
+        std::filesystem::exists(directory / "benchmark.json"))
+        return tracss::render(tracss::load_summary(directory));
     if (std::filesystem::exists(directory / "manifest.json"))
         return reports::render(load(directory));
     const auto sums = parse(bytes(directory / "checksums.json"));

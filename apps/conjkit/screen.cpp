@@ -44,7 +44,7 @@ Both paths must represent the same object. Each comparison uses the three-way ov
 )";
     if (batch)
         std::cout << R"(
-  --against DIR                Read CSV, OEM, XML and KVN files directly in DIR
+  --against DIR                Read CSV, OEM, OCM, XML and KVN files directly in DIR
   --radii FILE                 YAML secondary radii keyed by OEM ID or CSV stem
                                Use instead of a uniform --secondary-radius-m.
   --sort file|pc|miss|tca      Order results (Pc descending, miss or time ascending)
@@ -107,11 +107,6 @@ Method parse_method(std::string_view text) {
     fail(2, "unsupported screen Pc method, use disk, elrod, foster or principal_circle");
 }
 
-namespace {
-/// @brief Bind the probability policy without inventing independence.
-/// @param[out] o Application settings.
-/// @param policy Whether local Pc availability affects completion.
-/// @param selected Optional estimator name.
 void policy(Options& o, std::string_view policy, std::string_view selected) {
     if (policy == "never") {
         if (!selected.empty()) fail(2, "pc_method conflicts with compute_pc=never");
@@ -123,9 +118,6 @@ void policy(Options& o, std::string_view policy, std::string_view selected) {
     o.request.method = selected.empty() ? Method::disk : parse_method(selected);
 }
 
-/// @brief Load a separate object-radius catalog keyed by unique object ID.
-/// @param path Catalog location resolved relative to the case.
-/// @return Physical radius in meters for each named object.
 std::map<std::string, double> read_radii(const std::filesystem::path& path) {
     const yaml::Document doc(path.string(), json::bytes(path));
     doc.root.object({"objects"});
@@ -138,6 +130,7 @@ std::map<std::string, double> read_radii(const std::filesystem::path& path) {
     return radii;
 }
 
+namespace {
 /// @brief Decode one strict, two-object configuration. Resolve paths at its directory.
 /// @param path Pair YAML document.
 /// @param[out] o Settings for the pair.

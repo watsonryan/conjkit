@@ -27,6 +27,13 @@ class Publication {
     /// @brief Record the digest of the closed row stream.
     /// @param checksum Digest of all lines including their final newlines.
     void seal_rows(const digest::Hash& checksum);
+    /// @return Staging location for a streamed benchmark comparison table.
+    [[nodiscard]] json::Path comparison() const { return temp_ / "comparison.csv"; }
+    /// @brief Add a completed comparison table to the checksum inventory.
+    /// @param checksum Digest of the exact table bytes.
+    void seal_comparison(const digest::Hash& checksum) {
+        sums_["comparison.csv"] = json::q(digest::hex(checksum));
+    }
 
   private:
     json::Path destination_; ///< Caller-selected publication path.

@@ -8,7 +8,8 @@
 
 Conjkit is a standalone C++23 library and command-line tool for satellite
 conjunction assessment. It reads CSV time series, Orbit Ephemeris Messages
-(OEMs) and Conjunction Data Messages (CDMs).
+(OEMs), [Orbit Comprehensive Messages](docs/ocm.md) (OCMs) and Conjunction
+Data Messages (CDMs).
 
 | Command | Use it to |
 | --- | --- |
@@ -17,12 +18,13 @@ conjunction assessment. It reads CSV time series, Orbit Ephemeris Messages
 | [`pc`](#compare-pc-methods) | Compare local collision probabilities (Pc), sample orbital contact or estimate entry counts. |
 | [`cdm`, `history`](docs/messages.md) | Review a provider message or compare revisions of one encounter. |
 | [`catalog`](#screen-a-catalog) | Screen one object against a directory of trajectories. |
+| [`fleet`, `benchmark tracss`](#screen-all-pairs-and-compare-results) | Find local minima across a fleet and compare them with a CSieve reference file. |
 | [`compare-trajectories`](#compare-trajectories) | Identify conjunctions a proposed trajectory adds or removes. |
 
 ## Build and run
 
 Use CMake 3.23+, a C++23 toolchain with `std::expected` and IEEE binary64,
-and Python 3.9+ for tests. Run these commands from the repository root
+system zlib headers and Python 3.9+ for tests. Run these commands from the repository root
 in a macOS or Linux shell.
 
 ```sh
@@ -72,6 +74,20 @@ conjkit catalog examples/screen/A.csv --against examples/screen/catalog --comput
 Keep the primary outside the catalog directory. For direct file inputs, `catalog`,
 `compare-trajectories` and `pc` default to a 1,000 m screen. Set
 `--screen-radius-m` to change it.
+
+### Screen all pairs and compare results
+
+This synthetic example uses two OCMs and an analytic reference. It runs offline.
+
+```sh
+conjkit fleet examples/tracss/tracks --tracss --combined-radius-m 5 \
+  --independent --out fleet-run
+conjkit benchmark tracss --results fleet-run --reference examples/tracss/synthetic.csv \
+  --covariance-units m2 --out comparison --open
+```
+
+Expect one match at 30 m with Pc ≈ 0.00169977. The [TraCSS guide](docs/tracss.md)
+covers the separate NOAA dataset, file formats and comparison limits.
 
 ### Compare trajectories
 

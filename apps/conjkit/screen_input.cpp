@@ -1,10 +1,11 @@
 /**
  * @file screen_input.cpp
- * @brief Read OEM and CSV trajectories and align their state and covariance samples.
+ * @brief Read OEM, OCM and CSV trajectories and align their state and covariance samples.
  * @author Watson
  */
 #include "screen_input.hpp"
 #include "json.hpp"
+#include "ocm.hpp"
 
 #include <algorithm>
 #include <array>
@@ -12,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <locale>
 #include <sstream>
 #include <type_traits>
@@ -228,7 +230,7 @@ tr::Input source(const Product& input, std::uint64_t id) {
     return std::visit(
         [&](const auto& product) -> tr::Input {
             return tr::ProductSource<std::remove_cvref_t<decltype(product)>>{
-                product, id, 1, {}, MotionBounds{0., 0.}, input.provenance};
+                product, id, 1, {}, MotionBounds{0., 0.}, input.provenance, {}, input.boundaries};
         },
         input.data);
 }
@@ -256,6 +258,9 @@ void attach(Product& product, const Object& object, const std::string& contents)
     auto rows = csv(*object.covariance, contents, *object.frame, true, relative).covariances;
     if (relative != product.relative) fail(2, "ephemeris and covariance time origins differ");
     if (auto* native = std::get_if<tr::NativeProduct>(&product.data)) {
+        if (product.ocm &&
+            (native->segments.size() != 1 || !native->segments.front().covariances.empty()))
+            fail(2, "an OCM sidecar requires one segment without embedded covariance");
         auto& data = native->segments.front().covariances;
         if (!data.empty()) fail(2, "cannot replace inline CSV covariance");
         if (rows.front().epoch < product.first || rows.back().epoch > product.last)
@@ -312,6 +317,20 @@ std::optional<std::chrono::seconds> utc_offset(io::Utc label) {
     return (next - 1)->tai_minus_utc;
 }
 
+Instant ocm_epoch(Instant zero, std::string_view tag) {
+    if (tag.find('T') != Text::npos) return absolute_utc(tag);
+    if (tag.starts_with('+')) {
+        tag.remove_prefix(1);
+        if (tag.starts_with('-')) fail(2, "invalid OCM timestamp");
+    }
+    const auto elapsed = epoch("t_s", tag, "OCM ").tai_ns;
+    // EPOCH_TZERO is within the UTC table and always after the TAI origin.
+    if (elapsed > std::numeric_limits<std::int64_t>::max() - zero.tai_ns) fail(2, utc_error);
+    const Instant result{zero.tai_ns + elapsed};
+    if (!utc(result)) fail(2, utc_error);
+    return result;
+}
+
 Product read_product(Object& object, std::string fallback) {
     const auto raw = json::bytes(object.ephemeris);
     auto identity = "nominal-interpolant/v1:" + digest::hex(digest::sha256(raw));
@@ -319,7 +338,17 @@ Product read_product(Object& object, std::string fallback) {
     if (start == Text::npos) fail(2, object.ephemeris.string() + " is empty");
     const auto first = Text(raw).substr(start);
     Product product;
-    if (first.starts_with('<') || first.starts_with("CCSDS_OEM_VERS")) {
+    if (first.starts_with("CCSDS_OCM_VERS")) {
+        try {
+            product = read_ocm(first);
+        } catch (const Diagnostic& d) {
+            fail(d.code, object.ephemeris.string() + ":" + d.message);
+        }
+        if (object.frame && *object.frame != product.frame)
+            fail(2, object.ephemeris.string() + " inconsistent OCM reference frame");
+        object.frame = product.frame;
+        if (object.id.empty()) object.id = product.id;
+    } else if (first.starts_with('<') || first.starts_with("CCSDS_OEM_VERS")) {
         auto decoded = first.starts_with('<') ? io::parse_provider_oem_xml(raw)
                                               : io::parse_provider_oem_kvn(raw);
         if (!decoded)

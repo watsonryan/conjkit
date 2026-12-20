@@ -202,6 +202,11 @@ if(NOT CONJKIT_FLIGHT)
     conjkit_configure_target(test_pair_screen)
     add_test(NAME study.pair_screen COMMAND test_pair_screen)
     set_tests_properties(study.pair_screen PROPERTIES LABELS "study;review_regression")
+    add_executable(test_fleet_minima tests/study/fleet_minima.cpp)
+    target_link_libraries(test_fleet_minima PRIVATE conjkit::study)
+    conjkit_configure_target(test_fleet_minima)
+    add_test(NAME study.fleet_minima COMMAND test_fleet_minima)
+    set_tests_properties(study.fleet_minima PROPERTIES LABELS "study;review_regression")
     add_executable(test_adapters tests/study/adapters.cpp)
     target_link_libraries(test_adapters PRIVATE conjkit::study)
     conjkit_configure_target(test_adapters)
@@ -272,6 +277,7 @@ endif()
 
 if(CONJKIT_BUILD_CLI)
   include(cmake/dependencies.cmake)
+  find_package(ZLIB REQUIRED)
   add_library(conjkit_case_io STATIC io/case_io/read.cpp)
   add_library(conjkit::case_io ALIAS conjkit_case_io)
   target_link_libraries(conjkit_case_io PUBLIC conjkit::study PRIVATE yaml-cpp::yaml-cpp)
@@ -297,20 +303,25 @@ if(CONJKIT_BUILD_CLI)
     endif()
   endif()
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    examples/screen/A.oem examples/screen/B.oem examples/screen/encounter.yaml apps/conjkit/viewer.html)
+    examples/screen/A.oem examples/screen/B.oem examples/screen/encounter.yaml
+    apps/conjkit/viewer.html apps/conjkit/fleet.html)
   file(READ examples/screen/A.oem CONJKIT_PRIMARY)
   file(READ examples/screen/B.oem CONJKIT_SECONDARY)
   file(READ examples/screen/encounter.yaml CONJKIT_PAIR)
   file(READ apps/conjkit/viewer.html CONJKIT_VIEWER)
+  file(READ apps/conjkit/fleet.html CONJKIT_FLEET)
   configure_file(apps/conjkit/resources.hpp.in generated/resources.hpp @ONLY)
   add_executable(conjkit_cli apps/conjkit/main.cpp apps/conjkit/reports.cpp
+                 apps/conjkit/fleet.cpp apps/conjkit/fleet_commands.cpp apps/conjkit/fleet_index.cpp
+                 apps/conjkit/fleet_report.cpp apps/conjkit/fleet_comparison.cpp
+                 apps/conjkit/ocm.cpp apps/conjkit/tracss.cpp
                  apps/conjkit/commands.cpp apps/conjkit/viewer.cpp apps/conjkit/geometry.cpp
                  apps/conjkit/messages.cpp apps/conjkit/advanced_pc.cpp apps/conjkit/visual_data.cpp
                  apps/conjkit/screen.cpp apps/conjkit/screen_input.cpp apps/conjkit/screen_report.cpp
                  apps/conjkit/screen_plot.cpp apps/conjkit/catalog.cpp)
   target_include_directories(conjkit_cli PRIVATE study "${CMAKE_CURRENT_BINARY_DIR}/generated")
   target_link_libraries(conjkit_cli PRIVATE conjkit::case_io conjkit_archive yaml-cpp::yaml-cpp
-                        conjkit::analysis Threads::Threads)
+                        conjkit::analysis Threads::Threads ZLIB::ZLIB)
   set_target_properties(conjkit_cli PROPERTIES OUTPUT_NAME conjkit)
   conjkit_configure_target(conjkit_cli)
   install(TARGETS conjkit_cli RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
@@ -327,7 +338,7 @@ if(CONJKIT_BUILD_CLI)
     add_test(NAME cli.trajectories COMMAND "${Python3_EXECUTABLE}" -B
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/trajectory_commands.py" $<TARGET_FILE:conjkit_cli>)
     set_tests_properties(cli.study cli.screen cli.trajectories PROPERTIES LABELS "cli;review_regression")
-    foreach(name IN ITEMS operator geometry messages advanced_pc)
+    foreach(name IN ITEMS operator geometry messages advanced_pc fleet tracss ocm)
       add_test(NAME cli.${name} COMMAND "${Python3_EXECUTABLE}" -B
                "${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}_cli.py" $<TARGET_FILE:conjkit_cli>)
       set_tests_properties(cli.${name} PROPERTIES LABELS "cli;review_regression")

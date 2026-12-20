@@ -84,6 +84,17 @@ struct Options {
 /// @brief Resolve a circular method by CLI name or stable registry ID.
 pair_screen::Method parse_method(std::string_view text);
 
+/// @brief Select a local estimator and its availability requirement.
+/// @param[out] o Receiver of the requested policy.
+/// @param policy Evaluation mode.
+/// @param selected Estimator or empty for disk.
+void policy(Options& o, std::string_view policy, std::string_view selected);
+
+/// @brief Read per-object hard-body radii.
+/// @param path YAML object catalog.
+/// @return Radius in meters keyed by object identifier.
+std::map<std::string, double> read_radii(const std::filesystem::path& path);
+
 /// @brief Resolve the persistent registry name of a supported circular method.
 /// @param method Selected estimator.
 /// @return Version-independent method identifier.

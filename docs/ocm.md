@@ -1,0 +1,52 @@
+<!--
+@file ocm.md
+@brief Supported OCM inputs for trajectory screening and probability calculations.
+@author Watson
+-->
+# Screen orbit comprehensive messages
+
+Use a CCSDS OCM 3.0 key-value notation (KVN) file wherever a trajectory command
+takes a file. The first keyword must be `CCSDS_OCM_VERS`. The reader preserves
+leading zeros in `OBJECT_DESIGNATOR`. Run `inspect` to check the usable span,
+interpolation, covariance coverage and optional orbit determination epoch.
+
+```sh
+conjkit inspect primary.ocm --json
+conjkit closest primary.ocm secondary.ocm
+conjkit screen primary.ocm secondary.ocm --screen-radius-m 1000 \
+  --primary-radius-m 2 --secondary-radius-m 3 --independent --json
+```
+
+The example assumes independent object errors and a 5 m combined hard-body
+radius. Use the radii and error model appropriate for your objects.
+
+## Supported data
+
+- Use `TIME_SYSTEM = UTC` and an absolute `EPOCH_TZERO`. Epochs in the histories,
+  usable limits and `OD_EPOCH` may be UTC labels or signed decimal seconds from
+  that origin. The reader preserves up to nine fractional digits. Its UTC table
+  covers 1972-01-01 through 2027-06-27.
+- Supply Earth-centered `CARTPV` or `CARTPVA` states in GCRF or EME2000. Units
+  are km, km/s and km/s². Conjkit uses cubic Hermite interpolation of position
+  and velocity. It checks acceleration fields but does not use them. An explicit
+  interpolation declaration must agree with this model.
+- The usable interval defaults to each segment's state span. Set
+  `USEABLE_START_TIME` and `USEABLE_STOP_TIME` to exclude padding. Conjkit
+  discards redundant padding at overlapping segment boundaries. Touching
+  segments need a sample on both sides at the shared epoch. Each side retains
+  its own state and covariance. Gaps remain uncovered. States must already
+  include any maneuvers.
+- If supplied, pair one `COV` section per `TRAJ` section in order with identical
+  epochs. Each row holds the epoch and the lower triangle (`LTM`) in row order.
+  Use six values for `CARTP` or 21 for `CARTPV`. Conjkit multiplies all entries
+  by 10⁶ to obtain m², m²/s and m²/s². A position covariance alone cannot
+  initialize the [orbital sampling method](advanced_pc.md).
+- Use the state frame or frozen `RSW_INERTIAL` or `TNW_INERTIAL` covariance axes.
+  At each sample, the first axis follows position (RSW) or velocity (TNW).
+  The third follows position crossed with velocity. Conjkit rotates position
+  and velocity blocks, including their cross-covariance, before interpolation.
+
+The reader implements this subset of [CCSDS 502.0-B-3, section 6](https://ccsds.org/Pubs/502x0b3e1.pdf)
+and the paired histories in the [TraCSS OCM specification, sections 5 and 7](https://space.commerce.gov/wp-content/uploads/2026/01/TraCSS_SE_SPEC_002_v2.1.pdf).
+It does not validate the entire message or support XML OCM.
+[The regression tests](../tests/ocm_cli.py) use synthetic encounters.

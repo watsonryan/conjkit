@@ -1,0 +1,536 @@
+/**
+ * @file fleet.cpp
+ * @brief Stage normalized ephemerides by time and stream ordered all-pairs screening results.
+ * @author Watson
+ */
+#include "fleet_index.hpp"
+#include "screen_input.hpp"
+#include "pair_geometry.hpp"
+#include <zlib.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <tuple>
+#if defined(__APPLE__) || defined(__linux__)
+#include <sys/resource.h>
+#endif
+
+namespace conjkit::case_io::tracss {
+namespace {
+using namespace json;
+using Clock = std::chrono::steady_clock; ///< Monotonic clock for throughput and remaining time.
+namespace fs = std::filesystem;
+namespace tr = trajectory;
+
+/// @brief Equate decimal designators with different padding while preserving the original ID.
+/// @param id Source or catalog designator.
+/// @return Lookup key for grouping products of a single object.
+std::string key(std::string id) {
+    if (!id.empty() && id.find_first_not_of("0123456789") == std::string::npos)
+        id.erase(0, std::min(id.find_first_not_of('0'), id.size() - 1));
+    return id;
+}
+
+/// @brief Read positive decimal half widths or physical radii, allowing a leading decimal point.
+/// @param token Unquoted numeric cell.
+/// @return Parsed finite value in the original units.
+double positive(std::string_view token) {
+    double x{};
+    std::istringstream in{std::string(token)};
+    in.imbue(std::locale::classic());
+    if (!(in >> x) || !in.eof() || !(x > 0 && std::isfinite(x)))
+        fail(2, "expected positive finite half width or radius");
+    return x;
+}
+
+/// @brief Physical assumptions keyed by object, shared by all candidate ephemerides.
+/// @param s Locations and shape mode.
+/// @return Explicit overrides of per-object metadata.
+std::map<std::string, Source> catalog(const Settings& s) {
+    std::map<std::string, Source> entries;
+    if (!s.radii.empty()) {
+        for (const auto& [id, radius] : pair::read_radii(s.radii)) {
+            auto [it, unique] = entries.try_emplace(key(id));
+            if (!unique) fail(2, "duplicate radius for " + id);
+            it->second.radius = radius;
+        }
+    }
+    if (s.volumes.empty()) return entries;
+    std::istringstream input(bytes(s.volumes));
+    std::string line;
+    bool header = false;
+    while (std::getline(input, line)) {
+        if (line.ends_with('\r')) line.pop_back();
+        if (line.empty() || line.starts_with('#')) continue;
+        if (!header) {
+            if (line != "id,u_km,v_km,w_km,radius_m")
+                fail(2, "expected id,u_km,v_km,w_km,radius_m");
+            header = true;
+            continue;
+        }
+        std::array<std::string_view, 5> cells;
+        std::string_view rest(line);
+        for (unsigned i = 0; i < 4; ++i) {
+            const auto end = rest.find(',');
+            if (end == rest.npos) fail(2, "missing volume column");
+            cells[i] = rest.substr(0, end);
+            rest.remove_prefix(end + 1);
+        }
+        cells[4] = rest;
+        if (cells[0].empty() || rest.contains(',')) fail(2, "invalid volume row");
+        auto [it, unique] = entries.try_emplace(key(std::string(cells[0])));
+        if (!unique) fail(2, "duplicate volume designator");
+        auto& def = it->second;
+        if (!rest.empty()) def.radius = positive(rest);
+        if (!cells[1].empty() || !cells[2].empty() || !cells[3].empty()) {
+            const Vec3 box{positive(cells[1]) * 1000, positive(cells[2]) * 1000,
+                           positive(cells[3]) * 1000};
+            def.box = box;
+            def.bound = std::nextafter(std::hypot(box[0], box[1], box[2]), INFINITY);
+            if (!std::isfinite(def.bound)) fail(2, "volume too large");
+        }
+    }
+    if (entries.empty()) fail(2, "empty volume catalog");
+    return entries;
+}
+
+/// @brief List trajectories in a stable order and pair covariance sidecars by exact stem.
+/// @param s Root and metadata files to exclude.
+/// @param[out] ignored Unsupported non-trajectory files.
+/// @return One source specification per ephemeris.
+std::vector<pair::Object> discover(const Settings& s, std::size_t& ignored) {
+    if (!fs::is_directory(s.folder))
+        fail(3, "unavailable ephemeris directory " + s.folder.string());
+    std::vector<pair::Object> files;
+    std::map<Path, Path> companions;
+    for (const auto& entry : fs::recursive_directory_iterator(s.folder)) {
+        if (!entry.is_regular_file()) continue;
+        const auto& path = entry.path();
+        if ((!s.volumes.empty() && fs::equivalent(path, s.volumes)) ||
+            (!s.radii.empty() && fs::equivalent(path, s.radii)))
+            continue;
+        auto ext = path.extension().string();
+        for (auto& c : ext)
+            if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        const auto stem = path.stem().string();
+        if (ext == ".csv" && stem.ends_with("_cov")) {
+            if (!companions.emplace(path.parent_path() / stem.substr(0, stem.size() - 4), path)
+                     .second)
+                fail(2, "duplicate covariance file " + path.string());
+            continue;
+        }
+        if (ext != ".csv" && ext != ".oem" && ext != ".ocm" && ext != ".kvn" && ext != ".xml") {
+            std::ifstream in(path, std::ios::binary);
+            if (!in) fail(3, "cannot read " + path.string());
+            char tag[14]{};
+            in >> std::ws;
+            in.read(tag, sizeof(tag));
+            const std::string_view start(tag, in.gcount());
+            if (start != "CCSDS_OCM_VERS" && start != "CCSDS_OEM_VERS") {
+                if (ext == ".gz" || ext == ".zip" || ext == ".tar")
+                    fail(2, "extract the ephemeris archive before screening " + path.string());
+                ++ignored;
+                continue;
+            }
+        }
+        auto& o = files.emplace_back();
+        o.ephemeris = path;
+        o.frame = s.options.objects[0].frame;
+    }
+    std::ranges::sort(files, {}, &pair::Object::ephemeris);
+    for (auto& file : files) {
+        const auto& path = file.ephemeris;
+        auto it = companions.find(path.parent_path() / path.stem());
+        if (it == companions.end()) continue;
+        if (it->second.empty()) fail(2, "ambiguous covariance companion for " + path.string());
+        file.covariance = it->second;
+        it->second.clear();
+    }
+    for (const auto& [stem, path] : companions)
+        if (!path.empty()) fail(2, "unpaired covariance " + path.string());
+    if (files.size() < 2) fail(2, "fleet requires at least two trajectories");
+    return files;
+}
+
+/// @brief Private compressed scratch storage. No binary representation crosses a process boundary.
+/// @details Keep one original ledger during ingestion and one search tile during screening.
+/// Each block includes one extra stencil on either side to classify extrema at knots.
+class Tiles {
+    /// @brief Index entry for a single source slice.
+    struct Block {
+        long offset;          ///< Seek position in the anonymous temporary file.
+        std::uint32_t source, ///< Index in deterministic source order.
+            count,            ///< Number of original arcs including neighboring stencils.
+            size;             ///< Compressed payload size in bytes.
+    };
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{std::tmpfile(),
+                                                             std::fclose}; ///< Scratch handle.
+    std::vector<Bytef> raw_;        ///< Uncompressed edges and arcs.
+    std::vector<Bytef> compressed_; ///< Shared compression buffer.
+    static_assert(std::is_trivially_copyable_v<tr::Arc> && std::is_trivially_copyable_v<Instant>);
+
+    /// @brief Append a slice of the normalized source without reducing its precision.
+    /// @param source Index of this source.
+    /// @param tile Tile on the common timeline.
+    /// @param edges Breakpoints of the retained arcs.
+    /// @param arcs Interpolation and covariance supports, including boundary neighbors.
+    void save(std::size_t source, std::int64_t tile, std::span<const Instant> edges,
+              std::span<const tr::Arc> arcs) {
+        const auto size = edges.size_bytes() + arcs.size_bytes();
+        if (!file_ || size > INT32_MAX || source > UINT32_MAX)
+            fail(6, "fleet scratch storage unavailable or tile too large");
+        raw_.resize(size);
+        std::memcpy(raw_.data(), edges.data(), edges.size_bytes());
+        std::memcpy(raw_.data() + edges.size_bytes(), arcs.data(), arcs.size_bytes());
+        uLongf length = compressBound(size);
+        compressed_.resize(length);
+        const auto offset = std::ftell(file_.get());
+        if (offset < 0 ||
+            compress2(compressed_.data(), &length, raw_.data(), size, Z_BEST_SPEED) != Z_OK ||
+            std::fwrite(compressed_.data(), 1, length, file_.get()) != length)
+            fail(6, "cannot write fleet scratch data, check temporary disk space");
+        index[tile].push_back(
+            {offset, std::uint32_t(source), std::uint32_t(arcs.size()), std::uint32_t(length)});
+        stored += length;
+    }
+
+  public:
+    std::map<std::int64_t, std::vector<Block>> index; ///< Byte ranges in time and source order.
+    std::uint64_t stored{};                           ///< Compressed bytes written.
+
+    /// @brief Partition at tile boundaries without changing the original polynomial segments.
+    /// @param source Current source number.
+    /// @param ledger One normalized object.
+    /// @param width Tile duration in nanoseconds.
+    void stage(std::size_t source, const tr::Ledger& ledger, std::int64_t width) {
+        const auto edges = ledger.edges();
+        const std::span<const tr::Arc> arcs = ledger.tracks()[0].arcs;
+        std::optional<std::int64_t> active;
+        std::size_t first{}, last{};
+        const auto flush = [&] {
+            if (!active) return;
+            const auto begin = first - (first > 0), end = last + 1 + (last + 1 < arcs.size());
+            save(source, *active, edges.subspan(begin, end - begin + 1),
+                 arcs.subspan(begin, end - begin));
+        };
+        for (std::size_t i = 0; i < arcs.size(); ++i) {
+            if (arcs[i].status != tr::Status::available) continue;
+            const auto stop = tile_of({edges[i + 1].tai_ns - 1}, width);
+            for (auto tile = tile_of(edges[i], width); tile <= stop; ++tile) {
+                if (active != tile) {
+                    flush();
+                    first = i;
+                    active = tile;
+                }
+                last = i;
+            }
+        }
+        flush();
+    }
+
+    /// @brief Decode one time tile from the private file.
+    /// @param blocks Index entries for all sources in this tile.
+    /// @return Original interpolation and covariance data for the local search.
+    std::vector<Slice> load(const std::vector<Block>& blocks) {
+        std::vector<Slice> result;
+        result.reserve(blocks.size());
+        for (const auto& b : blocks) {
+            const std::size_t n = b.count, split = (n + 1) * sizeof(Instant);
+            uLongf size = split + n * sizeof(tr::Arc);
+            raw_.resize(size);
+            compressed_.resize(b.size);
+            if (std::fseek(file_.get(), b.offset, SEEK_SET) != 0 ||
+                std::fread(compressed_.data(), 1, b.size, file_.get()) != b.size ||
+                uncompress(raw_.data(), &size, compressed_.data(), b.size) != Z_OK ||
+                size != raw_.size())
+                fail(6, "cannot recover fleet scratch data");
+            auto& t = result.emplace_back();
+            t.source = b.source;
+            t.edges.resize(n + 1);
+            t.arcs.resize(n);
+            std::memcpy(t.edges.data(), raw_.data(), split);
+            std::memcpy(t.arcs.data(), raw_.data() + split, size - split);
+        }
+        return result;
+    }
+};
+
+/// @brief Source interval and identity for counting pairs with positive common duration.
+struct Span {
+    Instant begin;      ///< First usable epoch after clipping.
+    Instant end;        ///< Last usable epoch after clipping.
+    std::size_t source; ///< Stable file identity.
+};
+
+/// @brief Count eligible file pairs using an endpoint sweep, excluding same-object alternatives.
+/// @param spans All nominal file ranges, before accounting for interior gaps.
+/// @param roster IDs and volume assignments.
+/// @param boxes Whether a pair needs at least one mapped volume.
+/// @return Number of eligible file pairs, including those screened out by the spatial index.
+std::size_t eligible(std::vector<Span>& spans, const std::vector<Source>& roster, bool boxes) {
+    std::ranges::sort(spans, {}, &Span::begin);
+    std::multimap<Instant, std::size_t> active;
+    std::map<std::string, std::size_t> copies;
+    std::size_t primaries{}, pairs{};
+    for (const auto& span : spans) {
+        while (!active.empty() && active.begin()->first <= span.begin) {
+            const auto& src = roster[active.begin()->second];
+            --copies[src.key];
+            primaries -= src.box.has_value();
+            active.erase(active.begin());
+        }
+        const auto& src = roster[span.source];
+        pairs += boxes && !src.box ? primaries : active.size() - copies[src.key];
+        active.emplace(span.end, span.source);
+        primaries += src.box.has_value();
+        ++copies[src.key];
+    }
+    return pairs;
+}
+
+/// @brief Return peak resident memory as bytes on supported hosts.
+/// @return JSON integer or null when the host has no supported measurement.
+std::string peak_memory() {
+#if defined(__APPLE__) || defined(__linux__)
+    rusage peak{};
+    if (getrusage(RUSAGE_SELF, &peak) == 0) {
+#if defined(__APPLE__)
+        return std::to_string(peak.ru_maxrss);
+#else
+        return std::to_string(peak.ru_maxrss * 1024LL);
+#endif
+    }
+#endif
+    return "null";
+}
+
+/// @brief Report whole percentage changes and an estimated remaining phase duration.
+struct Progress {
+    bool enabled;                           ///< Allow progress on standard error.
+    std::string_view phase;                 ///< Current ingestion or search phase.
+    Clock::time_point start = Clock::now(); ///< Start of this phase.
+    std::size_t last{};                     ///< Last whole percentage emitted.
+
+    /// @brief Emit at most one message per percentage point.
+    /// @param done Completed files or time tiles.
+    /// @param count Number of planned files or tiles.
+    void update(std::size_t done, std::size_t count) {
+        if (!enabled || !done || !count || 100 * done / count <= last) return;
+        last = 100 * done / count;
+        const auto seconds = std::chrono::duration<double>(Clock::now() - start).count();
+        std::cerr << phase << " " << last << "% (" << done << "/" << count << "), ETA "
+                  << std::llround(seconds * double(count - done) / double(done)) << " s\n";
+    }
+};
+} // namespace
+
+Object screen_fleet(const Settings& settings, const std::function<void(const Event&)>& out) {
+    const auto start = Clock::now();
+    const auto& o = settings.options;
+    const bool boxes = !settings.volumes.empty();
+    const auto metadata = catalog(settings);
+    std::size_t ignored{}, clipped{}, outside{}, stale{}, unavailable{}, refined{}, unresolved{};
+    auto files = discover(settings, ignored);
+    std::optional<bool> relative;
+    std::optional<ReferenceFrame> frame;
+    const auto epoch = settings.official ? pair::absolute_utc(o.window.start) : Instant{};
+    Tiles tiles;
+    std::vector<Source> roster;
+    std::vector<Span> spans;
+    std::set<std::string> identities;
+    List issues;
+    digest::Sha256 inputs;
+    Progress reading{settings.progress, "Ingest"};
+    double bound = boxes ? 0. : o.request.sphere.radius_m;
+    double largest{}, second{};
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        auto& file = files[i];
+        const auto path = file.ephemeris.lexically_relative(settings.folder).generic_string();
+        const auto p = pair::read_product(file, file.ephemeris.stem().string());
+        if ((relative && *relative != p.relative) || (frame && *frame != p.frame))
+            fail(2, "mixed time conventions or inertial frames at " + path);
+        relative = p.relative;
+        frame = p.frame;
+        const auto identity = key(p.id);
+        Source src;
+        if (const auto it = metadata.find(identity); it != metadata.end()) src = it->second;
+        src.key = identity;
+        src.id = p.id;
+        src.file = path;
+        if (settings.radius) src.radius = settings.radius;
+        if (!boxes) src.bound = bound;
+        const auto spec =
+            obj({{"file", q(path)},
+                 {"id", q(p.id)},
+                 {"digest", q(digest::hex(p.provenance))},
+                 {"radius_m", src.radius ? number(*src.radius) : "null"},
+                 {"box_m", src.box ? list({number((*src.box)[0]), number((*src.box)[1]),
+                                           number((*src.box)[2])})
+                                   : "null"}}) +
+            "\n";
+        inputs.update(std::as_bytes(std::span(spec)));
+        const auto issue = [&](std::string_view why) {
+            if (issues.size() < 32) issues.push_back(obj({{"file", q(path)}, {"reason", q(why)}}));
+        };
+        if (settings.official) {
+            if (p.relative || !p.od_epoch)
+                fail(2, "--tracss requires absolute OCM data with OD_EPOCH in " + path);
+            constexpr std::int64_t limit = 14LL * 86400 * 1000000000;
+            if (p.od_epoch->tai_ns <= epoch.tai_ns - limit ||
+                p.od_epoch->tai_ns >= epoch.tai_ns + limit) {
+                ++stale;
+                issue("od_epoch_outside_limit");
+                reading.update(i + 1, files.size());
+                continue;
+            }
+        }
+        try {
+            const auto data = pair::normalize_single(p, o.max_gap, o.window);
+            if (!data.full) {
+                ++clipped;
+                issue("window_clipped");
+            }
+            const auto edges = data.ledger.edges();
+            const auto& arcs = data.ledger.tracks()[0].arcs;
+            for (std::size_t j = 0; j < arcs.size(); ++j) {
+                if (arcs[j].status == tr::Status::available) continue;
+                ++unavailable;
+                if (issues.size() < 32)
+                    issues.push_back(
+                        obj({{"file", q(path)},
+                             {"begin_ns", integer(edges[j].tai_ns)},
+                             {"end_ns", integer(edges[j + 1].tai_ns)},
+                             {"reason", q(pair_screen::detail::status_reason(arcs[j].status))}}));
+            }
+            tiles.stage(roster.size(), data.ledger, settings.tile_ns);
+            spans.push_back({edges.front(), edges.back(), roster.size()});
+        } catch (const Diagnostic& d) {
+            if (d.code != 4) throw;
+            ++outside;
+            issue("outside_window");
+            reading.update(i + 1, files.size());
+            continue;
+        }
+        bound = std::max(bound, src.bound);
+        if (identities.insert(identity).second && src.radius) {
+            if (*src.radius > largest) {
+                second = largest;
+                largest = *src.radius;
+            } else
+                second = std::max(second, *src.radius);
+        }
+        roster.push_back(std::move(src));
+        reading.update(i + 1, files.size());
+    }
+    if (!boxes && largest + second > bound) fail(2, "combined radii exceed the screening radius");
+    if (boxes && !roster.empty() && bound == 0.) fail(2, "no screened object has a volume");
+    const auto pairs = eligible(spans, roster, boxes);
+    if (!pairs && issues.size() < 32) issues.push_back(obj({{"reason", q("no_eligible_pair")}}));
+    std::size_t events{}, directions{}, pc_count{};
+    std::array<std::size_t, 10> bins{};
+    std::map<std::string, std::size_t> reasons;
+    List sample;
+    const auto publish = [&](const Event& e) {
+        out(e);
+        ++events;
+        directions += e.criteria[0] + e.criteria[1];
+        if (e.pc)
+            ++pc_count;
+        else
+            ++reasons[e.pc_reason];
+        const auto bin = std::min(double(bins.size() - 1), e.miss_m / bound * bins.size());
+        ++bins[static_cast<std::size_t>(bin)];
+        if (sample.size() < 100)
+            sample.push_back(obj({{"obj1", q(e.ids[0])},
+                                  {"obj2", q(e.ids[1])},
+                                  {"tca", q(pair::timestamp(e.tca, *relative))},
+                                  {"miss_m", number(e.miss_m)},
+                                  {"speed_mps", number(e.speed_mps)},
+                                  {"pc", e.pc ? number(*e.pc) : "null"},
+                                  {"pc_reason", q(e.pc_reason)}}));
+    };
+    Progress searching{settings.progress, "Screen"};
+    std::size_t done{};
+    std::vector<Event> pending;
+    const auto order = [](const Event& e) { return std::tie(e.tca, e.ids, e.files); };
+    for (const auto& [tile, blocks] : tiles.index) {
+        if (blocks.size() > 1) {
+            auto batch = search(settings, roster, tiles.load(blocks), tile);
+            refined += batch.refined;
+            unresolved += batch.unresolved;
+            for (const auto& issue : batch.issues)
+                if (issues.size() < 64) issues.push_back(issue);
+            const auto old = pending.size();
+            pending.insert(pending.end(), std::make_move_iterator(batch.events.begin()),
+                           std::make_move_iterator(batch.events.end()));
+            std::ranges::inplace_merge(pending, pending.begin() + old, {}, order);
+        }
+        // A minimum can occur in a later tile than the start of its original overlap.
+        const auto cutoff = std::ranges::find_if(
+            pending, [&](const auto& e) { return tile_of(e.tca, settings.tile_ns) > tile; });
+        for (auto it = pending.begin(); it != cutoff; ++it)
+            publish(*it);
+        pending.erase(pending.begin(), cutoff);
+        searching.update(++done, tiles.index.size());
+    }
+    for (const auto& e : pending)
+        publish(e);
+    const bool complete = pairs && !unresolved && !unavailable &&
+                          (!o.window.require_full || (!clipped && !outside)) &&
+                          (!o.require_pc || events == pc_count);
+    List histogram;
+    for (std::size_t i = 0; i < bins.size(); ++i)
+        histogram.push_back(obj({{"upper_m", number(bound * (double(i + 1) / bins.size()))},
+                                 {"count", std::to_string(bins[i])}}));
+    Object pc_reasons, advice;
+    for (const auto& [reason, count] : reasons) {
+        pc_reasons[reason] = std::to_string(count);
+        if (o.explain) advice[reason] = q(pair::advice(reason));
+    }
+    const auto seconds = std::chrono::duration<double>(Clock::now() - start).count();
+    return {{"schema", q("conjkit.fleet.v1")},
+            {"complete", flag(complete)},
+            {"inputs_sha256", q(digest::hex(inputs.finish()))},
+            {"frame", q(*frame == ReferenceFrame::gcrf ? "GCRF" : "EME2000")},
+            {"relative", flag(*relative)},
+            {"start", q(o.window.start)},
+            {"stop", q(o.window.stop)},
+            {"require_full_coverage", flag(o.window.require_full)},
+            {"tracss", flag(settings.official)},
+            {"source_files", std::to_string(files.size())},
+            {"sources", std::to_string(roster.size())},
+            {"objects", std::to_string(identities.size())},
+            {"pairs", std::to_string(pairs)},
+            {"ignored_files", std::to_string(ignored)},
+            {"clipped", std::to_string(clipped)},
+            {"outside_window", std::to_string(outside)},
+            {"excluded_od_age", std::to_string(stale)},
+            {"unavailable_intervals", std::to_string(unavailable)},
+            {"refined_intervals", std::to_string(refined)},
+            {"unresolved", std::to_string(unresolved)},
+            {"issues", list(issues)},
+            {"screen_radius_m", boxes ? "null" : number(bound)},
+            {"uniform_radius_m", settings.radius ? number(*settings.radius) : "null"},
+            {"max_gap_s", number(double(o.max_gap.count()) / 1.e9)},
+            {"min_speed_mps", number(o.request.minimum_speed_mps)},
+            {"independent", flag(o.request.independent)},
+            {"require_pc", flag(o.require_pc)},
+            {"pc_method", o.request.method ? q(pair::method_id(*o.request.method)) : "null"},
+            {"pc_available", std::to_string(pc_count)},
+            {"pc_unavailable", obj(pc_reasons)},
+            {"advice", obj(advice)},
+            {"events", std::to_string(events)},
+            {"directional_events", std::to_string(directions)},
+            {"sample", list(sample)},
+            {"miss_histogram", list(histogram)},
+            {"elapsed_s", number(seconds)},
+            {"events_per_s", seconds > 0 ? number(events / seconds) : "null"},
+            {"peak_rss_bytes", peak_memory()},
+            {"jobs", std::to_string(settings.jobs)},
+            {"tile_ns", integer(settings.tile_ns)},
+            {"scratch_bytes", std::to_string(tiles.stored)}};
+}
+} // namespace conjkit::case_io::tracss

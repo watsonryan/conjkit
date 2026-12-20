@@ -37,7 +37,7 @@ void usage(bool inspect) {
                      "Estimate the minimum center distance over all usable intervals.\n"
                      "No screening radius, hard-body radius or covariance is required.\n";
     std::cout << R"(
-  --frame GCRF|EME2000      CSV axes (default GCRF) or required OEM frame
+  --frame GCRF|EME2000      CSV axes (default GCRF) or required OEM/OCM frame
   --max-gap-s S             Maximum original sample spacing in seconds (default 60)
   --start TIME              Inclusive lower bound on the selected interval
   --stop TIME               Inclusive upper bound on the selected interval
@@ -47,7 +47,7 @@ void usage(bool inspect) {
   --explain                 Include assumptions and advice
   --json                    Write a machine-readable result
 
-Supply CSV or OEM files. Use decimal seconds for elapsed CSV times and
+Supply CSV, OEM or KVN OCM files. Use decimal seconds for elapsed CSV times and
 UTC timestamps for absolute inputs. Gaps remain incomplete with exit 4.
 )";
 }
@@ -189,7 +189,7 @@ Review review(const tr::Ledger& ledger) {
 void inspection(const Product& product, const tr::Track& track, json::Object& row,
                 std::ostream& text) {
     const auto counts = sampling(product);
-    const auto format = product.oem ? "OEM" : "CSV";
+    const auto format = product.ocm ? "OCM" : product.oem ? "OEM" : "CSV";
     const auto covariance =
         std::ranges::count(track.arcs, tr::Status::available, &tr::Arc::covariance_status);
     std::set<std::string_view> profiles;
@@ -213,6 +213,14 @@ void inspection(const Product& product, const tr::Track& track, json::Object& ro
          << '/' << track.arcs.size() << '\n';
     row["id"] = q(product.id);
     row["format"] = q(format);
+    if (product.ocm) {
+        row["od_epoch_ns"] = product.od_epoch ? integer(product.od_epoch->tai_ns) : "null";
+        if (product.od_epoch) {
+            const auto label = utc_label(*product.od_epoch).value();
+            row["od_epoch_utc"] = q(label);
+            text << "OD epoch " << label << '\n';
+        }
+    }
     row["segments"] = std::to_string(counts.segments);
     row["samples"] = std::to_string(counts.samples);
     row["covariances"] = std::to_string(counts.covariances);

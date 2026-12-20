@@ -62,8 +62,8 @@ void configure(Args& args) {
     if (args.empty() || has(args, "--config")) fail(2, "supply one command and one --config");
     const yaml::Document config(path.string(), json::bytes(path));
     const std::initializer_list<std::string_view> sections{
-        "defaults", "screen",  "catalog", "compare-trajectories", "pc", "cdm",
-        "history",  "inspect", "closest"};
+        "defaults", "screen", "catalog",  "compare-trajectories", "pc", "cdm", "history", "inspect",
+        "closest",  "fleet",  "benchmark"};
     config.root.object(sections);
     const auto first = std::ranges::find_if(
         args, [](const auto& arg) { return arg != "--quiet" && arg != "--open"; });
@@ -71,9 +71,9 @@ void configure(Args& args) {
     const auto command = *first;
     const std::set<std::string> flags{"--independent", "--require-full-coverage",
                                       "--progress",    "--review",
-                                      "--explain",     "--quiet",
-                                      "--json",        "--html",
-                                      "--open"};
+                                      "--tracss",      "--explain",
+                                      "--quiet",       "--json",
+                                      "--html",        "--open"};
     const auto option = [](std::string key) {
         std::ranges::replace(key, '_', '-');
         return "--" + key;
@@ -96,7 +96,16 @@ void configure(Args& args) {
         const bool geometry = target == "closest" || target == "inspect";
         const bool tracks = batch || target == "screen" || target == "pc";
         if (output.contains(key)) return key != "html" || !geometry;
-        if (window.contains(key)) return tracks || geometry;
+        if (window.contains(key)) return tracks || geometry || target == "fleet";
+        if (target == "benchmark")
+            return !shared && (key == "match_window_s" || key == "covariance_units");
+        if (target == "fleet")
+            return key == "frame" || key == "max_gap_s" || key == "screen_radius_m" ||
+                   key == "pc_method" || key == "compute_pc" || key == "min_speed_mps" ||
+                   key == "radii" || key == "jobs" || key == "progress" ||
+                   (!shared &&
+                    (key == "radius_m" || key == "independent" || key == "combined_radius_m" ||
+                     key == "tile_s" || key == "tracss" || key == "volumes"));
         if (methods.contains(key)) return target == "pc";
         if (target == "cdm" || target == "history") {
             // A trajectory model cannot assert independence for a provider message.
@@ -158,7 +167,7 @@ void configure(Args& args) {
             if (!enabled) continue;
             args.push_back(arg);
             if (toggle) continue;
-            if (key == "radii" || key.ends_with("covariance"))
+            if (key == "radii" || key == "volumes" || key.ends_with("covariance"))
                 args.push_back((path.parent_path() / item.text()).string());
             else
                 args.push_back(item.value);
@@ -239,8 +248,9 @@ Command::Command(Args raw) : args(std::move(raw)) {
         if (out == args.end()) fail(2, "--open needs --out NEW_DIR");
         open = Path(argument(args, out)) / "index.html";
         if (command == "render" || command == "demo") return;
-        if (command != "pc" && command != "catalog" && command != "compare-trajectories" &&
-            command != "screen" && command != "cdm" && command != "history")
+        if (command != "fleet" && command != "benchmark" && command != "pc" &&
+            command != "catalog" && command != "compare-trajectories" && command != "screen" &&
+            command != "cdm" && command != "history")
             fail(2, "this command has no interactive report");
         if (!has(args, "--html")) args.emplace_back("--html");
     }

@@ -1,0 +1,178 @@
+## @file ocm_cli.py
+# @brief Verify OCM epochs, encounter geometry and covariance rotation with synthetic states.
+# @author Watson
+
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from screen_cli import reference
+
+## @brief Independent synthetic EME2000 pair and analytic key.
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "tracss"
+## @brief Shift the pair to midnight to exercise offset and calendar rollover.
+PRIMARY = (EXAMPLE / "tracks/001.ocm").read_text().replace("T12:00:", "T00:00:")
+## @brief Secondary with 100 m/s relative velocity.
+SECONDARY = (EXAMPLE / "tracks/002.ocm").read_text().replace("T12:00:", "T00:00:")
+## @brief Independent errors and 5 m combined hard-body radius.
+OPTIONS = ["--screen-radius-m", 100, "--primary-radius-m", 2, "--secondary-radius-m", 3,
+           "--independent"]
+
+
+## @brief Exercise the installed trajectory commands with OCM inputs.
+# @param args Command, input files and options.
+# @param code Expected process exit status.
+# @return Parsed report or diagnostic for rejected inputs.
+def run(*args, code=0):
+    result = subprocess.run([sys.argv[1], *map(str, args), "--json"], text=True,
+                            capture_output=True)
+    assert result.returncode == code, (args, result.stderr, result.stdout)
+    return result.stderr if code == 2 else json.loads(result.stdout)
+
+
+## @brief Add uncorrelated velocity errors with per-axis variance 1e-6 m²/s².
+# @param source KVN fixture with position covariance only.
+# @return KVN fixture with a positive definite six-state covariance at each knot.
+def full(source):
+    source = source.replace("COV_TYPE = CARTP", "COV_TYPE = CARTPV").replace(
+        "COV_UNITS = [km,km,km]", "COV_UNITS = [km,km,km,km/s,km/s,km/s]")
+    extra = " 0 0 0 1e-12 0 0 0 0 1e-12 0 0 0 0 0 1e-12"
+    return "\n".join(line + extra if line.endswith("e-6") else line for line in source.splitlines())
+
+
+## @brief Express the inertial XY covariance [[25, 8], [8, 49]] m² on three source grids.
+# @param axes Inertial or frozen local frame.
+# @return Synthetic primary trajectory with anisotropic, correlated position covariance.
+def anisotropic(axes):
+    source = PRIMARY.replace("RSW_INERTIAL", axes)
+    for t in [0, 4, 10]:
+        # The first axis rotates from +X toward +Y. TNW has T along +Y at all knots.
+        angle = {"EME2000": 0, "TNW_INERTIAL": math.pi / 2,
+                 "RSW_INERTIAL": math.atan2(7.5 * t, 7000)}[axes]
+        c, s = math.cos(2 * angle), math.sin(2 * angle)
+        xx, xy, yy = 37 - 12*c + 8*s, 8*c + 12*s, 37 + 12*c - 8*s
+        source = source.replace(f"\n{t} 36e-6 0 36e-6 0 0 36e-6",
+                                f"\n{t} {xx}e-6 {xy}e-6 {yy}e-6 0 0 100e-6")
+    return source
+
+
+## @brief Check valid inputs, analytic references and malformed histories.
+# @param directory Scratch directory for the two synthetic orbit messages.
+def check(directory):
+    a, b = directory / "a.ocm", directory / "b.txt"
+    a.write_text(PRIMARY)
+    b.write_text(SECONDARY)
+    info = run("inspect", a)
+    assert info["format"] == "OCM" and info["id"] == "001"
+    assert info["interpolation"] == ["cubic_hermite"]
+    assert info["samples"] == info["covariances"] == 3 and info["covariance_intervals"] == 2
+    assert info["od_epoch_utc"] == "2024-12-31T23:59:59.999999999Z"
+    assert info["begin_utc"] == "2025-01-01T00:00:01.000000001Z"
+    assert info["end_utc"] == "2025-01-01T00:00:09.000000001Z"
+    closest = run("closest", a, b)
+    assert int(closest["tca_estimate_ns"]) == int(info["usable_begin_ns"]) + 4_000_000_000
+    assert closest["miss_m"] == 30 and closest["relative_speed_mps"] == 100
+    visit = run("screen", a, b, *OPTIONS)["visits"][0]
+    # Independent circular Gaussian disk probability for miss/sigma = 3 and radius/sigma = 0.5.
+    assert math.isclose(visit["pc"], reference(), rel_tol=1e-12)
+    a.write_text(full(PRIMARY))
+    b.write_text(full(SECONDARY))
+    orbital = run("pc", a, b, *OPTIONS, "--method", "orbital", "--trials", 16)["analysis"]["orbital"]
+    assert orbital["trials"] == 16 and orbital["reason"] is None
+    assert int(orbital["epoch_ns"]) == int(info["usable_begin_ns"]) + 3_000_000_000
+
+    b.write_text(SECONDARY)
+    for axes in ["EME2000", "RSW_INERTIAL", "TNW_INERTIAL"]:
+        a.write_text(anisotropic(axes))
+        visit = run("screen", a, b, *OPTIONS)["visits"][0]
+        assert math.isclose(visit["plane"]["xx_m2"], 101 + math.sqrt(208), rel_tol=1e-13)
+        assert math.isclose(visit["plane"]["yy_m2"], 101 - math.sqrt(208), rel_tol=1e-13)
+        if axes == "EME2000":
+            baseline = visit["pc"]
+        else:
+            assert math.isclose(visit["pc"], baseline, rel_tol=1e-12)
+
+    leap = PRIMARY.replace("2025-001T00:00:00.000000001", "2016-12-31T23:59:59.000000001")
+    a.write_text(leap.replace("2025-01-01T00:00:09.000000001", "9"))
+    assert run("inspect", a)["begin_utc"] == "2016-12-31T23:59:60.000000001Z"
+
+    pva = PRIMARY.replace("TRAJ_TYPE = CARTPV", "TRAJ_TYPE = CARTPVA").replace(
+        "km/s]", "km/s, km/s**2, km/s**2, km/s**2]")
+    a.write_text(pva.replace(" 7.5 0\n", " 7.5 0 -0.008 0 0\n"))
+    assert run("inspect", a)["samples"] == 3
+
+    # At +4 s each half has a distinct endpoint, with redundant samples on the other side.
+    first = PRIMARY.split("COV_START")[0]
+    second = "TRAJ_START" + first.split("TRAJ_START")[1].replace("TRAJ_ID = 1", "TRAJ_ID = 2")
+    a.write_text(first.replace("2025-01-01T00:00:09.000000001", "4") + second.replace("+1", "4"))
+    joined = run("inspect", a)
+    assert joined["segments"] == 2 and joined["available_intervals"] == 2
+    assert joined["od_epoch_ns"] is None and joined["covariances"] == 0
+    a.write_text(a.read_text().replace("USEABLE_START_TIME = 4", "USEABLE_START_TIME = 5"))
+    assert not run("inspect", a, code=4)["full_coverage"]
+
+    for field, replacement, reason in [
+        ("TIME_SYSTEM = UTC", "TIME_SYSTEM = TAI", "UTC"),
+        ("TIME_SYSTEM = UTC", "TIME_SYSTEM = UTC\nTIME_SYSTEM = UTC", "duplicate"),
+        ("CENTER_NAME = EARTH", "CENTER_NAME = MOON", "EARTH"),
+        ("STOP_TIME = 10", "STOP_TIME = 9", "STOP_TIME"),
+        ("TRAJ_ID = 1", "INTERPOLATION = LAGRANGE", "Hermite"),
+        ("TRAJ_ID = 1", "INTERPOLATION_DEGREE = 5", "Hermite"),
+        ("7000 75", "nan 75", "number"),
+        ("7000 75", "1e999 75", "number"),
+        ("7000 75", "1e-999 75", "number"),
+        ("COV_UNITS = [km,km,km]", "COV_UNITS = [m,m,m]", "COV_UNITS"),
+        ("TRAJ_REF_FRAME = EME2000", "TRAJ_REF_FRAME = ITRF", "EME2000"),
+        ("km/s, km/s", "m/s, km/s", "TRAJ_UNITS"),
+        ("+1", "-1", "usable"),
+        ("4 7000", "0 7000", "increase"),
+        ("4 36e-6", "5 36e-6", "epoch"),
+        ("LTM", "FULL", "LTM"),
+        ("RSW_INERTIAL", "RSW_ROTATING", "COV_REF_FRAME"),
+        ("TRAJ_STOP", "", "TRAJ"),
+        ("OD_STOP", "", "OD"),
+    ]:
+        a.write_text(PRIMARY.replace(field, replacement))
+        assert reason in run("inspect", a, code=2), field
+
+
+## @brief Compare the bundled pair, then add same-object alternatives and an expired product.
+# @param root Empty workspace.
+def fleet(root):
+    report = root / "run"
+    tracks = EXAMPLE / "tracks"
+    args = ["--tracss", "--independent", "--combined-radius-m", 5, "--compute-pc", "required"]
+    summary = run("fleet", tracks, *args, "--out", report)
+    assert summary["clipped"] == 2 and summary["events"] == 1
+    assert summary["directional_events"] == 2 and summary["pc_available"] == 1
+    score = run("benchmark", "tracss", "--results", report, "--covariance-units", "m2",
+                "--reference", EXAMPLE / "synthetic.csv", "--match-window-s", 0)
+    assert score["matched"] == score["pc_compared"] == 1
+    assert score["metrics"]["pc_rel_error"]["max_abs"] < 1e-12
+    assert score["metrics"]["miss_error_m"]["max_abs"] == 0
+    assert score["metrics"]["dt_ms"]["max_abs"] == 0
+
+    subset = root / "subset"
+    candidates = subset / "candidates"
+    candidates.mkdir(parents=True)
+    a = (tracks / "001.ocm").read_text()
+    (subset / "A.ocm").write_text(a)
+    (subset / "B.txt").write_bytes((tracks / "002.ocm").read_bytes())
+    (candidates / "alternate.ocm").write_text(a.replace("DESIGNATOR = 001", "DESIGNATOR = 1"))
+    old = candidates / "expired.ocm"
+    old.write_text(a.replace("DESIGNATOR = 001", "DESIGNATOR = 3").replace(
+        "-0.000000002", "2024-12-18T12:00:00Z"))
+    summary = run("fleet", subset, *args)
+    assert summary["sources"] == 3 and summary["excluded_od_age"] == 1
+    assert summary["objects"] == summary["pairs"] == summary["events"] == 2
+    old.write_text(a.split("OD_START")[0])
+    assert "OD_EPOCH" in run("fleet", subset, *args, code=2)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        check(Path(tmp))
+        fleet(Path(tmp))
