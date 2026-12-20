@@ -112,6 +112,12 @@ void cdm_tests() {
     CHECK(a.state.position_m[0] == -1000 && a.state.position_m[1] == 2 &&
           a.state.velocity_m_s[0] == 1500);
     CHECK(a.covariance_si && !c->objects[1].covariance_si);
+    const auto fixed = change(bytes, "CRDOT_RDOT = 1", "CRDOT_RDOT = 0");
+    const auto parsed = parse_cdm_kvn(fixed);
+    CHECK(parsed && parsed->objects[0].covariance_si &&
+          (*parsed->objects[0].covariance_si)[3][3] == 0.);
+    CHECK(!parse_cdm_kvn(change(fixed, "CTDOT_RDOT = 0", "CTDOT_RDOT = 1e-20")));
+    CHECK(!parse_cdm_kvn(change(fixed, "CRDOT_R = 0", "CRDOT_R = 1e-20")));
     CHECK((*a.covariance_si)[0][0] == 1e6 && (*a.covariance_si)[0][1] == -1 &&
           (*a.covariance_si)[1][0] == -1);
     auto update = parse_cdm_kvn(
@@ -285,6 +291,9 @@ COVARIANCE_STOP
     CHECK(std::get<conjkit::Covariance6>(s.covariances[0].matrix_si)[0][1] == 500000 &&
           std::get<conjkit::Covariance6>(s.covariances[0].matrix_si)[5][5] == 6000000);
     CHECK(!parse_provider_oem_kvn(change(oem, "0.5 2", "2 2")));
+    const auto fixed = change(oem, "0 0 0 4\n", "0 0 0 0\n");
+    CHECK(parse_provider_oem_kvn(fixed));
+    CHECK(!parse_provider_oem_kvn(change(fixed, "0 0 0 0 5", "0 0 0 1e-20 5")));
     CHECK(!parse_provider_oem_kvn(change(oem, "0.5 2", "2")));
     CHECK(!parse_provider_oem_kvn(change(oem, "00:00:01.5", "00:00:03.5")));
     CHECK(!parse_provider_oem_kvn(change(oem, "DEGREE = 1", "DEGREE = 0")));

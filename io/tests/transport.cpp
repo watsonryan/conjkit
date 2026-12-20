@@ -184,6 +184,18 @@ void rtn() {
     auto c = inertial_cartesian(object, {0});
     CHECK(c && (*c->covariance)[0][0] == 2 && (*c->covariance)[1][3] == -0.5);
     CHECK((*c->covariance)[4][4] == 4 && (*c->covariance)[3][3] == 5);
+    // Each scalar block is invariant, including the nonzero position-velocity block.
+    auto inclined = object;
+    inclined.state = {{4600000., 4600000., 2300000.}, {5000., -1000., 5500.}};
+    Matrix6 uniform{};
+    for (unsigned k = 0; k < 3; ++k) {
+        uniform[k][k] = 36.;
+        uniform[k + 3][k + 3] = .25;
+        uniform[k + 3][k] = uniform[k][k + 3] = -.125;
+    }
+    inclined.covariance_si = uniform;
+    const auto rotated = inertial_cartesian(inclined, {0});
+    CHECK(rotated && rotated->covariance == uniform);
     object.state.velocity_m_s = {1e-10, 7500, 0};
     CHECK(inertial_cartesian(object, {0}).error() == E::ill_conditioned);
     object.frame = Frame::itrf2008;

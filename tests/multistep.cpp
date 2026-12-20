@@ -6,6 +6,7 @@
 #include "reporting/check.hpp"
 #include <conjkit/multistep.hpp>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -29,15 +30,97 @@ Study fast() {
     return s;
 }
 
+/// @brief Keep a usable 2D estimate when either required velocity block is absent.
+void velocity_quality() {
+    auto s = fast();
+    auto& p = s.encounter.primary_covariance;
+    auto& q = s.encounter.secondary_covariance;
+    q[0][3] = q[3][0] = .0001;
+    Options options;
+    options.plan.integral = options.plan.sample = sequence::Mode::force;
+    options.diagnostic_samples = 8193;
+    options.sampling = Trials{.trials = 8};
+    const auto result = run(s, options);
+    CHECK(result && result->quality_stop && result->trace.review && !result->assessment);
+    if (!result) return;
+    CHECK(result && result->velocity_quality[0].zero_cross &&
+          !result->velocity_quality[1].zero_cross && !result->velocity_quality[0].zero_diagonal);
+    CHECK(result && result->trace.adopted == sequence::Code::plane && result->trace.pc &&
+          std::abs(*result->trace.pc + std::expm1(-.125)) < 1.e-14);
+    CHECK(result && result->covariance && result->covariance->floor_m2 == 2.5e-7 &&
+          !result->covariance->remediated && !result->reduction && !result->integral &&
+          !result->sample && !result->diagnostic && !result->trace.sample_attempted &&
+          result->trace.integral_state == sequence::State::invalid_covariance);
+    const auto unchecked = run(s, {.velocity_check = VelocityCheck::none});
+    CHECK(unchecked && !unchecked->quality_stop && unchecked->velocity_quality[0].zero_cross &&
+          unchecked->trace.pc == result->trace.pc);
+    auto thin = s;
+    thin.encounter.primary_covariance[2][2] = thin.encounter.secondary_covariance[2][2] = 1.e-10;
+    const auto clipped = run(thin);
+    CHECK(clipped && clipped->trace.pc && clipped->covariance && clipped->covariance->remediated &&
+          clipped->covariance->original_variances_m2[1] == 2.e-10 &&
+          clipped->covariance->adjusted_variances_m2[1] == 2.5e-7);
+    const auto strict = run(thin, {.covariance_policy = pc::CovariancePolicy::strict});
+    CHECK(strict && !strict->trace.pc && strict->plane &&
+          *strict->plane == std::unexpected(pc::Error::ill_conditioned));
+    p[0][4] = p[4][0] = -.0001;
+    const auto usable = run(s);
+    CHECK(usable && !usable->quality_stop && usable->assessment);
+    p[0][4] = p[4][0] = 0.;
+    p[3][3] = 0.;
+    const auto partial = run(s);
+    CHECK(partial && partial->quality_stop && !partial->velocity_quality[0].zero_diagonal &&
+          partial->trace.pc == result->trace.pc);
+    p[4][4] = p[5][5] = 0.;
+    options.velocity_check = VelocityCheck::diagonal;
+    const auto absent = run(s, options);
+    CHECK(absent && absent->quality_stop && absent->velocity_quality[0].zero_diagonal &&
+          absent->trace.pc == result->trace.pc);
+    options.plan.first = .25;
+    const auto prior = run(s, options);
+    CHECK(prior && prior->trace.supplied && prior->trace.pc == .25 && !prior->plane &&
+          !prior->covariance && prior->quality_stop);
+    p[3][0] = p[0][3] = .01;
+    CHECK(run(s) == std::unexpected(Error::covariance));
+    p[3][0] = p[0][3] = 0.;
+    q[5][5] = -1.;
+    CHECK(run(s) == std::unexpected(Error::covariance));
+
+    // An independent CDM source with only one zero RTN velocity row is still a
+    // valid position distribution. A nonzero covariance with that row is invalid.
+    using namespace std::chrono;
+    q[5][5] = p[4][4] = p[5][5] = 1.e-5;
+    io::Cdm message{{}, {}, {}, *MissMeters::decimal(0, 0), {}, {}, {}, {}, {}, {}, {}, {}, {}};
+    message.tca = {2017y / January / 2, 0ns};
+    message.hbr_m = s.encounter.radius_m;
+    const std::array offsets{io::Offset{2017y / January / 1, 37s}};
+    const io::OffsetTable table{offsets, 2018y / January / 1};
+    auto& a = message.objects[0];
+    auto& b = message.objects[1];
+    a.frame = b.frame = io::Frame::eme2000;
+    a.state = {s.encounter.primary.position_m, s.encounter.primary.velocity_mps};
+    b.state = {s.encounter.secondary.position_m, s.encounter.secondary.velocity_mps};
+    a.covariance_si = p;
+    b.covariance_si = q;
+    CHECK(!io::inertial_cartesian(a, {}));
+    const auto cdm = run(message, table, encounter::Independent{});
+    CHECK(cdm && cdm->quality_stop && cdm->trace.pc == result->trace.pc &&
+          !cdm->velocity_quality[0].zero_diagonal);
+    (*a.covariance_si)[3][0] = (*a.covariance_si)[0][3] = .01;
+    CHECK(!run(message, table, encounter::Independent{}));
+}
+
 /// @brief Check strict covariance validation, priors and derived applicability.
 void planes() {
     const auto s = fast();
-    auto a = run(s);
+    // The synthetic independent Cartesian components have zero mixed covariance.
+    auto a = run(s, {.velocity_check = VelocityCheck::diagonal});
     CHECK(a && a->trace.pc && !a->trace.review && a->trace.adopted == sequence::Code::plane);
     CHECK(a && a->trace.pc && std::abs(*a->trace.pc + std::expm1(-.125)) < 1e-14);
     CHECK(a && a->assessment && a->geometry && !a->reduction && !a->integral && !a->sample);
     CHECK(a && !a->diagnostic && !a->diagnostic_work && !a->integral_work);
     Options extra{};
+    extra.velocity_check = VelocityCheck::diagonal;
     extra.diagnostic_samples = 1;
     const auto failed = run(s, extra);
     CHECK(failed && failed->diagnostic && !*failed->diagnostic &&
@@ -161,6 +244,7 @@ void message_density() {
 void analytical() {
     auto s = fast();
     Options o;
+    o.velocity_check = VelocityCheck::diagonal;
     o.plan.reduction = sequence::Mode::force;
     o.plan.integral = sequence::Mode::prevent;
     auto c = run(s, o);
@@ -208,6 +292,7 @@ void saturation() {
         for (unsigned j = 0; j < 3; ++j)
             (*c)[j][j] = .125;
     Options o;
+    o.velocity_check = VelocityCheck::diagonal;
     o.plan.sample = sequence::Mode::automatic;
     o.plan.sample_at = 1.e-7;
     Trials t;
@@ -241,6 +326,7 @@ void saturation() {
 void trials() {
     auto s = fast();
     Options o;
+    o.velocity_check = VelocityCheck::diagonal;
     o.plan.sample = sequence::Mode::force;
     o.plan.full_window = false;
     CHECK(!run(s, o));
@@ -274,10 +360,14 @@ void trials() {
     o.sampling = t;
     auto elements = run(s, o);
     CHECK(elements && elements->trace.sample && elements->sampled_elements);
+    CHECK(elements && elements->sampling_covariance &&
+          elements->sampling_covariance->objects[0].evaluated &&
+          elements->sampling_covariance->objects[1].evaluated);
     t.orbital_elements = false;
     o.sampling = t;
     auto cartesian = run(s, o);
     CHECK(cartesian && cartesian->trace.sample && !cartesian->sampled_elements);
+    CHECK(cartesian && !cartesian->sampling_covariance);
     t.window.reset();
     o.orbit.window = rates::Window{-.075, .075};
     o.sampling = t;
@@ -346,6 +436,7 @@ void trials() {
 /// @brief Execute the integrated selection scenarios.
 /// @return Nonzero on any failure.
 int main() {
+    velocity_quality();
     planes();
     shared_mode();
     message_density();

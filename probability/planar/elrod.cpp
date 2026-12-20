@@ -65,7 +65,8 @@ std::expected<ElrodEstimate, Error> elrod(Plane p, double radius_m, ElrodOptions
         !std::isfinite(p.xx_m2) || !std::isfinite(p.xy_m2) || !std::isfinite(p.yy_m2) ||
         !options.valid())
         return std::unexpected(Error::invalid_input);
-    const auto conditioned = condition(p, floor);
+    const auto conditioned =
+        condition(p, radius_m, Conditioning::elrod, options.covariance_policy, floor);
     if (!conditioned) return std::unexpected(conditioned.error());
     p = conditioned->plane;
     const double scale = std::scalbn(1., std::ilogb(std::max(p.xx_m2, p.yy_m2)));
@@ -89,11 +90,13 @@ std::expected<ElrodEstimate, Error> elrod(Plane p, double radius_m, ElrodOptions
     unsigned n = options.paired_order();
     unsigned evaluations = 2 * ((n + 2) / 4);
     double prior = integrate(g, evaluations);
+    const unsigned limit = options.max_order - options.max_order % 2;
+    const double resolution = 4 * std::max(g.radial, g.transverse);
     for (;;) {
         double value = integrate(g, n);
         evaluations += n;
         const double delta = std::abs(value - prior);
-        if (n >= 4 * std::max(g.radial, g.transverse) && delta <= 2e-13 * value) {
+        if (n >= resolution && delta <= 2e-13 * value) {
             if (!std::isfinite(value) || value < 0 || value > 1)
                 return std::unexpected(Error::numerical_range);
             if (!std::isnormal(value)) return std::unexpected(Error::underflow);
@@ -106,12 +109,16 @@ std::expected<ElrodEstimate, Error> elrod(Plane p, double radius_m, ElrodOptions
                                  evaluations,
                                  delta,
                                  options.order,
-                                 {u11, g.slope * u11, u22}};
+                                 {u11, g.slope * u11, u22},
+                                 conditioned->audit};
         }
-        if (n >= options.max_order - options.max_order % 2)
-            return std::unexpected(Error::no_convergence);
+        if (n >= limit) return std::unexpected(Error::no_convergence);
         prior = value;
-        n = std::min(n * 2, options.max_order - options.max_order % 2);
+        // At the default repair floor the resolution test needs 40,000 nodes.
+        // Reserve one resolved comparison before exhausting the final order.
+        const unsigned middle = 2 * ((n + limit) / 4);
+        n = n * 2 >= limit && n < resolution && middle >= resolution ? middle
+                                                                     : std::min(n * 2, limit);
     }
 }
 } // namespace conjkit::pc

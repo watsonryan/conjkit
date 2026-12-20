@@ -46,6 +46,10 @@ struct Policy {
     digest::Hash enclosure_provenance{}; ///< Authorized independent overlap calculation.
     /// @brief Require exact shared states unless independent estimates are explicitly declared.
     std::optional<IndependentAssociation> association{};
+    multistep::VelocityCheck velocity_check{
+        multistep::VelocityCheck::diagonal_and_cross}; ///< PcMultiStep velocity quality gate.
+    pc::CovariancePolicy covariance_policy{
+        pc::CovariancePolicy::cara}; ///< Local covariance handling.
 };
 /// @brief Hash the combined hard-body radius and the screening volume profile together.
 /// @param radius_m Positive combined hard-body radius in meters.

@@ -161,6 +161,90 @@ void coordinates() {
     CHECK(linear && linear->usage.fixed_velocity && linear->usage.shared_noise);
 }
 
+/// @brief Check the Kepler floor in an analytic equatorial chart and a tilted singular chart.
+void kepler_covariance() {
+    Study plan{{crossing(0.), {}, {1., 0., 1., .01, 0., 512}, 9, 4, .95}};
+    std::array<Matrix6, 2> p{};
+    KeplerAudit audit{};
+    // At (r,v)=(x,y) on a unit circle, dchi = -dz/2 and dpsi = dvz/2.
+    // The signed element eigenvalues are -1/4 and 3/4 before clipping.
+    p[0][2][2] = p[0][5][5] = 1.;
+    p[0][2][5] = p[0][5][2] = 2.;
+    CHECK(!joint_factor(p[0], p[1]));
+    const auto mapped = prepare_kepler(plan, p, audit);
+    CHECK(mapped && audit.policy == pc::CovariancePolicy::cara && audit.objects[0].evaluated);
+    if (!mapped) return;
+    const auto& a = audit.objects[0];
+    CHECK(a.clipped == 1 && a.original_eigenvalues.front() == -.25 &&
+          a.adjusted_eigenvalues.front() == 0. && a.adjusted_eigenvalues.back() == .75);
+    CHECK(audit.objects[1].evaluated && audit.objects[1].clipped == 0);
+    const auto& f = mapped->ensemble.factor;
+    for (unsigned i = 0; i < 12; ++i)
+        for (unsigned j = 0; j < 12; ++j) {
+            double covariance{};
+            for (unsigned k = 0; k < 12; ++k)
+                covariance += f[i][k] * f[j][k];
+            const double target =
+                (i == 3 || i == 4) && (j == 3 || j == 4) ? (i == j ? .375 : -.375) : 0.;
+            CHECK(std::abs(covariance - target) < 2e-16);
+        }
+    const auto rejected = prepare_kepler(plan, p, audit, pc::CovariancePolicy::strict);
+    CHECK(!rejected && rejected.error() == Error::covariance && a.clipped == 0 && a.evaluated &&
+          a.original_eigenvalues == a.adjusted_eigenvalues);
+    p[0][5][2] = 1.;
+    CHECK(!prepare_kepler(plan, p, audit) && !a.evaluated);
+    p[0][2][5] = 1.;
+    CHECK(prepare_kepler(plan, p, audit) && a.clipped == 0);
+    // A much larger independent in-plane variance must not hide a negative inclination mode.
+    p[0][0][0] = 1.;
+    p[0][2][2] = p[0][5][5] = 1.e-250;
+    p[0][2][5] = p[0][5][2] = 2.e-250;
+    CHECK(prepare_kepler(plan, p, audit) && a.clipped == 1 &&
+          a.original_eigenvalues.front() == -2.5e-251);
+    CHECK(!prepare_kepler(*mapped, p, audit));
+    plan.ensemble.factor[0][0] = 1.;
+    CHECK(!prepare_kepler(plan, p, audit));
+    plan.ensemble.factor = {};
+    plan.dynamics = Dynamics::rectilinear;
+    CHECK(!prepare_kepler(plan, p, audit));
+
+    // A position-only Cartesian covariance retains three deterministic modes in either chart.
+    plan.dynamics = Dynamics::alternate;
+    plan.ensemble.nominal = crossing(.37);
+    plan.ensemble.nominal[0] = {{1., 0., 0.}, {0., -.5, std::sqrt(.75)}};
+    p = {};
+    for (auto& object : p)
+        for (unsigned i = 0; i < 3; ++i)
+            object[i][i] = (i + 1) * 1.e-8;
+    auto singular = prepare_kepler(plan, p, audit);
+    CHECK(singular && run(*singular));
+    for (const auto& object : audit.objects)
+        CHECK(object.evaluated && object.clipped == 0 && object.original_eigenvalues[0] == 0. &&
+              object.original_eigenvalues[2] == 0. && object.original_eigenvalues[3] > 0.);
+    // Independently apply the epoch Jacobian to a known diagonal Cartesian square root.
+    auto direct = plan;
+    for (unsigned i = 0; i < 12; ++i)
+        direct.ensemble.factor[i][i] = std::sqrt(p[i / 6][i % 6][i % 6]);
+    const auto reference = equinoctial(direct);
+    CHECK(reference);
+    if (reference && singular)
+        for (unsigned i = 0; i < 12; ++i)
+            for (unsigned j = 0; j <= i; ++j) {
+                double difference{};
+                for (unsigned k = 0; k < 12; ++k) {
+                    const auto& lhs = singular->ensemble.factor;
+                    const auto& rhs = reference->ensemble.factor;
+                    difference += lhs[i][k] * lhs[j][k] - rhs[i][k] * rhs[j][k];
+                }
+                CHECK(std::abs(difference) < 2.e-22);
+            }
+    CHECK(!prepare_kepler(plan, p, audit, pc::CovariancePolicy::strict));
+    for (auto& object : p)
+        for (unsigned i = 3; i < 6; ++i)
+            object[i][i] = 1.e-10;
+    CHECK(prepare_kepler(plan, p, audit, pc::CovariancePolicy::strict));
+}
+
 /// @brief Shallow rotating minima involve cancellation of speed and radial curvature.
 void shallow() {
     constexpr double tilt = .0002, phase = .002;
@@ -355,6 +439,7 @@ int main() {
     orbital();
     distribution();
     coordinates();
+    kepler_covariance();
     shallow();
     resolution();
     near_tangent();

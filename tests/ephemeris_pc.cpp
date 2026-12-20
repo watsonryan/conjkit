@@ -5,6 +5,7 @@
  */
 #include <conjkit/ephemeris_pc.hpp>
 #include "../probability/orbital/ephemeris_covariance.hpp"
+#include "../probability/orbital/ephemeris_search.hpp"
 #include "reporting/check.hpp"
 
 #include <array>
@@ -606,6 +607,84 @@ void products() {
           hidden->segments[0].status == Status::invalid_interpolant &&
           hidden->segments[1].status == Status::invalid_interpolant);
 }
+/// @brief Recover a quartic covariance exactly and verify per-stencil model selection.
+void search_covariance() {
+    std::array<Sample, 6> rows{};
+    for (int k = 0; k < 6; ++k) {
+        rows[k] = knot(k, 0., 0., 1. + k * k * k * k);
+        rows[k].state.position_m[1] = 7500. * k;
+        rows[k].state.velocity_mps[1] = 7500.;
+        rows[k].velocity.emplace();
+    }
+    auto options = settings;
+    options.orbital.emplace();
+    const Track track{1, frame, rows};
+    const auto a = orbit::anchor(track, 2, time_at(2), options);
+    const auto b = orbit::anchor(track, 3, time_at(2), options);
+    CHECK(a && b);
+    if (!a || !b) return;
+    Search counts{};
+    const auto compute = [&](double t) {
+        return orbit::search_estimate(*a, *b, t, options.orbital->mu_m3_s2, counts);
+    };
+    const auto mid = compute(.5);
+    CHECK(mid && mid->covariance[1][1] == 1. + 2.5 * 2.5 * 2.5 * 2.5);
+    CHECK(counts.lagrange == 2 && counts.transported == 0);
+    const auto exact = compute(0.);
+    CHECK(exact && exact->covariance == orbit::source_matrix(rows[2]) && counts.exact == 1);
+    // Only the first of the two stencils sees the nonzero velocity block.
+    rows[0].velocity->marginal_m2ps2[0][0] = 1.e-6;
+    CHECK(compute(.5) && counts.transported == 1 && counts.lagrange == 3);
+    rows.back().velocity.reset();
+    CHECK(!compute(.5));
+}
+
+/// @brief Match the independent seven-epoch CARA probe with and without velocity variance.
+/// @param emit Output sampled and orbital counts for the pinned Octave comparison.
+void crossing_covariance(bool emit = false) {
+    for (double velocity_variance : {0., 1.e-6}) {
+        std::array<Sample, 7> a{}, b{};
+        unsigned i = 0;
+        for (int t : {0, 2, 4, 5, 6, 8, 10}) {
+            a[i] = knot(t, 0., 0., 36.);
+            b[i] = knot(t, 30., 0., 64.);
+            for (auto* p : {&a[i], &b[i]}) {
+                p->state.position_m[1] = 7500. * t;
+                p->state.velocity_mps[1] = 7500.;
+                p->velocity = Velocity{};
+                for (int k = 0; k < 3; ++k)
+                    p->velocity->marginal_m2ps2[k][k] = velocity_variance;
+            }
+            b[i].state.position_m[2] = 100. * (t - 5.);
+            b[i++].state.velocity_mps[2] = 100.;
+        }
+        const auto window = *TcaWindow::between(time_at(1), time_at(9));
+        auto controls = settings;
+        controls.integration.probability = rates::Probability::count_only;
+        const auto run = [&] {
+            return evaluate({1, frame, a}, {2, frame, b}, window, 5., encounter::Independent{},
+                            controls);
+        };
+        const auto sampled = run();
+        CHECK(sampled && sampled->total);
+        if (sampled && sampled->total && !velocity_variance)
+            CHECK(std::abs(sampled->total->nc - .001699767294460627) < 2.e-16);
+        controls.orbital = Orbital{};
+        controls.orbital->diagnostics = false;
+        const auto orbital = run();
+        CHECK(orbital && orbital->total && orbital->unavailable == 0);
+        if (!orbital || !orbital->total) continue;
+        if (emit && sampled && sampled->total)
+            std::cout << std::setprecision(17) << sampled->total->nc << ' ' << orbital->total->nc
+                      << '\n';
+        CHECK(orbital->remediation.clipped == 0 && orbital->search.exact > 0);
+        controls.orbital->tail_sigma = 0.;
+        const auto full = run();
+        CHECK(full && full->total && std::abs(full->total->nc - orbital->total->nc) < 1.e-12);
+        CHECK(a[3].velocity->marginal_m2ps2[2][2] == velocity_variance);
+    }
+}
+
 /// @brief Guard a five-knot quartic crossing hidden by a two-knot constant radial miss.
 void orbital_stencil() {
     const std::array times{-250, -125, 0, 1000, 1125};
@@ -827,6 +906,10 @@ int main(int argc, char** argv) {
     if (argc == 4 &&
         (std::string_view(argv[1]) == "--reference" || std::string_view(argv[1]) == "--refined"))
         return reference(argv[2], argv[3], std::string_view(argv[1]) == "--refined");
+    if (argc == 2 && std::string_view(argv[1]) == "--crossing") {
+        crossing_covariance(true);
+        return failures != 0;
+    }
     if (argc != 1) return 2;
     merged();
     gaps();
@@ -840,6 +923,8 @@ int main(int argc, char** argv) {
     full_state();
     products();
     orbital();
+    search_covariance();
+    crossing_covariance();
     orbital_stencil();
     invalid();
     return finish();

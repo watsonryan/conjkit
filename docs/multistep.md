@@ -30,6 +30,20 @@ a full inertial cross covariance. The CDM needs a combined HBR and both
 The orbital stages transform all six coordinates. Provider scale factors
 and density comments remain unapplied unless the caller opts in.
 
+The plane uses the [PcCircle covariance policy](pc.md#fixed-order-and-covariance-policy).
+The default [PcMultiStep velocity check](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/PcMultiStep.m#L967-L1017)
+stops after the plane if either object has three zero velocity variances
+or nine zero position–velocity covariances. The check uses exact zeros in
+the source axes. A zero variance requires the corresponding row and column
+to be zero. Inspect `velocity_quality` in primary, secondary order and
+`quality_stop`. The trace keeps a valid plane probability, marks it for
+review and skips later stages, including forced requests.
+
+When a model explicitly assumes independent position and velocity errors,
+set `velocity_check = multistep::VelocityCheck::diagonal` to test only
+the velocity variances. `VelocityCheck::none` disables both zero-pattern
+checks. Each method still enforces its numerical input requirements.
+
 ```cpp
 #include <conjkit/multistep.hpp>
 
@@ -116,7 +130,11 @@ Rebuild consumers compiled against older headers when updating the library.
   A flagged 3D result requests the whole segment. A failed integration and
   unusable reduction can require an explicit window.
 - [Simple dynamics](sdmc.md) uses an equinoctial Gaussian for each Kepler
-  orbit by default. Setting `orbital_elements = false` draws Cartesian errors.
+  orbit by default. For independent Kepler draws under the CARA policy,
+  `sampling_covariance` records each element spectrum before and after
+  negative eigenvalues are set to zero. Correlated draws and strict mode
+  require a positive definite joint covariance. Setting
+  `orbital_elements = false` draws Cartesian errors.
   The two linear modes draw Cartesian errors. Coordinate choice affects
   the nonlinear distribution, particularly for large along-track spreads.
   [Numerical simulation](simulation.md) uses a Cartesian ensemble with the

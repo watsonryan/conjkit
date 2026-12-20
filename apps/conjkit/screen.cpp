@@ -36,7 +36,7 @@ conjkit pc trials.yaml --method ensemble [--iid] [options]
   Both window methods require --primary-radius-m and --secondary-radius-m.
   --factors FILE               Joint state-error columns for both paths at all source knots
   --iid                        Assert independent, identically distributed ensemble draws
-  --ephemeris-model MODEL      full-state (default, 6x6) or position-only (3x3)
+  --ephemeris-model MODEL      full-state (default), cara (orbital) or position-only
                                Applies only to ephemeris entry counts, including in all
   --method auto                Select a local estimator and report eligibility
   --methods LIST               Ordered list (default foster,elrod,disk,principal_circle)
@@ -77,6 +77,7 @@ Each comparison uses the time interval shared by both paths and the secondary.
         << R"(  --max-gap-s S                Maximum original sample spacing in seconds (default 60)
   --frame GCRF|EME2000         CSV frame or required OEM frame (CSV default GCRF)
   --independent                Assert independent Gaussian errors for local plane Pc
+  --covariance-policy POLICY   cara (method defaults) or strict (disable remediation)
   --start TIME --stop TIME     Requested interval in UTC or shared elapsed seconds
   --require-full-coverage      Treat clipped coverage as incomplete
   --config FILE                Read reusable defaults and command options
@@ -364,6 +365,12 @@ int run(std::string_view command, std::span<const std::string> tokens) {
     }
     Arguments args(tokens);
     Options o;
+    if (auto node = args.flags.extract("--covariance-policy"); node) {
+        if (node.mapped() == "strict")
+            o.request.covariance_policy = pc::CovariancePolicy::strict;
+        else if (node.mapped() != "cara")
+            fail(2, "--covariance-policy must be cara or strict");
+    }
     o.json = args.flags.erase("--json") != 0;
     if (auto node = args.flags.extract("--out"); node) o.output = node.mapped();
     o.html = args.flags.erase("--html");
@@ -390,8 +397,9 @@ int run(std::string_view command, std::span<const std::string> tokens) {
         if (auto node = args.flags.extract("--methods"); node) o.selection = node.mapped();
         if (auto node = args.flags.extract("--ephemeris-model"); node) {
             o.ephemeris_model = node.mapped();
-            if (o.ephemeris_model != "full-state" && o.ephemeris_model != "position-only")
-                fail(2, "--ephemeris-model must be full-state or position-only");
+            if (o.ephemeris_model != "full-state" && o.ephemeris_model != "position-only" &&
+                o.ephemeris_model != "cara")
+                fail(2, "--ephemeris-model must be full-state, cara or position-only");
         }
         if (auto node = args.flags.extract("--trials"); node) {
             o.trials = count(node.key(), node.mapped(), 1, 1000000);

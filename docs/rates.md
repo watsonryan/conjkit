@@ -76,6 +76,39 @@ with zero remaining column are accepted for the residual block. Positive
 Cholesky pivots must exceed \(10^{-12}\) times the largest input diagonal of
 their block before taking square roots. The method never clips eigenvalues.
 
+### Orbital ephemeris covariance
+
+`condition_orbital` and `instantaneous_orbital` take a covariance policy.
+`Conditioning::strict` uses the checks above. `Conditioning::cara` uses
+the [CARA ephemeris rate](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/EphemerisPc/src/EphPc.m)
+convention. It raises each relative position eigenvalue below
+\((10^{-4}R)^2\) to that value in m². The resulting inverse and determinant
+enter the density, conditional mean and residual covariance \(S\).
+For \(n^T S n\le0\), the inward speed is \(\max(0,-n^T v)\) using the
+nominal relative velocity. This includes exact zero dispersion.
+The calculation retains the original \(B\), \(C\) and signed residual.
+Negative directional variance indicates an inconsistent or numerically
+unresolved conditional distribution.
+When the sign varies with direction, the angular rule splits each
+meridian at the variance zeros and the nominal velocity sign change.
+The standalone [Hall methods](hall.md) distinguish the nominal velocity
+in 3D from the conditional velocity used in the 2D time reduction.
+
+The [orbital ephemeris evaluator](ephemeris_pc.md) first checks the supplied
+6×6 covariances for positive semidefiniteness. It carries their square roots
+through transport and blends the propagated factors by orthogonal rotations.
+This preserves singular distributions without adding velocity noise.
+During [overlap refinement](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/EphemerisPc/src/PeakOverlapPosEph.m)
+the CARA policy applies the same position floor separately to each object's
+metric. The rate uses the original relative covariance at the refined point
+and applies its own position floor.
+
+`Remediation` records the smallest original position eigenvalue, floor,
+number of matrices examined and number of eigenvalues raised. Directional
+counts include repeated angular evaluations, with strictly negative values
+reported separately. For time integration these counts appear in
+`History::quality`. Their values depend on quadrature order.
+
 ## Time models
 
 `Arc` uses mean \(r+vt+at^2/2\) with constant deterministic acceleration.
@@ -141,6 +174,10 @@ must be at least \(2R\|W\|_F\). Sharp anisotropy,
 small velocity dispersions and rapidly changing support may exceed the
 available order. A subnormal rate or unresolved zero is flagged in `Rate::underflow`.
 The solver rejects an all-zero history with such a flag.
+When \(2R\|W\|_F\) exceeds the order limit in CARA mode, the angular rule
+partitions the sphere along principal axes at fixed standard deviations
+from the mean. It retains both tails and requires at least order 32 per
+panel and two successive changes within tolerance.
 For angular integrand \(h\), the effective solid-angle fraction is
 \((\int h\,d\Omega)^2 / (4\pi\int h^2\,d\Omega)\). Values near one
 indicate nearly uniform contributions. The fraction is zero for a zero rate.

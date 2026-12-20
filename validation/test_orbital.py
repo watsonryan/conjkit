@@ -135,6 +135,7 @@ class Orbital(unittest.TestCase):
         output = subprocess.run(command, input=message, capture_output=True, check=True)
         result = orbital.parse(output.stdout.decode(), "SYNTHETIC-001", 8192)
         self.assertEqual(result["method"], 10)
+        self.assertTrue(result["review"])  # Both synthetic position–velocity blocks are zero.
         self.assertEqual(result["attempted"], [True, False, False, False])
         self.assertEqual(result["flags"], [0, 0, 0])
         self.assertEqual(result["stages"][0], result["adopted"])

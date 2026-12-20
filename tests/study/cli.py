@@ -267,12 +267,56 @@ def exercise_floor(root, invoke):
     case.write_text(original.read_text().replace("policy: ", request + "policy: "))
     dest = root / "floored"
     invoke(0, "run", case, "--out", dest)
+    estimates = [json.loads(line) for line in (dest / "results.jsonl").read_text().splitlines()]
+    audits = [r["covariance"] for r in estimates if r["method"] == "conjkit.pc.elrod"
+              and r["value"] is not None]
+    require(len(audits) == 3 and all(a["explicit_floor"] and a["remediated"]
+                                    and a["adjusted_variances_m2"] == [100000., 100000.]
+                                    and a["original_variances_m2"] == [1., 1.] for a in audits),
+            "saved results lost the original or conditioned covariance")
     decisions = json.loads((dest / "assessment.json").read_text())["comparisons"]
     points = [d for d in decisions if d["cut"] == 1e-4 and d["point_at_or_above"] is not None]
     require(sorted(d["point_at_or_above"] for d in points) == [False]*3 + [True]*3,
             "three visits must straddle the cut under different variance floors")
     require(all(not d["disagreement"] for d in points), "mixed variance floors in one comparison")
     invoke(0, "render", dest, "--out", root / "floored-report")
+
+
+## @brief Run the orbital method on synchronized trajectories with no declared interpolator.
+# @param root Fixture directory containing the synthetic campaign.
+# @param invoke CLI driver that checks exit status.
+def exercise_orbital(root, invoke):
+    cases = root / "orbital-cases"
+    write_fixture(cases)
+    case = cases / "transfer.yaml"
+    text = case.read_text().replace("transport: sampled", "transport: cara").replace(
+        "orbital: false", "orbital: true").replace("max_step_s: 1.0e-5", "max_step_s: 0.0005")
+    # Budget for the nominal rate and four endpoint combinations at every time node.
+    text = text.replace("max_nodes: 20000000", "max_nodes: 160000000")
+    for name in ("A", "A_prime", "B", "C"):
+        product = cases / "inputs" / (name + ".product.json")
+        data = json.loads(product.read_text())
+        before = digest(product)
+        del data["degree"], data["interpolation"]
+        if name == "B":
+            # Replace the hyperbolic polynomial stress case with an elliptic crossing.
+            for i, row in enumerate(data["samples"]):
+                row["position_m"][0] = 7000000. + 2.*(i - 2)
+                row["velocity_m_s"][0] = 2000.
+        write_json(product, data)
+        text = text.replace(before, digest(product))
+    case.write_text(text)
+    dest = root / "orbital"
+    invoke(0, "run", case, "--out", dest)
+    rows = [json.loads(line) for line in (dest / "results.jsonl").read_text().splitlines()]
+    counts = [r for r in rows if r["quantity"] == "expected_inward_entries"]
+    require(len(counts) == 4 and all(r["value"] is not None and r["covariance"]["policy"] == "cara"
+                                    and int(r["covariance"]["position_evaluations"]) > 0
+                                    for r in counts), "missing orbital evidence")
+    entries = {(r["scenario"], r["secondary"]): r["value"] for r in counts}
+    require(0.39 < entries["coast", "B"] < entries["burn_A", "C"] < 0.40 and
+            0. <= entries["coast", "C"] < 1e-18 and 0. <= entries["burn_A", "B"] < 1e-18,
+            "orbital count failed to distinguish the direct crossings from the 10 m misses")
 
 
 ## @brief Exercise the process boundary from a working directory outside the case tree.
@@ -314,6 +358,7 @@ def exercise(root, cli, probe):
     report_subcase("partial")
     exercise_scope(root, invoke)
     exercise_floor(root, invoke)
+    exercise_orbital(root, invoke)
     plane = (cases / 'plane.yaml').read_text()
     invoke(3, 'verify', 'plane', '--reference', 'absent.json', '--json')
     for field, bad in [('method','conjkit.pc.principal_square'), ('revision','wrong')]:

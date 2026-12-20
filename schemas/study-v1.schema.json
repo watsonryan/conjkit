@@ -202,27 +202,32 @@
         {
           "if": {"properties": {"id": {"const": "conjkit.pc.elrod"}}},
           "then": {"properties": {"options": {
-            "propertyNames": {"enum": ["order", "max_order", "minimum_variance_m2"]}
+            "propertyNames": {"enum": ["order", "max_order", "minimum_variance_m2", "covariance_policy"]}
           }}}
         },
         {
           "if": {"properties": {"id": {"const": "conjkit.pc.principal_circle"}}},
           "then": {"properties": {"options": {
-            "propertyNames": {"enum": ["mode", "adaptive_fallback", "minimum_variance_m2"]}
+            "propertyNames": {"enum": ["mode", "adaptive_fallback", "minimum_variance_m2", "covariance_policy"]}
           }}}
         },
         {
           "if": {"properties": {"id": {"pattern": "^conjkit[.]pc[.]foster[.]"}}},
           "then": {"properties": {"options": {
-            "propertyNames": {"enum": ["zero_miss", "max_refinements", "relative_tolerance", "minimum_variance_m2"]},
+            "propertyNames": {"enum": ["zero_miss", "max_refinements", "relative_tolerance", "minimum_variance_m2", "covariance_policy"]},
             "properties": {"max_refinements": {"maximum": 9}}
           }}}
         },
         {
           "if": {"properties": {"id": {"const": "conjkit.ephemeris_pc.evaluate"}}},
           "then": {"properties": {"options": {
-            "propertyNames": {"enum": ["transport", "orbital", "probability", "max_step_s", "max_samples",
-                                      "max_nodes", "relative_tolerance", "absolute_tolerance", "max_refinements"]}
+            "propertyNames": {"enum": ["transport", "orbital", "covariance_policy", "probability", "max_step_s", "max_samples",
+                                      "max_nodes", "relative_tolerance", "absolute_tolerance", "max_refinements"]},
+            "oneOf": [
+              {"properties": {"transport": {"const": "sampled"}, "orbital": {"const": false}},
+               "not": {"required": ["covariance_policy"]}},
+              {"properties": {"transport": {"const": "cara"}, "orbital": {"const": true}}}
+            ]
           }}}
         },
         {
@@ -242,9 +247,12 @@
         "quantity": {"enum": ["expected_inward_entries", "plane_pc", "sample_fraction", "upper_bound", "unavailable"]},
         "options": {
           "type": "object", "additionalProperties": false,
+          "if": {"required": ["covariance_policy"], "properties": {"covariance_policy": {"const": "strict"}}},
+          "then": {"properties": {"minimum_variance_m2": {"const": 0}}},
           "properties": {
-            "transport": {"const": "sampled"},
-            "orbital": {"const": false},
+            "transport": {"enum": ["sampled", "cara"]},
+            "orbital": {"type": "boolean"},
+            "covariance_policy": {"enum": ["cara", "strict"]},
             "probability": {"const": "count_only"},
             "max_step_s": {"$ref": "#/$defs/positive"},
             "max_nodes": {"$ref": "#/$defs/positiveInteger"},

@@ -12,6 +12,11 @@
 #include <optional>
 
 namespace conjkit::trajectory {
+/// @brief Check the supplied full state covariance before any transport or conditioning.
+/// @param matrix Cartesian covariance in position, velocity order.
+/// @return True for finite, symmetric positive semidefinite inputs, including exact zero modes.
+[[nodiscard]] bool valid_covariance(const Matrix6& matrix) noexcept;
+
 /// @brief Meaning of a declared join between consecutive source blocks.
 enum class BoundaryKind {
     smooth,         ///< Identical physical state on either side.

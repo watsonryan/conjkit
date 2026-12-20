@@ -191,7 +191,8 @@ tr::NativeSegment csv(const std::filesystem::path& path, Text data, ReferenceFra
                 if (!row.rest.empty()) {
                     if (row.take() != "vx_mps" || row.take() != "vy_mps" || row.take() != "vz_mps")
                         fail(2, row.where + "expected vx_mps,vy_mps,vz_mps");
-                    segment.profile = tr::Profile::cubic;
+                    // A velocity column supplies a derivative without declaring an interpolator.
+                    segment.profile = tr::Profile::unspecified;
                 }
             }
             uncertainty = row.rest;
@@ -208,7 +209,7 @@ tr::NativeSegment csv(const std::filesystem::path& path, Text data, ReferenceFra
             CartesianState state{};
             for (auto& x : state.position_m)
                 x = row.number();
-            if (segment.profile == tr::Profile::cubic)
+            if (segment.profile == tr::Profile::unspecified)
                 for (auto& x : state.velocity_mps)
                     x = row.number();
             segment.samples.push_back({t, state});

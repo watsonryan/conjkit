@@ -381,6 +381,7 @@ python3 -B validation/geometry_reference.py "$CARA" "$b/conjkit_geometry_referen
 python3 -B validation/credibility_reference.py "$CARA" "$b/conjkit_credibility_reference"
 python3 -B validation/ephemeris_reference.py "$CARA" "$b/test_ephemeris_pc"
 python3 -B validation/ephemeris_reference.py "$CARA" "$b/test_ephemeris_pc" --octave --check refinement
+python3 -B validation/ephemeris_reference.py "$CARA" "$b/test_ephemeris_pc" --crossing
 python3 -B validation/peak_reference.py "$CARA" "$b/conjkit_orbital"
 python3 -B validation/kepler_reference.py "$CARA" "$b/conjkit_kepler_reference" "$b/kepler.json"
 python3 -B validation/orbital.py "$b/conjkit_orbital" "$HANDOFF" "$fixtures" "$b/analytical.json"

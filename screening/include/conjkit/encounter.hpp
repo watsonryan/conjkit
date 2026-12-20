@@ -35,7 +35,7 @@ struct Object {
     Instant epoch;             ///< Common epoch of the state and covariance.
     Frame frame;               ///< Axes of the inertial state.
     Basis basis;               ///< Axes of the position covariance.
-    Covariance3 covariance_m2; ///< Symmetric positive-definite position block, in m².
+    Covariance3 covariance_m2; ///< Symmetric position block in m², positive definite by default.
 };
 
 /// @brief Explicit assertion that the two position errors are independent.
@@ -52,8 +52,9 @@ using Dependence = std::variant<std::monostate, Independent, CrossCovariance>;
 
 /// @brief Limits chosen by the caller for the constant-velocity approximation.
 struct Limits {
-    double min_speed_mps;    ///< Smallest accepted relative speed in m/s, strictly positive.
-    double max_abs_offset_s; ///< Maximum absolute correction from the common epoch in seconds.
+    double min_speed_mps;      ///< Smallest accepted relative speed in m/s, strictly positive.
+    double max_abs_offset_s;   ///< Maximum absolute correction from the common epoch in seconds.
+    bool allow_semidefinite{}; ///< Permit exact zero pivots for methods conditioning the plane.
 };
 
 /// @brief Projection and diagnostics of the relative state at rectilinear closest approach.
@@ -120,9 +121,11 @@ enum class Error {
  * @details RTN requires squared sine of the angle between position and velocity above
  * binary64 machine epsilon and a rotation preserving unit covariance to 64 epsilons.
  * @param body State and position covariance at the same epoch.
+ * @param allow_semidefinite Permit zero variance only with zero associated residual terms.
  * @return Validated covariance in inertial axes (m²) or a preparation error.
  */
-[[nodiscard]] std::expected<Covariance3, Error> inertial_covariance(const Object& body) noexcept;
+[[nodiscard]] std::expected<Covariance3, Error>
+inertial_covariance(const Object& body, bool allow_semidefinite = false) noexcept;
 
 /**
  * @brief Project secondary minus primary onto the plane perpendicular to relative velocity.

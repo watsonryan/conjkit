@@ -84,8 +84,8 @@ nodes. A centered isotropic disk uses the closed-form Rayleigh CDF.
 - Adaptive disk quadrature requires two successive relative changes of at
   most 2 × 10⁻¹³. It returns an error otherwise. The absolute final change is
   `refinement_delta`. Agreement of successive estimates cannot certify accuracy.
-- Covariances must be positive definite with minor-to-major eigenvalue ratio
-  above 10⁻¹⁰. No covariance remediation takes place.
+- Integration requires positive principal variances with a minor-to-major ratio
+  above 10⁻¹⁰ after any method-specific clipping.
 - An offset mean with relative eigenvalue separation at or below the square
   root of binary64 machine epsilon gives `ambiguous_axes` for the square.
   A centered mean permits the orientation-independent isotropic square.
@@ -103,7 +103,7 @@ nodes. A centered isotropic disk uses the closed-form Rayleigh CDF.
 - The kernel assumes strict binary64 arithmetic with gradual underflow.
   Qualification of hardware, math libraries and execution time remains open.
 
-## Fixed order and explicit conditioning
+## Fixed order and covariance policy
 
 `principal_circle` accepts a signed mode. Use −1 for the circumscribed
 square, 0 for the equal-area principal square and 1 for adaptive disk
@@ -118,13 +118,20 @@ than 2 × 10⁻¹³ times the finer estimate. If any check fails, the result
 records a fallback to adaptive disk integration with the ±39 sigma tail
 limit. Set `adaptive_fallback` to false to return `no_convergence` instead.
 
-`condition` rejects nonpositive eigenvalues by default. An explicit
-positive `minimum_variance_m2` lifts smaller eigenvalues in their original
-basis. The same policy is available in the principal options, [Elrod](elrod.md)
-and [Foster](foster.md). The lower-level `disk` and `principal_square`
-functions operate directly on the supplied distribution. An upstream repair
-changes the probability model and should be recorded. For separate projected
-object ellipses use `uncertainty::project` with the two marginal objects.
+`principal_circle` follows the [CARA PcCircle rule](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/PcCircle.m#L430-L457).
+At least one principal variance must be positive. The default policy raises
+each smaller variance to `(1e-4 * radius_m)²`, in m². This changes the
+probability distribution. Inspect `result->covariance.audit` for the
+original and adjusted variances in descending order, the threshold,
+input positive definiteness and whether either variance changed.
+
+Set `covariance_policy = pc::CovariancePolicy::strict` to disable clipping
+in this method, [Elrod](elrod.md) or [Foster](foster.md). Under the default
+`cara` policy a positive `minimum_variance_m2` overrides the method's floor.
+Combining an explicit floor with strict mode is invalid. The lower-level
+`disk`, `principal_square` and one-argument `condition` use the supplied
+moments unchanged. For separate projected object ellipses use
+`uncertainty::project` with the two marginal objects.
 
 ## Conjunction diagnostics
 
@@ -149,7 +156,10 @@ normal frame. The RTN standard deviations and spectral condition numbers
 describe the input position covariances, including the two cross terms
 for a dependent pair. The combined and projected condition numbers use
 the ratio of the largest eigenvalue to the smallest before any variance
-floor. Invalid marginal covariances fail before projection.
+floor. As in [PcCircleWithConjData](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/PcCircleWithConjData.m#L233-L295),
+a deterministic direction has zero original standard deviation and a
+singular covariance has infinite condition number. Only the integrated
+plane receives the floor. Invalid marginal covariances fail before projection.
 
 The principal standard deviations, clock angle and miss-direction
 uncertainty describe the effective ellipse after the selected floor.

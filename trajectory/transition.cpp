@@ -319,6 +319,10 @@ bool predict(const Covariance6& left, const Jump& model, const Covariance6& righ
 }
 } // namespace
 
+bool valid_covariance(const Matrix6& matrix) noexcept {
+    return positive(matrix);
+}
+
 /// @brief Compare exact squared distances against binary64 candidates, including subnormals.
 double detail::jump_residual(const Vec3& left, const Vec3& right, const Vec3& expected) noexcept {
     constexpr auto infinity = std::numeric_limits<double>::infinity();

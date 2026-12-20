@@ -84,6 +84,8 @@ struct Case {
     /// @brief Modify the synthetic archive before use.
     void (*amend)(manifest::Run&){};
     manifest::Issue* issue{}; ///< Optional receipt and lineage diagnostics.
+    /// @brief The synthetic CDM models position and velocity independently.
+    multistep::VelocityCheck velocity_check{multistep::VelocityCheck::diagonal};
 };
 /// @brief Replace a known field in the public raw CDM.
 /// @param bytes Source bytes.
@@ -336,6 +338,7 @@ inline std::expected<ground::Result, ground::Error> run(const std::string& bytes
                           table,    {encounter::Independent{}, {1e-4}, 1e-6, at(-500000000)},
                           c.width};
     input.policy.integral = c.integral;
+    input.policy.velocity_check = c.velocity_check;
     input.policy.enclosure_provenance = digest::sha256("independent radial tail and interior cube");
     input.issue = c.issue;
     freeze(snapshot, input);

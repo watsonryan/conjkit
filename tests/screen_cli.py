@@ -84,6 +84,51 @@ def check(cli, tmp):
         value = invoke(a, b, *settings, *cov, "--pc-method", method, "--compute-pc", "required")
         assert value["pc_method"] == "conjkit.pc." + key
         assert math.isclose(value["visits"][0]["pc"], expected, rel_tol=1e-12)
+    # Both objects have 50 m² along the nominal miss. The perpendicular variance
+    # can be positive below the PcCircle floor, or exactly zero on both objects.
+    thin = tmp / "thin.csv"
+    thin_pair = [a, b, *settings, "--primary-covariance", thin, "--secondary-covariance", thin]
+    args = [*thin_pair, "--compute-pc", "required"]
+    for yy in (1e-10, 0):
+        thin.write_text("t_s,xx_m2,xy_m2,xz_m2,yy_m2,yz_m2,zz_m2\n"
+                        f"0,50,0,0,{yy},0,50\n10,50,0,0,{yy},0,50\n")
+        for method in ("principal_circle", "foster"):
+            row = invoke(*args, "--pc-method", method)
+            visit = row["visits"][0]
+            audit = visit["covariance"]
+            assert audit["policy"] == "cara" and audit["remediated"]
+            assert audit["positive_definite"] == (yy > 0)
+            assert audit["original_variances_m2"] == [100., 2*yy]
+            assert audit["adjusted_variances_m2"] == [100., 2.5e-7]
+            assert audit["floor_m2"] == 2.5e-7
+            # Independent 1D Gaussian limit with a first-order correction for Y variance.
+            normal = lambda x: math.exp(-x*x/2)/math.sqrt(2*math.pi)
+            line = (math.erfc(2.5/math.sqrt(2)) - math.erfc(3.5/math.sqrt(2))) / 2
+            corrected = line - 2.5e-7 * (normal(2.5) + normal(3.5)) / 100
+            assert math.isclose(visit["pc"], corrected, rel_tol=1e-12)
+            strict = invoke(*args, "--pc-method", method, "--covariance-policy", "strict", code=4)
+            assert strict["visits"][0]["pc"] is None
+    # The raw disk sees the singular plane unchanged. Each named estimate
+    # handles that same plane independently, with its own recorded policy.
+    saved_pc = tmp / "thin-comparison"
+    compared = subprocess.run(
+        [cli, "pc", *map(str, thin_pair), "--methods", "foster,elrod,disk,principal_circle",
+         "--out", saved_pc, "--json"], text=True, capture_output=True, cwd=tmp)
+    assert compared.returncode == 4, (compared.stderr, compared.stdout[:400])
+    estimates = json.loads(compared.stdout)["visits"][0]["estimates"]
+    assert estimates[2]["pc"] is None and estimates[2]["covariance"] is None
+    for i in (0, 1, 3):
+        assert math.isclose(estimates[i]["pc"], corrected, rel_tol=1e-12)
+        assert estimates[i]["covariance"]["remediated"]
+    with (saved_pc / "encounters.csv").open() as f:
+        rows = list(csv.DictReader(f))
+        assert len(rows) == 4 and all(None not in row for row in rows)
+        assert float(rows[0]["floor_m2"]) == float(rows[0]["adjusted_minor_m2"]) == 2.5e-7
+        assert rows[0]["covariance_policy"] == "cara" and rows[2]["floor_m2"] == ""
+    # A deterministic coordinate cannot have a nonzero covariance with another axis.
+    thin.write_text(thin.read_text().replace(",50,0,0,0,0,50", ",50,0.01,0,0,0,50"))
+    invalid = invoke(*args, "--pc-method", "foster", code=4)
+    assert invalid["visits"][0]["pc_reason"] == "invalid_covariance"
     # A separate six-state series on a different grid, with SI variances in the lower triangle.
     full = tmp / "full.csv"
     header = [f"c{i}{j}" for i in range(1, 7) for j in range(1, i+1)]

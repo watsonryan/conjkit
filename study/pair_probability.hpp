@@ -12,15 +12,26 @@
 #include <span>
 
 namespace conjkit::pair_screen::detail {
+/// @brief Permit exact zero pivots only on paths with a method that handles them.
+/// @param request Selected plane estimators and policy.
+/// @return True when a named CARA method will condition the projected covariance.
+inline bool accepts_semidefinite(const Request& request) noexcept {
+    return request.covariance_policy == pc::CovariancePolicy::cara &&
+           ((request.method && *request.method != Method::disk) ||
+            std::ranges::any_of(request.methods, [](Method m) { return m != Method::disk; }));
+}
+
 /// @brief Interpolate the inertial position covariance after validating both source matrices.
 /// @param id Archive identifier for the covariance consistency check.
 /// @param arc Source slab containing the corrected epoch.
 /// @param offset_ns Signed offset in nanoseconds from the TCA bracket midpoint.
 /// @param[in,out] body Object with inertial basis and axes already set.
 /// @param[out] output Optional Cartesian covariance with the dimensions supported at this time.
+/// @param semidefinite Allow exact zero pivots before the named method's projection.
 /// @return A diagnostic on failure or an empty string on success.
 inline std::string_view covariance(std::uint64_t id, const trajectory::Arc& arc, double offset_ns,
-                                   encounter::Object& body, CartesianCovariance* output = nullptr) {
+                                   encounter::Object& body, CartesianCovariance* output = nullptr,
+                                   bool semidefinite = false) {
     if (arc.covariance_status != trajectory::Status::available)
         return status_reason(arc.covariance_status);
     const auto& cov = arc.covariance;
@@ -36,7 +47,7 @@ inline std::string_view covariance(std::uint64_t id, const trajectory::Arc& arc,
             !trajectory::assess_transition(id, identity, *full[i], *full[i]).compatible())
             return "invalid_covariance";
         body.covariance_m2 = positions[i];
-        if (!encounter::inertial_covariance(body)) return "invalid_covariance";
+        if (!encounter::inertial_covariance(body, semidefinite)) return "invalid_covariance";
     }
     const auto time = Wide{delta_ns(cov.begin, body.epoch)} + offset_ns;
     const double u = (time / static_cast<double>(elapsed(cov.begin, cov.end))).hi;
@@ -68,10 +79,12 @@ static_assert(keys.size() == unsigned(Method::principal_circle) + 1);
 /// @brief Preserve each estimator's outcome independently of the other results.
 /// @param row One record from the ordered comparison.
 /// @param[out] pc_value Destination for a successful probability.
+/// @param[out] audit Covariance used by the selected integration method.
 /// @param[out] details Optional comparison row for numerical diagnostics.
 /// @return An empty string or the reason the calculation did not produce an estimate.
 inline std::string_view extract(const methods::Record& row,
                                 std::optional<CollisionProbability>& pc_value,
+                                std::optional<pc::CovarianceAudit>& audit,
                                 Estimate* details = nullptr) {
     if (!row.outcome) {
         const auto& error = row.outcome.error();
@@ -94,6 +107,7 @@ inline std::string_view extract(const methods::Record& row,
             details->adaptive_fallback = fallback;
         }
     };
+    if (const auto* projected = row.covariance_audit()) audit = *projected;
     std::visit(
         [&](const auto& value) {
             if constexpr (requires {
@@ -124,15 +138,30 @@ inline std::string_view integrate(const pc::Plane& plane, double radius, const R
     if (selected.empty()) return {};
     std::array<methods::Request, keys.size()> plan{};
     std::array<methods::Record, keys.size()> rows{};
-    for (std::size_t i = 0; i < selected.size(); ++i)
+    for (std::size_t i = 0; i < selected.size(); ++i) {
         plan[i].method = keys[unsigned(selected[i])];
+        const auto policy = request.covariance_policy;
+        switch (selected[i]) {
+        case Method::elrod:
+            plan[i].options = pc::ElrodOptions{.covariance_policy = policy};
+            break;
+        case Method::foster:
+            plan[i].options = methods::FosterSettings{.covariance_policy = policy};
+            break;
+        case Method::principal_circle:
+            plan[i].options = pc::PrincipalOptions{.covariance_policy = policy};
+            break;
+        case Method::disk:
+            break;
+        }
+    }
     if (!methods::evaluate(plane, radius, std::span{plan}.first(selected.size()),
                            {selected.size(), 0}, rows))
         return "invalid_method";
-    if (request.method) return extract(rows[0], visit.pc);
+    if (request.method) return extract(rows[0], visit.pc, visit.covariance);
     for (std::size_t i = 0; i < selected.size(); ++i) {
         auto& estimate = visit.estimates[i];
-        estimate.reason = extract(rows[i], estimate.pc, &estimate);
+        estimate.reason = extract(rows[i], estimate.pc, estimate.covariance, &estimate);
     }
     return {};
 }

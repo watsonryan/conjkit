@@ -5,6 +5,7 @@
  */
 #include <conjkit/encounter.hpp>
 #include "encounter_density.hpp"
+#include "../../core/frozen_rotation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -57,14 +58,6 @@ Vec3 difference(const Vec3& a, const Vec3& b) noexcept {
     return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
 }
 
-/// @brief Return the right-handed vector product.
-/// @param a First vector.
-/// @param b Second vector in the same basis.
-/// @return Vector perpendicular to both inputs, zero for parallel inputs.
-Vec3 cross(const Vec3& a, const Vec3& b) noexcept {
-    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-}
-
 /// @brief Return the scalar product in the common basis.
 /// @param a First vector.
 /// @param b Second vector in the same basis.
@@ -77,19 +70,26 @@ double dot(const Vec3& a, const Vec3& b) noexcept {
 /// @tparam N Number of coordinates.
 /// @param c Covariance to validate.
 /// @param invalid Error identifying the block if symmetry or positive definiteness fails.
+/// @param semidefinite Permit exact zero pivots with zero corresponding residuals.
 /// @return Success for resolved positive pivots, or a covariance or numerical error.
 template <std::size_t N>
 std::expected<void, Error> check_covariance(const std::array<std::array<double, N>, N>& c,
-                                            Error invalid) noexcept {
+                                            Error invalid, bool semidefinite = false) noexcept {
     std::array<double, N> sigma{};
     std::array<std::array<double, N>, N> l{};
     for (std::size_t i = 0; i < N; ++i) {
+        if (semidefinite && c[i][i] == 0.) {
+            for (std::size_t j = 0; j < N; ++j)
+                if (c[i][j] != 0. || c[j][i] != 0.) return std::unexpected(invalid);
+            continue;
+        }
         if (!(c[i][i] > 0) || !std::isfinite(c[i][i])) return std::unexpected(invalid);
         // A subnormal variance loses significant bits when projected row
         // products round independently. Reject it even for diagonal input.
         if (!std::isnormal(c[i][i])) return std::unexpected(Error::numerical_range);
         sigma[i] = std::sqrt(c[i][i]);
         for (std::size_t j = 0; j <= i; ++j) {
+            if (sigma[j] == 0.) continue;
             if (c[i][j] != c[j][i]) return std::unexpected(invalid);
             double value = c[i][j] / sigma[i] / sigma[j];
             if (!std::isfinite(value)) return std::unexpected(invalid);
@@ -97,8 +97,11 @@ std::expected<void, Error> check_covariance(const std::array<std::array<double, 
             for (std::size_t k = 0; k < j; ++k)
                 value -= l[i][k] * l[j][k];
             if (i == j) {
+                if (semidefinite && value == 0.) continue;
                 if (!(value > resolution)) return std::unexpected(invalid);
                 l[i][j] = std::sqrt(value);
+            } else if (l[j][j] == 0.) {
+                if (value != 0.) return std::unexpected(invalid);
             } else {
                 l[i][j] = value / l[j][j];
             }
@@ -140,14 +143,15 @@ Vec3 narrow(const Row<3>& x) noexcept {
 
 /// @brief Compute a rotation using the unrounded nominal RTN directions.
 /// @param body Common-epoch state with a symmetric position covariance.
+/// @param semidefinite Accept exact zero pivots before projected covariance conditioning.
 /// @return Symmetric inertial covariance preserving the rotation residuals or a domain fault.
-std::expected<Matrix<3>, Error> inertial(const Object& body) noexcept {
+std::expected<Matrix<3>, Error> inertial(const Object& body, bool semidefinite = false) noexcept {
     const auto& [r, v] = body.state;
     if (body.frame != Frame::eme2000 && body.frame != Frame::gcrf)
         return std::unexpected(Error::frame_mismatch);
     if (!finite(r) || !finite(v)) return std::unexpected(Error::invalid_state);
     const auto& c = body.covariance_m2;
-    const auto valid = check_covariance(c, Error::bad_covariance);
+    const auto valid = check_covariance(c, Error::bad_covariance, semidefinite);
     if (!valid) return std::unexpected(valid.error());
     Matrix<3> block{expand(c[0]), expand(c[1]), expand(c[2])};
     if (body.basis == Basis::inertial) return block;
@@ -155,17 +159,9 @@ std::expected<Matrix<3>, Error> inertial(const Object& body) noexcept {
 
     const auto rotation = rtn_rotation(body.state);
     if (!rotation) return std::unexpected(rotation.error());
-    Matrix<3> out{};
-    for (unsigned j = 0; j < 3; ++j) {
-        Row<3> product{};
-        for (unsigned k = 0; k < 3; ++k)
-            product[k] = inner(block[k], (*rotation)[j]);
-        for (unsigned i = j; i < 3; ++i) {
-            out[i][j] = out[j][i] = inner((*rotation)[i], product);
-            if (!std::isfinite(out[i][j].hi)) return std::unexpected(Error::numerical_range);
-        }
-    }
-    return out;
+    const auto out = frozen_covariance<Wide>(c, *rotation);
+    if (!out) return std::unexpected(Error::numerical_range);
+    return *out;
 }
 } // namespace
 
@@ -177,26 +173,14 @@ std::expected<detail::Matrix<3>, Error> detail::rtn_rotation(const CartesianStat
         return std::unexpected(Error::undefined_rtn);
     const auto radial = unit(r, radius);
     const auto velocity = unit(v, speed);
-    const auto h = cross(radial, velocity);
-    // Normalizing the cross product amplifies input roundoff by 1 / sin(angle).
-    // Reject angles that can cost half the binary64 significand or more.
-    if (!(dot(h, h) > std::numeric_limits<double>::epsilon()) ||
-        !(std::abs(dot(radial, radial) - 1.) <= resolution) ||
+    if (!(std::abs(dot(radial, radial) - 1.) <= resolution) ||
         !(std::abs(dot(velocity, velocity) - 1.) <= resolution))
         return std::unexpected(Error::undefined_rtn);
-    const auto R = normalized(expand(r), radius);
-    const auto N = normalized(perpendicular(R, normalized(expand(v), speed)));
-    const auto T = normalized(perpendicular(N, R));
-    Matrix<3> rotation{};
-    for (unsigned i = 0; i < 3; ++i) {
-        rotation[i] = {R[i], T[i], N[i]};
-        for (unsigned j = 0; j <= i; ++j) {
-            const auto residual = inner(rotation[i], rotation[j]) - (i == j ? 1. : 0.);
-            if (!(std::abs(residual.hi) <= resolution))
-                return std::unexpected(Error::undefined_rtn);
-        }
-    }
-    return rotation;
+    // The orbit normal loses resolution as the angle approaches zero or pi.
+    const auto rotation =
+        frozen_rotation(r, v, FrozenFrame::rsw, std::numeric_limits<double>::epsilon());
+    if (!rotation) return std::unexpected(Error::undefined_rtn);
+    return *rotation;
 }
 
 namespace {
@@ -207,9 +191,10 @@ using DifferenceFactor = std::array<Row<6>, 3>;
 /// @param a Compensated primary marginal.
 /// @param b Compensated secondary marginal.
 /// @param paired Inertial cross block, or null for independent errors.
+/// @param semidefinite Preserve zero directions for methods that condition the projection.
 /// @return Relative position factor in meters, or an invalid model or conditioning error.
 std::expected<DifferenceFactor, Error> factor(const Matrix<3>& a, const Matrix<3>& b,
-                                              const Matrix<3>* paired) noexcept {
+                                              const Matrix<3>* paired, bool semidefinite) noexcept {
     const Error invalid = paired ? Error::bad_joint_covariance : Error::numerical_range;
     Matrix<6> c{}, l{};
     for (unsigned i = 0; i < 3; ++i)
@@ -220,18 +205,29 @@ std::expected<DifferenceFactor, Error> factor(const Matrix<3>& a, const Matrix<3
         }
     Row<6> sigma{};
     for (unsigned i = 0; i < 6; ++i) {
+        if (semidefinite && c[i][i].hi == 0. && c[i][i].lo == 0.) {
+            for (unsigned j = 0; j < 6; ++j) {
+                const auto value = c[std::max(i, j)][std::min(i, j)];
+                if (value.hi != 0. || value.lo != 0.) return std::unexpected(invalid);
+            }
+            continue;
+        }
         if (!(c[i][i].hi > 0)) return std::unexpected(invalid);
         if (!std::isnormal(c[i][i].hi)) return std::unexpected(Error::numerical_range);
         sigma[i] = root(c[i][i]);
         for (unsigned j = 0; j <= i; ++j) {
+            if (sigma[j].hi == 0.) continue;
             Wide value = c[i][j] / sigma[i] / sigma[j];
             if (!std::isfinite(value.hi)) return std::unexpected(invalid);
             if (value.hi == 0 && c[i][j].hi != 0) return std::unexpected(Error::numerical_range);
             for (unsigned k = 0; k < j; ++k)
                 value = value - l[i][k] * l[j][k];
             if (i == j) {
+                if (semidefinite && value.hi == 0. && value.lo == 0.) continue;
                 if (!(value.hi > resolution)) return std::unexpected(invalid);
                 l[i][i] = root(value);
+            } else if (l[j][j].hi == 0.) {
+                if (value.hi != 0. || value.lo != 0.) return std::unexpected(invalid);
             } else
                 l[i][j] = value / l[j][j];
         }
@@ -249,7 +245,7 @@ std::expected<DifferenceFactor, Error> factor(const Matrix<3>& a, const Matrix<3
         for (unsigned j = 0; j <= i; ++j)
             check[i][j] = check[j][i] = inner(relative[i], relative[j]).hi;
     }
-    if (!check_covariance(check, Error::numerical_range))
+    if (!check_covariance(check, Error::numerical_range, semidefinite))
         return std::unexpected(Error::numerical_range);
     return relative;
 }
@@ -275,7 +271,7 @@ Row<6> project_factor(const DifferenceFactor& l, const Row<3>& axis) noexcept {
 bool align(Row<3>& x, Row<3>& y, Row<6>& first, Row<6>& second) noexcept {
     const auto xx = inner(first, first), yy = inner(second, second), xy = inner(first, second);
     const double scale = std::max(xx.hi, yy.hi);
-    if (!(xx.hi > 0 && yy.hi > 0 && std::isfinite(scale) && std::isfinite(xy.hi))) return false;
+    if (!(xx.hi >= 0 && yy.hi >= 0 && std::isfinite(scale) && std::isfinite(xy.hi))) return false;
     if (xy.hi == 0) return true;
     const auto d = (xx - yy) / scale, twice = (xy / scale) * 2.;
     if (std::max(std::abs(d.hi), std::abs(twice.hi)) <= resolution) return true;
@@ -290,13 +286,14 @@ bool align(Row<3>& x, Row<3>& y, Row<6>& first, Row<6>& second) noexcept {
 }
 } // namespace
 
-std::expected<Covariance3, Error> inertial_covariance(const Object& body) noexcept {
-    const auto block = inertial(body);
+std::expected<Covariance3, Error> inertial_covariance(const Object& body,
+                                                      bool allow_semidefinite) noexcept {
+    const auto block = inertial(body, allow_semidefinite);
     if (!block) return std::unexpected(block.error());
     Covariance3 result{};
     for (unsigned i = 0; i < 3; ++i)
         result[i] = narrow((*block)[i]);
-    if (!check_covariance(result, Error::numerical_range))
+    if (!check_covariance(result, Error::numerical_range, allow_semidefinite))
         return std::unexpected(Error::numerical_range);
     return result;
 }
@@ -315,10 +312,11 @@ std::expected<Prepared, Error> prepare_joint(const Object& a, const Object& b,
         return std::unexpected(Error::invalid_limits);
     if (a.frame != b.frame) return std::unexpected(Error::frame_mismatch);
     if (a.epoch != b.epoch) return std::unexpected(Error::epoch_mismatch);
-    const auto ca = inertial(a), cb = inertial(b);
+    const auto ca = inertial(a, limits.allow_semidefinite),
+               cb = inertial(b, limits.allow_semidefinite);
     if (!ca) return std::unexpected(ca.error());
     if (!cb) return std::unexpected(cb.error());
-    const auto c = factor(*ca, *cb, paired);
+    const auto c = factor(*ca, *cb, paired, limits.allow_semidefinite);
     if (!c) return std::unexpected(c.error());
     const auto r = difference(b.state.position_m, a.state.position_m);
     const auto v = difference(b.state.velocity_mps, a.state.velocity_mps);
@@ -360,7 +358,8 @@ std::expected<Prepared, Error> prepare_joint(const Object& a, const Object& b,
     const double miss = std::hypot(plane.mean_m[0], plane.mean_m[1]);
     const std::array<std::array<double, 2>, 2> projected{
         {{plane.xx_m2, plane.xy_m2}, {plane.xy_m2, plane.yy_m2}}};
-    if (!std::isfinite(miss) || !check_covariance(projected, Error::numerical_range))
+    if (!std::isfinite(miss) ||
+        !check_covariance(projected, Error::numerical_range, limits.allow_semidefinite))
         return std::unexpected(Error::numerical_range);
     return Prepared{plane, narrow(x), narrow(y), speed, dt, miss};
 }

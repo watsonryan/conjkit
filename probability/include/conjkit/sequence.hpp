@@ -299,6 +299,7 @@ struct Engines {
     std::function<Outcome<Integral>(bool)> integral; ///< Integrate, accepting the full-window flag.
     std::function<Outcome<Sample>()> sample; ///< Run trials or load checked external evidence.
     bool independent_sample{}; ///< Sampling engine independent of unusable shared covariance.
+    bool invalid_velocity_covariance{}; ///< Retain plane evidence and prevent advanced stages.
 };
 /// @brief Common precision verdict across all supported trial sources.
 using Precision = sampling::Precision;

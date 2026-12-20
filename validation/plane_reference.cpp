@@ -45,14 +45,13 @@ int main() {
             index != expected++ || (source >> extra))
             return 2;
         std::cout << index << ' ' << method << ' ';
-        const double floor = (1e-4 * radius) * (1e-4 * radius);
+        // Exercise the production policy of each method, including Elrod's NPD-only retry.
         if (method == "elrod") {
-            emit(elrod(p, radius, {64, 65536, floor}));
+            emit(elrod(p, radius, {64, 65536}));
         } else if (method == "principal" || method == "adaptive") {
-            emit(principal_circle(p, radius, {method == "adaptive" ? 1 : 64, true, floor}));
+            emit(principal_circle(p, radius, {method == "adaptive" ? 1 : 64, true}));
         } else {
             FosterOptions controls{};
-            controls.minimum_variance_m2 = floor;
             if (method == "square")
                 controls.region = FosterRegion::square;
             else if (method == "equal_area")

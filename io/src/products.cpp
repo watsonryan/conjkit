@@ -359,6 +359,28 @@ std::array<double, 3> rtn_vector(Reader& r, std::string prefix, bool velocity) {
         values[i] = component(r.take(prefix + "RTN"[i]), velocity);
     return values;
 }
+/// @brief Factor a supplied covariance without modifying any reported values.
+/// @param matrix Original lower triangle in SI units.
+/// @param[in,out] lower Factor built in input order.
+/// @param i Current row.
+/// @param j Current column.
+/// @return Whether this pivot is positive or belongs to an exactly deterministic velocity.
+bool covariance_entry(const Matrix6& matrix, Matrix6& lower, int i, int j) noexcept {
+    if (j >= 3 && matrix[j][j] == 0.) {
+        // An exact zero variance requires every covariance in its row and column to vanish.
+        if (i == j)
+            for (int k = 0; k < j; ++k)
+                if (matrix[j][k] != 0.) return false;
+        return matrix[i][j] == 0.;
+    }
+    double x = matrix[i][j];
+    for (int k = 0; k < j; ++k)
+        x -= lower[i][k] * lower[j][k];
+    if (i == j && !(x > 0.)) return false;
+    lower[i][j] = i == j ? std::sqrt(x) : x / lower[j][j];
+    return std::isfinite(lower[i][j]);
+}
+
 /**
  * @brief Validate the complete RTN lower triangle by Cholesky factorization.
  * @param[in,out] r Cursor at CR_R.
@@ -378,12 +400,7 @@ RtnCovariance covariance(Reader& r) {
                 f.error("wrong covariance units");
             double x = number.real(unit.starts_with('k') ? 6 : 0);
             matrix[i][j] = matrix[j][i] = x;
-            // Require a finite Cholesky factor. Never repair a provider matrix.
-            for (int k = 0; k < j; ++k)
-                x -= lower[i][k] * lower[j][k];
-            if (i == j && !(x > 0)) f.error("non-positive covariance pivot");
-            lower[i][j] = i == j ? std::sqrt(x) : x / lower[j][j];
-            if (!std::isfinite(lower[i][j])) f.error("covariance factor overflow");
+            if (!covariance_entry(matrix, lower, i, j)) f.error("invalid covariance pivot");
         }
     }
     return matrix;
@@ -601,11 +618,8 @@ void oem_covariance(Reader& r, Segment& s) {
             for (int j = 0; j <= i; ++j) {
                 double x = row.next().real(6);
                 matrix[i][j] = matrix[j][i] = x;
-                for (int k = 0; k < j; ++k)
-                    x -= lower[i][k] * lower[j][k];
-                if (i == j && !(x > 0)) row.error("non-positive OEM covariance pivot");
-                lower[i][j] = i == j ? std::sqrt(x) : x / lower[j][j];
-                if (!std::isfinite(lower[i][j])) row.error("OEM covariance factor overflow");
+                if (!covariance_entry(matrix, lower, i, j))
+                    row.error("invalid OEM covariance pivot");
             }
             if (!row.value.empty()) row.error("extra covariance columns");
             r.advance();

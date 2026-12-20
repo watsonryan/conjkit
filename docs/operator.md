@@ -65,6 +65,12 @@ only when the object errors can be treated as independent. Use
 TCA in TAI or elapsed nanoseconds, miss distance in meters, relative speed
 in m/s and Cartesian states in SI. Missing estimates are null.
 
+The [local Pc methods](pair_screen.md#choose-a-pc-method) accept
+`--covariance-policy cara` (the default) or `--covariance-policy strict`.
+`pc_remediated` counts estimates that used a changed distribution.
+For those events, `covariance` reports the projected variances before and
+after clipping and the floor in m². The two source matrices remain unchanged.
+
 `covariance_dimensions` and `covariances` follow the order of `ids`.
 Each matrix stores the lower triangle by row. Dimension 3 gives six entries
 for X, Y, Z in m². Dimension 6 gives 21 entries for X, Y, Z, VX, VY, VZ

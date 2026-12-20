@@ -196,6 +196,16 @@ std::expected<Trace, Error> run(const Plan& p, const Engines& engines) {
     if (t.pc) t.adopted = Code::plane;
     if (t.first) t.plane_domain = p.plane_domain;
     if (!t.first) unavailable(Stage::plane, t.plane_state);
+    if (engines.invalid_velocity_covariance) {
+        // A velocity quality issue affects all later methods, including forced requests.
+        if (t.plane_state != State::invalid_covariance)
+            add(Stage::plane, Impact::inputs, Issue::covariance, State::invalid_covariance);
+        if (p.reduction != Mode::prevent) t.reduction_state = State::invalid_covariance;
+        if (p.integral != Mode::prevent) t.integral_state = State::invalid_covariance;
+        if (p.sample != Mode::prevent) t.sample_state = State::invalid_covariance;
+        t.analytical = t.adopted;
+        return finish();
+    }
     if (p.usage)
         diagnose(Stage::plane, t.plane_state, *p.usage, p.plane_cut);
     else

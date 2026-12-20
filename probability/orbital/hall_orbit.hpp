@@ -13,6 +13,17 @@
 
 /// @brief Private orbital differential geometry shared by the Hall estimators.
 namespace conjkit::hall::detail {
+/// @brief Refine the peak for an independent ephemeris pair with CARA position metrics.
+/// @param encounter Two inertial estimates with zero cross covariance.
+/// @param primary_root Square root of the primary covariance after transport.
+/// @param secondary_root Square root of the secondary covariance after transport.
+/// @param max_iterations Maximum number of linearizations at the common epoch.
+/// @param[in,out] diagnostics Per-object eigenvalue decisions at each iteration.
+/// @return Original relative covariance at the refined point, before the separate rate floor.
+[[nodiscard]] std::expected<Overlap, Error>
+ephemeris_overlap(const Encounter& encounter, const Matrix6& primary_root,
+                  const Matrix6& secondary_root, unsigned max_iterations,
+                  rates::Remediation& diagnostics) noexcept;
 /// @brief Cartesian or equinoctial six-vector.
 using Vector6 = std::array<double, 6>;
 /// @brief Full turn in radians.

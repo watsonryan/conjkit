@@ -125,8 +125,9 @@ Only Earth is supported. Descriptive labels remain opaque provider text.
 
 Each optional RTN covariance requires all 21 lower-triangle entries in row order.
 Units are `m**2`, `m**2/s` and `m**2/s**2` or the respective kilometer forms, enclosed
-in brackets. The reader converts to SI and requires finite positive Cholesky
-pivots. Singular matrices fail. This numerical check provides no conditioning
+in brackets. The reader converts to SI. A zero velocity variance is accepted
+only if its full row and column are zero. All remaining Cholesky pivots must
+be finite and positive. This numerical check provides no conditioning
 guarantee. No provider uncertainty scale, confidence level, hard-body radius or
 rounding convention is inferred. Missing scale remains unknown. The reader
 does no covariance repair, method selection, physical consistency check or Pc
@@ -227,7 +228,8 @@ records with optional COV_REF_FRAME and six lower triangle rows of lengths
 one through six. Matrix units are implicit km², km²/s and km²/s². Each
 epoch must fall within the segment and strictly follow the previous one.
 Each matrix carries its own Cartesian frame, defaulting to the segment
-frame. A covariance epoch need not coincide with a state sample. No
+frame. The same zero velocity variance rule applies as for CDMs.
+A covariance epoch need not coincide with a state sample. No
 interpolation, epoch alignment or automatic frame substitution takes place.
 
 ### Restricted XML

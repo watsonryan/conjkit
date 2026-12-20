@@ -111,6 +111,7 @@ void configure(Args& args) {
         if (window.contains(key)) return tracks || geometry || target == "fleet";
         if (target == "benchmark")
             return !shared && (key == "match_window_s" || key == "covariance_units");
+        if (target == "fleet" && key == "covariance_policy") return true;
         if (target == "fleet")
             return key == "frame" || key == "max_gap_s" || key == "screen_radius_m" ||
                    key == "pc_method" || key == "compute_pc" || key == "min_speed_mps" ||
@@ -129,6 +130,7 @@ void configure(Args& args) {
         if (key == "frame" || key == "max_gap_s") return tracks || geometry;
         if (key == "covariance") return target == "inspect";
         if (!tracks) return false;
+        if (key == "covariance_policy") return true;
         if (key == "secondary_covariance") return !batch;
         if (key == "proposed_covariance") return target == "compare-trajectories";
         if (key == "compute_pc" || key == "pc_method") return target != "pc";

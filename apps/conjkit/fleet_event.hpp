@@ -5,6 +5,7 @@
  */
 #pragma once
 #include <conjkit/geometry.hpp>
+#include <conjkit/pc.hpp>
 #include <conjkit/time.hpp>
 #include <optional>
 #include <string>
@@ -23,5 +24,6 @@ struct Event {
     std::array<CartesianState, 2> states{}; ///< Inertial states in SI at closest approach.
     std::array<std::optional<CartesianCovariance>, 2> covariances; ///< Position or state in SI.
     std::optional<double> combined_radius_m{}; ///< Sum of physical radii when both are known.
+    std::optional<pc::CovarianceAudit> covariance_audit{}; ///< Variances used for local Pc.
 };
 } // namespace conjkit::case_io::tracss

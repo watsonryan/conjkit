@@ -152,10 +152,11 @@ void errors() {
     reject(unit, 1., {circle, ZeroMiss::plane_axes, 0}, FosterError::invalid_input);
     reject(unit, 1., {circle, ZeroMiss::plane_axes, 999}, FosterError::invalid_input);
     reject(correlated, 1., {circle, ZeroMiss::plane_axes, 1}, FosterError::no_convergence);
-    reject({{1., 0.}, 1., 1., 1.}, 1., {}, FosterError::covariance);
-    reject({{1., 0.}, -1., 0., 2.}, 1., {}, FosterError::covariance);
-    reject({{1., 0.}, 2., 3., 1.}, 1., {}, FosterError::covariance);
-    reject({{1., 0.}, 1., 0., 1e-12}, 1., {}, FosterError::covariance);
+    const FosterOptions strict{.covariance_policy = CovariancePolicy::strict};
+    reject({{1., 0.}, 1., 1., 1.}, 1., strict, FosterError::covariance);
+    reject({{1., 0.}, -1., 0., 2.}, 1., strict, FosterError::covariance);
+    reject({{1., 0.}, 2., 3., 1.}, 1., strict, FosterError::covariance);
+    reject({{1., 0.}, 1., 0., 1e-12}, 1., strict, FosterError::covariance);
     reject({{0., std::numeric_limits<double>::infinity()}, 1., 0., 1.}, 1., {},
            FosterError::invalid_input);
     reject(unit, 1e-180, {}, FosterError::numerical_range);
@@ -180,6 +181,19 @@ int main() {
           std::abs(*area->integral_m2 + 2 * std::numbers::pi * std::expm1(-.5)) < 1e-13);
     auto clipped = foster({{0, 0}, 1, 1, 1}, 1., {.minimum_variance_m2 = .01});
     CHECK(clipped && clipped->remediated && !clipped->positive_definite);
+    // A unit longitudinal Gaussian and transverse variance 1e-8 m². The
+    // first-order correction to the line mass has a remainder below 1e-15.
+    const double limit = std::erf(1. / std::numbers::sqrt2) -
+                         1.e-8 * std::exp(-.5) / std::sqrt(2. * std::numbers::pi);
+    for (const auto& plane :
+         {Plane{{}, 1., 0., 0.}, Plane{{}, .5, .5, .5}, Plane{{}, 1., 0., 1.e-12}}) {
+        const auto repair = foster(plane, 1.);
+        CHECK(repair && repair->audit.remediated && repair->audit.floor_m2 == 1.e-8 &&
+              repair->audit.adjusted_variances_m2 == std::array{1., 1.e-8} &&
+              std::abs(repair->probability - limit) < 1.e-12);
+    }
+    CHECK(!foster(unit, 1.,
+                  {.minimum_variance_m2 = .5, .covariance_policy = CovariancePolicy::strict}));
     CHECK(!foster(unit, 1., {.relative_tolerance = 0.}));
     CHECK(!foster(unit, 1., {.minimum_variance_m2 = -1.}));
     return finish();

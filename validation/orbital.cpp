@@ -63,6 +63,9 @@ int main(int argc, char** argv) {
     options.orbit.probability = rates::Probability::single_entry;
     const auto natural = multistep::run(*message, table, encounter::Independent{}, options);
     if (!natural) return 10 + static_cast<int>(natural.error());
+    // Keep the default route above. The forced comparison also covers fixtures with
+    // independently specified position and velocity errors and positive velocity variances.
+    options.velocity_check = multistep::VelocityCheck::diagonal;
     options.plan.integral = sequence::Mode::force;
     if (args[0]) {
         options.plan.sample = sequence::Mode::force;

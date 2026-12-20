@@ -6,6 +6,7 @@
 #pragma once
 
 #include <conjkit/geometry.hpp>
+#include <conjkit/covariance_policy.hpp>
 
 #include <cstddef>
 #include <expected>
@@ -17,10 +18,37 @@
 /// @brief Time-dependent Gaussian models of inward crossings of a hard-body sphere.
 namespace conjkit::rates {
 
+/// @brief Select strict covariance validation or the CARA convention for the requested method.
+using Conditioning = pc::CovariancePolicy;
+
+/// @brief Audit of position covariance conditioning and directional speed limits.
+struct Remediation {
+    std::size_t evaluations{}; ///< Position matrices examined, including repeated evaluations.
+    std::size_t clipped{};     ///< Individual position eigenvalues raised to the floor.
+    std::size_t nonpositive_directions{}; ///< Directional variances at or below zero.
+    std::size_t negative_directions{};    ///< Strictly negative subset of nonpositive directions.
+    double floor_m2{};                    ///< Applied position eigenvalue floor, in square meters.
+    std::optional<double>
+        minimum_eigenvalue_m2{}; ///< Smallest position eigenvalue before clipping.
+
+    std::size_t precision_clipped{}; ///< Eigenvalues raised in standalone Hall overlap precision.
+    double precision_floor_per_m2{}; ///< Standalone Hall precision floor in inverse square meters.
+
+    /// @brief Combine work from separate intervals of the same assessment.
+    /// @param other Diagnostics with the same combined hard-body radius.
+    void merge(const Remediation& other) noexcept;
+};
+
+/// @brief Principal axes retained to evaluate highly anisotropic CARA position distributions.
+struct PositionBasis {
+    Covariance3 axes{}; ///< Unit eigenvectors by row in ascending order of variance.
+    Vec3 variance_m2{}; ///< Floored position variances in square meters.
+};
+
 /// @brief Relative Cartesian state and covariance in common inertial axes.
 struct Gaussian {
     CartesianState mean{};     ///< Secondary minus primary, in meters and meters per second.
-    Covariance3 position_m2{}; ///< Positive definite position block A.
+    Covariance3 position_m2{}; ///< Original position block A, positive definite in strict mode.
     Covariance3 velocity_position_m2ps{}; ///< Cross block B with velocity rows.
     Covariance3 velocity_m2ps2{};         ///< Marginal velocity block C.
 };
@@ -37,6 +65,7 @@ struct Flow {
     Covariance3 position_m2{};            ///< Positive definite position block A.
     Covariance3 velocity_position_m2ps{}; ///< Velocity-position cross covariance B.
     Covariance3 residual_m2ps2{};         ///< Conditional velocity covariance C - B A^-1 B^T.
+    std::optional<PositionBasis> cara{};  ///< Only for condition_orbital with CARA conventions.
 };
 
 /// @brief Explicit additional assumption for the probability of at least one inward entry.
@@ -141,6 +170,8 @@ struct Quality {
     double angular_delta{};    ///< Largest observed angular refinement difference, per second.
     std::optional<CountBounds> numerical{}; ///< Conditional count interval from supplied bounds.
     std::optional<double> omitted_upper{};  ///< Separate bound on excluded tails, if available.
+    std::size_t nonpositive_directions{};   ///< CARA angular nodes using the nominal speed limit.
+    std::size_t negative_directions{};      ///< Nodes with strictly negative radial variance.
 };
 /// @brief Completed integration over a finite time window.
 struct History {
@@ -226,6 +257,28 @@ integrate_supported(std::span<const Piece> pieces, Window window, double radius_
  * @return Conditional field with the residual velocity covariance, or a validation fault.
  */
 [[nodiscard]] std::expected<Flow, Error> condition(const Gaussian& state) noexcept;
+
+/// @brief Condition an orbital relative distribution for an ephemeris rate calculation.
+/// @param state Unmodified Cartesian Gaussian at this evaluation time.
+/// @param radius_m Combined hard-body radius in meters.
+/// @param policy CARA position flooring and directional limits, or strict Gaussian validation.
+/// @param[in,out] diagnostics Position matrix decisions accumulated during this assessment.
+/// @return A conditional flow retaining the raw velocity residual or a validation fault.
+[[nodiscard]] std::expected<Flow, Error> condition_orbital(const Gaussian& state, double radius_m,
+                                                           Conditioning policy,
+                                                           Remediation& diagnostics) noexcept;
+
+/// @brief Evaluate a single ephemeris rate with the requested covariance policy.
+/// @param state Unmodified Cartesian Gaussian at this evaluation time.
+/// @param radius_m Combined hard-body radius in meters.
+/// @param surface Angular integration limits.
+/// @param policy CARA position flooring and directional limits, or strict Gaussian validation.
+/// @param[in,out] diagnostics Position decisions and directional limits accumulated so far.
+/// @return Rate per second and angular diagnostics, or an explicit fault.
+[[nodiscard]] std::expected<Rate, Error> instantaneous_orbital(const Gaussian& state,
+                                                               double radius_m, Surface surface,
+                                                               Conditioning policy,
+                                                               Remediation& diagnostics) noexcept;
 
 /// @brief Propagate a ballistic joint Gaussian before conditioning the velocity.
 /// @param arc Valid epoch distribution with deterministic mean acceleration.

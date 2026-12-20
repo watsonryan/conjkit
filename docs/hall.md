@@ -49,9 +49,31 @@ for initial occupancy separately in finite windows.
 ## Orbital geometry
 
 Both orbits must be bound and nonradial. Gravity defaults to Earth's
-parameter in m³/s². Hall factors the joint 12-dimensional Cartesian
-covariance, including the cross block, without eigenvalue repair. Relative
-position covariance must be positive definite.
+parameter in m³/s². The joint 12-dimensional Cartesian covariance,
+including the cross block, must be positive semidefinite. Hall leaves the
+epoch element covariances unchanged.
+
+By default, `Options::conditioning` is `rates::Conditioning::cara`.
+For combined radius \(R\) in meters, the [overlap calculation](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Utils/PeakOverlapPos.m#L224-L241)
+uses a floor of \((10^{-4}R)^2\) m² on each independent object's position
+eigenvalues. The sum of the two inverse position covariances has a separate
+floor of \(10^{-12}(10^{-4}R)^2\) m⁻² after conversion from CARA's kilometer
+units. Correlated objects retain the joint overlap calculation.
+
+The [density peak](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Utils/PeakOverlapMD2.m#L37-L49)
+and [3D flux](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Pc3D_Hall.m#L878-L896)
+apply the position floor to the relative covariance before inversion.
+Inspect `remediation` for accumulated changes across evaluations and
+`plane_covariance` for the separate projected disk calculation. Set
+`conditioning` to `rates::Conditioning::strict` to require positive
+definite position covariances without flooring.
+
+When a directional velocity variance is nonpositive, the CARA limit
+retains only inward drift. [The 2D reduction](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Pc2D_Hall.m#L1349-L1364)
+uses the conditional velocity at that surface point.
+[The 3D integral](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Pc3D_Hall.m#L1814-L1848)
+uses the mean relative velocity. `nonpositive_directions` counts these
+evaluations, including repeated angular refinements.
 
 Equinoctial coordinates use mean motion, two eccentricity components,
 two tilts and mean longitude. A second pole covers retrograde orbits.

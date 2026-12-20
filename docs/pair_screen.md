@@ -116,6 +116,17 @@ projects their sum into the encounter plane. Supplied velocity covariance
 and cross blocks are checked but do not enter this local integral. The
 command has no model for inter-object correlation.
 
+`screen` and `pc` default to `--covariance-policy cara`. After projection,
+[Foster](foster.md) and [principal_circle](pc.md#fixed-order-and-covariance-policy)
+apply a variance floor of `(1e-4 * combined_radius_m)²`.
+[Elrod](elrod.md) leaves positive-definite planes unchanged. Use
+`--covariance-policy strict` to disable clipping. The native `disk` always
+uses the unmodified plane. A clipped estimate describes a changed Gaussian.
+Check `covariance.remediated`, `floor_m2`, `original_variances_m2` and
+`adjusted_variances_m2` on each applicable visit or method estimate.
+Variances are in m², major axis first. Invalid source covariances still
+prevent a probability estimate.
+
 | `--compute-pc` | Behavior |
 | --- | --- |
 | `when_available` (default) | Keep geometry and record the reason for each unavailable Pc. |

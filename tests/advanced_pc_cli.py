@@ -244,6 +244,37 @@ def reject_propagation(tmp):
         assert not saved.exists()
 
 
+## @brief A clipped interval retains the original synchronized knots needed for time search.
+# @param tmp Temporary directory for two full Cartesian trajectories.
+def orbital_covariance(tmp):
+    files = [tmp / "orbital1.csv", tmp / "orbital2.csv"]
+    columns = [f"c{i}{j}" for i in range(1, 7) for j in range(1, i+1)]
+    args = [*files, *RADII, "--method", "ephemeris", "--ephemeris-model", "cara",
+            "--start", "4.75", "--stop", "5.75"]
+    for variance in (0, 1e-6):
+        for i, path in enumerate(files):
+            diagonal = [36 if not i else 64]*3 + [variance]*3
+            row = ",".join(str(diagonal[int(c[1])-1]) if c[1] == c[2] else "0" for c in columns)
+            lines = [f"{t},{7000000+30*i},{7500*t},{100*i*(t-5.25)},0,7500,{100*i},{row}"
+                     for t in (0, 2, 4, 5, 6, 8, 10)]
+            path.write_text("t_s,x_m,y_m,z_m,vx_mps,vy_mps,vz_mps," + ",".join(columns)
+                            + "\n" + "\n".join(lines) + "\n")
+        answer = invoke(*args)["analysis"]["ephemeris"]
+        assert answer["covariance_model"] == "cara_orbital" and answer["intervals"] == 2
+        assert 0.00169 < answer["expected_entries"] < 0.00171
+        audit = answer["covariance"]
+        assert audit["policy"] == "cara" and audit["clipped_eigenvalues"] == 0
+        assert (audit["search_lagrange"] > 0) == (variance == 0)
+        assert (audit["search_transported"] > 0) == (variance > 0)
+    strict = invoke(*args, "--covariance-policy", "strict")["analysis"]["ephemeris"]
+    assert strict["covariance"]["policy"] == "strict"
+    invoke(*args, "--covariance-policy", "other", code=2)
+    # Removing outer support must fail rather than switching to a two-knot calculation.
+    files[0].write_text("\n".join(files[0].read_text().splitlines()[:5]) + "\n")
+    short = invoke(*args, code=4)["analysis"]["ephemeris"]
+    assert short["expected_entries"] is None
+
+
 ## @brief Reject ambiguous requests and unused sampling controls before launching work.
 def invalid():
     for flags in [["--methods", "mc,monte_carlo"], ["--methods", "auto,elrod"],
@@ -260,6 +291,7 @@ if __name__ == "__main__":
         reject_propagation(Path(directory))
         comparison(Path(directory))
         velocity_covariance(Path(directory))
+        orbital_covariance(Path(directory))
         shared_epoch(Path(directory))
         singleton_oem(Path(directory))
     invalid()

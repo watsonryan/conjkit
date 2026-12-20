@@ -7,6 +7,7 @@
 #include <conjkit/pc.hpp>
 #include "hall_orbit.hpp"
 #include "hall_surface.hpp"
+#include "orbital_metric.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -127,6 +128,11 @@ struct Orbit {
 };
 /// @brief Pair with precomputed epoch derivatives and rectilinear diagnostics.
 struct Pair {
+    rates::Remediation&
+        diagnostics;            ///< Caller-owned accumulator shared by all temporary peak searches.
+    rates::Conditioning policy; ///< Strict validation or CARA covariance treatment.
+    bool independent;           ///< True when the two objects have no cross-covariance.
+    bool ephemeris;             ///< The ephemeris variant omits the standalone inverse-sum floor.
     std::array<Orbit, 2> orbits{}; ///< Primary and secondary orbital states.
     double mu{};                   ///< Gravitational parameter in SI units.
     double radius{};               ///< Combined radius in meters.
@@ -136,15 +142,46 @@ struct Pair {
     double linear_q{}; ///< Minimum of the rectilinear negative twice log density up to a constant.
     double speed{};    ///< Epoch relative speed.
 };
+/// @brief Invert a floored metric directly on its orthonormal axes.
+/// @param basis Principal variances and unit axes after conditioning.
+/// @return Inverse position covariance and log determinant.
+Metric principal_metric(const rates::PositionBasis& basis) noexcept {
+    Metric m{};
+    for (unsigned k = 0; k < 3; ++k) {
+        m.log_det += std::log(basis.variance_m2[k]);
+        for (unsigned i = 0; i < 3; ++i)
+            for (unsigned j = 0; j <= i; ++j)
+                m.precision[i][j] = m.precision[j][i] = std::fma(
+                    basis.axes[k][i] / basis.variance_m2[k], basis.axes[k][j], m.precision[i][j]);
+    }
+    return m;
+}
+
+/// @brief Compute the relative position metric without modifying the propagated covariance.
+/// @param p Prepared encounter and conditioning rules.
+/// @param position Original relative position block in square meters.
+/// @return The inverse and log determinant, or a failed covariance check.
+std::expected<Metric, Error> position_metric(const Pair& p, Covariance3 position) noexcept {
+    if (p.policy == rates::Conditioning::strict) return metric(position);
+    const auto basis = rates::detail::orbital_metric(position, p.radius, p.diagnostics);
+    if (!basis) return std::unexpected(Error::covariance);
+    return principal_metric(*basis);
+}
+
 /// @brief Establish the two epoch charts and a rectilinear estimate for the density peak.
 /// @param e Common epoch encounter in SI units.
+/// @param policy Covariance policy for all evaluations.
+/// @param[in,out] diagnostics Accumulate all conditioning decisions during the calculation.
+/// @param ephemeris Optional joint factor for an ephemeris evaluation at a prescribed epoch.
 /// @return Prepared orbital distributions or a validation error.
-std::expected<Pair, Error> initialize(const Encounter& e) noexcept {
-    if (!(e.radius_m > 0) || !std::isfinite(e.radius_m))
+std::expected<Pair, Error> initialize(const Encounter& e, rates::Conditioning policy,
+                                      rates::Remediation& diagnostics,
+                                      const Joint* ephemeris = nullptr) noexcept {
+    if (!(e.radius_m > 0) || !std::isfinite(e.radius_m) || !pc::valid_policy(policy))
         return std::unexpected(Error::invalid_input);
-    const auto l = factor(e);
+    const auto l = ephemeris ? std::expected<Joint, Error>{*ephemeris} : factor(e);
     if (!l) return std::unexpected(l.error());
-    Pair p{};
+    Pair p{diagnostics, policy, e.cross_covariance == Matrix6{}, ephemeris != nullptr};
     p.mu = e.mu_m3_s2;
     p.radius = e.radius_m;
     for (int b = 0; b < 2; ++b) {
@@ -162,6 +199,7 @@ std::expected<Pair, Error> initialize(const Encounter& e) noexcept {
                     orbit.uncertainty[i][j] =
                         std::fma((*inv)[i][k], (*l)[6 * b + k][j], orbit.uncertainty[i][j]);
     }
+    if (ephemeris) return p;
     p.period = turn / std::max(p.orbits[0].epoch.values[0], p.orbits[1].epoch.values[0]);
     const auto r = minus(e.secondary.position_m, e.primary.position_m);
     const auto v = minus(e.secondary.velocity_mps, e.primary.velocity_mps);
@@ -169,7 +207,7 @@ std::expected<Pair, Error> initialize(const Encounter& e) noexcept {
     for (int i = 0; i < 6; ++i)
         for (int j = 0; j < 12; ++j)
             relative[i][j] = (*l)[i + 6][j] - (*l)[i][j];
-    const auto m = metric(distribution({r, v}, relative).position_m2);
+    const auto m = position_metric(p, distribution({r, v}, relative).position_m2);
     if (!m) return std::unexpected(m.error());
     const auto w = map(m->precision, v);
     const double frequency2 = dot(v, w);
@@ -296,6 +334,90 @@ Row accelerate(const Pair& p, double t, const Row& shift, const Map& d, Vec3 w, 
     return step;
 }
 
+/// @brief Displacement of the common point caused solely by clipping its precision.
+/// @details PeakOverlapPos uses the same numeric cutoff for precision and variance in
+/// kilometer coordinates. Conversion to inverse square meters takes a second factor of 1e-6.
+/// @param p Independent encounter and diagnostics.
+/// @param basis Primary and secondary position bases.
+/// @param primary Linearized primary position in meters.
+/// @param displacement Primary displacement to the unadjusted overlap point.
+/// @return Additions to the two displacement multipliers, or an unresolved precision.
+std::expected<std::array<Vec3, 2>, Error>
+precision_adjustment(const Pair& p, const std::array<rates::PositionBasis, 2>& basis, Vec3 primary,
+                     Vec3 displacement) noexcept {
+    std::array<Vec3, 2> adjustment{};
+    const double floor = p.diagnostics.floor_m2 * 1.e-12;
+    p.diagnostics.precision_floor_per_m2 = floor;
+    // The smallest eigenvalue of the sum is at least the sum of the individual minima.
+    if (1. / basis[0].variance_m2.back() + 1. / basis[1].variance_m2.back() >= floor)
+        return adjustment;
+    const auto first = principal_metric(basis[0]).precision;
+    const auto second = principal_metric(basis[1]).precision;
+    Covariance3 sum{};
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            sum[i][j] = first[i][j] + second[i][j];
+    const auto spectrum = encounter::detail::symmetric_eigen(sum);
+    if (!spectrum) return std::unexpected(Error::numerical_range);
+    const auto center = minus(primary, scale(displacement, -1.));
+    Vec3 delta{};
+    for (int k = 0; k < 3; ++k) {
+        if (spectrum->values[k] >= floor) continue;
+        ++p.diagnostics.precision_clipped;
+        const auto& axis = spectrum->axes[k];
+        const double size = (spectrum->values[k] / floor - 1.) * dot(axis, center);
+        delta = minus(delta, scale(axis, -size));
+    }
+    // The first six relative Jacobian columns carry a minus sign.
+    adjustment[0] = map(first, delta);
+    adjustment[1] = scale(map(second, delta), -1.);
+    return adjustment;
+}
+
+/// @brief Compute independent displacement multipliers at the overlap point.
+/// @details For independent objects their marginal Jacobians occupy disjoint columns.
+/// The common displacement multiplier is (A1 + A2)^-1 times separation when the
+/// sum of the inverse marginal covariances needs no further conditioning.
+/// @param p Encounter, conditioning policy and audit.
+/// @param d Relative state Jacobian on standardized errors.
+/// @param g Unmodified Cartesian distribution at this iteration.
+/// @param primary Linearized inertial primary position.
+/// @param[out] adjustment Additional multiplier terms if the common precision changes.
+/// @return Metric for the current overlap iteration, or an unresolved covariance.
+std::expected<Metric, Error> overlap_metric(const Pair& p, const Map& d, const rates::Gaussian& g,
+                                            Vec3 primary,
+                                            std::array<Vec3, 2>& adjustment) noexcept {
+    if (p.policy == rates::Conditioning::strict || !p.independent)
+        return position_metric(p, g.position_m2);
+    const auto clipped = p.diagnostics.clipped;
+    std::array<Covariance3, 2> marginals{};
+    std::array<rates::PositionBasis, 2> basis{};
+    Covariance3 sum{};
+    for (unsigned b = 0; b < 2; ++b) {
+        auto& marginal = marginals[b];
+        for (unsigned i = 0; i < 3; ++i)
+            for (unsigned j = 0; j <= i; ++j) {
+                double value{};
+                for (unsigned k = 6 * b; k < 6 * b + 6; ++k)
+                    value = std::fma(d[i][k], d[j][k], value);
+                marginal[i][j] = marginal[j][i] = value;
+            }
+        const auto spectrum = rates::detail::orbital_metric(marginal, p.radius, p.diagnostics);
+        if (!spectrum) return std::unexpected(Error::covariance);
+        basis[b] = *spectrum;
+        for (unsigned i = 0; i < 3; ++i)
+            for (unsigned j = 0; j < 3; ++j)
+                sum[i][j] += marginal[i][j];
+    }
+    const auto m = metric(clipped == p.diagnostics.clipped ? g.position_m2 : sum);
+    if (!m || p.ephemeris) return m;
+    const auto delta = precision_adjustment(
+        p, basis, primary, map(marginals[0], map(m->precision, g.mean.position_m)));
+    if (!delta) return std::unexpected(delta.error());
+    adjustment = *delta;
+    return m;
+}
+
 /// @brief Iterate the minimum-norm Gaussian displacement satisfying coincident positions.
 /// @param p Prepared pair.
 /// @param t Requested epoch offset.
@@ -310,6 +432,7 @@ std::expected<Local, Error> local(const Pair& p, double t, unsigned limit,
     for (unsigned it = 1; it <= limit; ++it) {
         Map d{};
         Vector6 delta{};
+        Vec3 primary{};
         for (int b = 0; b < 2; ++b) {
             const auto& orbit = p.orbits[b];
             auto trial = orbit.epoch;
@@ -319,6 +442,7 @@ std::expected<Local, Error> local(const Pair& p, double t, unsigned limit,
             if (!state) return std::unexpected(state.error());
             const double sign = b ? 1. : -1.;
             for (int i = 0; i < 6; ++i) {
+                if (!b && i < 3) primary[i] = state->state[i];
                 delta[i] += sign * state->state[i];
                 for (int k = 0; k < 6; ++k)
                     for (int j = 0; j < 12; ++j)
@@ -332,18 +456,36 @@ std::expected<Local, Error> local(const Pair& p, double t, unsigned limit,
             x.velocity_mps[i] = delta[i + 3] - inner(d[i + 3], shift);
         }
         const auto g = distribution(x, d);
-        const auto m = metric(g.position_m2);
+        if (p.independent)
+            for (int i = 0; i < 3; ++i)
+                for (int k = 0; k < 6; ++k)
+                    primary[i] = std::fma(d[i][k], shift[k], primary[i]);
+        std::array<Vec3, 2> adjustment{};
+        const auto m = nominal ? position_metric(p, g.position_m2)
+                               : overlap_metric(p, d, g, primary, adjustment);
         if (!m) return std::unexpected(m.error());
         const auto w = map(m->precision, x.position_m);
         const double distance = dot(w, x.position_m);
         if (!(distance >= 0) || !std::isfinite(distance))
             return std::unexpected(Error::numerical_range);
         Row update{};
-        for (int j = 0; j < 12; ++j)
-            update[j] = -dot({d[0][j], d[1][j], d[2][j]}, w) - shift[j];
+        for (int j = 0; j < 12; ++j) {
+            const auto multiplier = minus(w, scale(adjustment[j / 6], -1.));
+            update[j] = -dot({d[0][j], d[1][j], d[2][j]}, multiplier) - shift[j];
+        }
         const double residual = inner(update, update);
-        if (nominal || residual < 1e-16 * (1. + distance))
-            return Local{{g, it, distance}, *m, distance + m->log_det, t};
+        if (nominal || residual < 1e-16 * (1. + distance)) {
+            // The relative density uses the raw combined position block,
+            // even if one of the marginal metrics changed during iteration.
+            const auto density =
+                !nominal && p.independent && !p.ephemeris && p.policy == rates::Conditioning::cara
+                    ? position_metric(p, g.position_m2)
+                    : m;
+            if (!density) return std::unexpected(density.error());
+            const double q = dot(map(density->precision, x.position_m), x.position_m);
+            if (!(q >= 0.) || !std::isfinite(q)) return std::unexpected(Error::numerical_range);
+            return Local{{g, it, q}, *density, q + density->log_det, t};
+        }
         const auto step =
             it >= 6 && residual > .01 * prior ? accelerate(p, t, shift, d, w, *m, update) : update;
         prior = residual;
@@ -441,8 +583,11 @@ std::expected<Peak, Error> refine_peak(const Pair& p, Peak k, unsigned limit) no
 /// @brief Project an effective Gaussian onto the plane orthogonal to conditional drift.
 /// @param point Density peak and its precision matrix.
 /// @param radius Combined hard-body radius in meters.
+/// @param policy Projected PcCircle policy.
+/// @param[out] audit Original and adjusted principal variances of the plane.
 /// @return Disk estimate when the conditional velocity defines a supported plane.
-std::optional<double> alternative(const Local& point, double radius) noexcept {
+std::optional<double> alternative(const Local& point, double radius, rates::Conditioning policy,
+                                  std::optional<pc::CovarianceAudit>& audit) noexcept {
     const auto& g = point.value.state;
     const auto r = g.mean.position_m;
     const auto v =
@@ -452,7 +597,12 @@ std::optional<double> alternative(const Local& point, double radius) noexcept {
     const auto tangent = cross(z, std::abs(z[0]) < .8 ? Vec3{1, 0, 0} : Vec3{0, 1, 0});
     const auto x = scale(tangent, 1. / norm(tangent)), y = cross(z, x);
     const auto a = map(g.position_m2, x), b = map(g.position_m2, y);
-    const auto mass = pc::disk({{dot(x, r), dot(y, r)}, dot(x, a), dot(y, a), dot(y, b)}, radius);
+    const auto conditioned =
+        pc::condition({{dot(x, r), dot(y, r)}, dot(x, a), dot(y, a), dot(y, b)}, radius,
+                      pc::Conditioning::principal, policy);
+    if (!conditioned) return {};
+    audit = conditioned->audit;
+    const auto mass = pc::disk(conditioned->plane, radius);
     if (!mass) return {};
     return mass->probability;
 }
@@ -506,21 +656,49 @@ bool valid(const Options& o, bool integral) noexcept {
 }
 } // namespace
 
-/// @brief Compute the orbital point of peak overlap at one epoch.
-std::expected<Overlap, Error> overlap(const Encounter& encounter, double time_s,
-                                      unsigned max_iterations) noexcept {
-    if (!std::isfinite(time_s) || !max_iterations || max_iterations > 1024)
+/// @brief Keep orbital ephemeris conditioning separate from the general Hall calculations.
+std::expected<Overlap, Error> detail::ephemeris_overlap(const Encounter& encounter,
+                                                        const Matrix6& primary_root,
+                                                        const Matrix6& secondary_root,
+                                                        unsigned max_iterations,
+                                                        rates::Remediation& diagnostics) noexcept {
+    if (!max_iterations || max_iterations > 1024 || encounter.cross_covariance != Matrix6{})
         return std::unexpected(Error::invalid_input);
-    const auto p = initialize(encounter);
-    if (!p) return std::unexpected(p.error());
-    const auto state = local(*p, time_s, max_iterations);
+    Joint roots{};
+    for (int i = 0; i < 6; ++i)
+        for (int j = 0; j < 6; ++j) {
+            if (!std::isfinite(primary_root[i][j]) || !std::isfinite(secondary_root[i][j]))
+                return std::unexpected(Error::numerical_range);
+            roots[i][j] = primary_root[i][j];
+            roots[i + 6][j + 6] = secondary_root[i][j];
+        }
+    const auto pair = initialize(encounter, rates::Conditioning::cara, diagnostics, &roots);
+    if (!pair) return std::unexpected(pair.error());
+    auto state = local(*pair, 0., max_iterations, max_iterations == 1);
     if (!state) return std::unexpected(state.error());
     return state->value;
 }
 
+/// @brief Compute the orbital point of peak overlap at one epoch.
+std::expected<Overlap, Error> overlap(const Encounter& encounter, double time_s,
+                                      unsigned max_iterations,
+                                      rates::Conditioning conditioning) noexcept {
+    if (!std::isfinite(time_s) || !max_iterations || max_iterations > 1024)
+        return std::unexpected(Error::invalid_input);
+    rates::Remediation diagnostics{};
+    const auto p = initialize(encounter, conditioning, diagnostics);
+    if (!p) return std::unexpected(p.error());
+    auto state = local(*p, time_s, max_iterations);
+    if (!state) return std::unexpected(state.error());
+    state->value.remediation = diagnostics;
+    return state->value;
+}
+
 /// @brief Estimate the curvature correction and duration for a plane assessment.
-std::expected<Assessment, Error> assess(const Encounter& encounter) noexcept {
-    const auto p = initialize(encounter);
+std::expected<Assessment, Error> assess(const Encounter& encounter,
+                                        rates::Conditioning conditioning) noexcept {
+    rates::Remediation diagnostics{};
+    const auto p = initialize(encounter, conditioning, diagnostics);
     if (!p) return std::unexpected(p.error());
     const auto k = peak(*p, 64);
     if (!k) return std::unexpected(k.error());
@@ -548,21 +726,23 @@ std::expected<Assessment, Error> assess(const Encounter& encounter) noexcept {
                       high,
                       t,
                       k->sigma,
-                      {left, right}};
+                      {left, right},
+                      diagnostics};
 }
 
 /// @brief Reduce the local density in time and retain the effective encounter-plane estimate.
 std::expected<Result, Error> two_dimensional(const Encounter& encounter, Options o) {
     if (!valid(o, false)) return std::unexpected(Error::invalid_input);
-    const auto p = initialize(encounter);
+    Result r{};
+    const auto p = initialize(encounter, o.conditioning, r.remediation);
     if (!p) return std::unexpected(p.error());
     const auto rough = peak(*p, o.max_iterations);
     if (!rough) return std::unexpected(rough.error());
     const auto k = refine_peak(*p, *rough, o.max_iterations);
     if (!k) return std::unexpected(k.error());
-    Result r{};
-    r.plane_alternative = alternative(k->center, p->radius);
-    const auto value = rates::detail::reduce(k->states, k->step, p->radius, o.surface);
+    r.plane_alternative = alternative(k->center, p->radius, o.conditioning, r.plane_covariance);
+    const auto value = rates::detail::reduce(k->states, k->step, p->radius, o.surface,
+                                             o.conditioning, r.remediation);
     if (!value && !o.use_plane) return std::unexpected(translate(value.error()));
     r.peak_time_s = k->center.time;
     r.overlap_iterations = k->iterations;
@@ -786,7 +966,8 @@ struct Integrator {
             work.underflow = cache[t].underflow = true;
             return 0.;
         }
-        const auto rate = rates::detail::measure(sample->value.state, p.radius, o.surface, work);
+        const auto rate = rates::detail::measure(sample->value.state, p.radius, o.surface, work,
+                                                 o.conditioning, p.diagnostics);
         if (!rate) return std::unexpected(translate(rate.error()));
         result.nodes += rate->nodes;
         cache.emplace(t, *rate);
@@ -906,7 +1087,7 @@ std::expected<Result, Error> three_dimensional_observed(const Encounter& encount
                                                         IntegrationWork& work) {
     work = {};
     if (!valid(o, true)) return std::unexpected(Error::invalid_input);
-    const auto p = initialize(encounter);
+    const auto p = initialize(encounter, o.conditioning, work.remediation);
     if (!p) return std::unexpected(p.error());
     const auto segment = limits(*p);
     if (!segment) return std::unexpected(segment.error());
@@ -947,6 +1128,7 @@ std::expected<Result, Error> three_dimensional_observed(const Encounter& encount
     }
     r.extended = (right - left) / (segment->end_s - segment->begin_s);
     r.offset = std::max(left / segment->begin_s, right / segment->end_s);
+    r.remediation = work.remediation;
     return r;
 }
 } // namespace conjkit::hall

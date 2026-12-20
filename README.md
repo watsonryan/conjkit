@@ -67,6 +67,11 @@ with `conjkit pc` to review method selection and uncertainty.
 Local Pc accepts 3×3 position or 6×6 state covariance. The ephemeris entry
 count in `all` requires 6×6 by default. With position covariance alone,
 the CLI keeps the local results and returns exit code 4.
+Foster, Elrod and principal circle use their respective [CARA covariance
+rules](docs/pair_screen.md) by default. Use `--covariance-policy strict`
+to disable clipping. For synchronized 6×6 ephemerides, `--method ephemeris
+--ephemeris-model cara` selects [orbital covariance transport](docs/ephemeris_pc.md)
+along the supplied trajectories.
 
 ### Estimate contact over a time window
 

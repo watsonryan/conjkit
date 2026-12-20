@@ -86,6 +86,26 @@ def examples(tmp):
     assert mixed["covariances"] == [event["covariances"][0], full]
     assert mixed["pc"] == event["pc"]
 
+    # At 5 s both objects have only one nonzero projected variance. The
+    # archived source matrices must be unchanged by the Foster floor.
+    for obj in ("A", "B"):
+        (src / f"{obj}_cov.csv").write_text(
+            "t_s,xx_m2,xy_m2,xz_m2,yy_m2,yz_m2,zz_m2\n0,50,0,0,0,0,50\n10,50,0,0,0,0,50\n")
+    clipped = tmp / "clipped"
+    opts = [*base, "--pc-method", "foster", "--compute-pc", "required"]
+    info = json.loads(run(*opts, "--out", clipped).stdout)
+    assert info["covariance_policy"] == "cara" and info["pc_remediated"] == 1
+    event = json.loads((clipped / "results.jsonl").read_text())
+    assert event["covariances"] == [[50, 0, 0, 0, 0, 50]] * 2
+    assert event["covariance"] == info["sample"][0]["covariance"]
+    assert event["covariance"]["original_variances_m2"] == [100., 0.]
+    assert event["covariance"]["adjusted_variances_m2"] == [100., 2.5e-7]
+    assert event["covariance"]["remediated"] and event["pc"] is not None
+    strict = json.loads(run(*opts, "--covariance-policy", "strict", code=4).stdout)
+    assert strict["pc_available"] == strict["pc_remediated"] == 0
+    assert strict["covariance_policy"] == "strict"
+    run(*opts, "--covariance-policy", "unknown", code=2)
+
 
 ## @brief Screen each alternative against a different catalog's object and exclude self-pairs.
 # @param tmp Temporary directory for synthetic OCM sources.

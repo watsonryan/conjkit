@@ -124,6 +124,11 @@ miss both Foster squares require `FosterSettings{pc::ZeroMiss::plane_axes}`
 to use the supplied axes. Empty Foster settings allow nine refinements and
 reject an undefined square orientation.
 
+Foster, Elrod and `principal_circle` default to their [CARA covariance
+policies](pc.md#fixed-order-and-covariance-policy). Read
+`record.covariance_audit()` on success to check whether the selected method
+changed the distribution. It returns a null pointer for other methods.
+
 Compare point estimates for matching distributions and regions. Check
 fixed-stream counts exactly under the same execution environment and use
 separate numerical tests for the confidence limits. Each Clopper–Pearson

@@ -272,6 +272,61 @@ void large_dispersion() {
     }
 }
 
+/// @brief Distinguish the marginal, summed position and inverse-sum floors at a coincident mean.
+void conditioning() {
+    auto e = circular();
+    e.primary_covariance[2][2] = e.secondary_covariance[2][2] = 0.;
+    const double floor = std::pow(1.e-4 * e.radius_m, 2);
+    const auto singular = overlap(e, 0.);
+    CHECK(singular && singular->remediation.clipped >= 3 &&
+          singular->remediation.floor_m2 == floor && singular->mahalanobis2 == 0.);
+    const auto strict = overlap(e, 0., 64, rates::Conditioning::strict);
+    CHECK(!strict && strict.error() == Error::covariance);
+    const auto projected = two_dimensional(e, {.use_plane = true});
+    // In the cross-track zero-width limit the disk is a strip of half-width 5 m.
+    const double strip = std::erf(e.radius_m / (10. * std::numbers::sqrt2));
+    CHECK(projected && projected->remediation.clipped > 0 &&
+          close(projected->evidence.nc, strip, 1.e-8));
+    CHECK(projected && projected->plane_covariance && projected->plane_covariance->remediated &&
+          projected->plane_covariance->adjusted_variances_m2[1] == floor);
+    CHECK(!two_dimensional(e, {.use_plane = true, .conditioning = rates::Conditioning::strict}));
+    const auto narrow = three_dimensional(e);
+    CHECK(narrow && narrow->remediation.clipped > 0 && close(narrow->evidence.nc, strip));
+    CHECK(!three_dimensional(e, {.conditioning = rates::Conditioning::strict}));
+
+    // The marginal floor alone should leave a well-resolved combined distribution unchanged.
+    e = circular();
+    for (unsigned i = 0; i < 3; ++i) {
+        e.primary_covariance[i][i] = 1.e-16;
+        e.secondary_covariance[i][i] = 100.;
+    }
+    const double rayleigh = -std::expm1(-.125);
+    const auto assessment = assess(e);
+    CHECK(assessment && assessment->remediation.clipped > 0);
+    const auto reduced = two_dimensional(e);
+    CHECK(reduced && reduced->remediation.clipped > 0 &&
+          close(reduced->evidence.nc, rayleigh, 2.e-9));
+    const auto integrated = three_dimensional(e);
+    CHECK(integrated && integrated->remediation.clipped > 0 &&
+          close(integrated->evidence.nc, rayleigh));
+    const auto unmodified = overlap(e, 0., 64, rates::Conditioning::strict);
+    CHECK(unmodified && unmodified->remediation.clipped == 0);
+
+    // For H = 10 km the inverse-sum threshold is 10^-6 km^-2 = 10^-12 m^-2.
+    e = circular();
+    e.radius_m = 1.e4;
+    e.primary_covariance[2][2] = e.secondary_covariance[2][2] = 1.e13;
+    const auto broad = overlap(e, 0.);
+    CHECK(broad && broad->remediation.precision_clipped == 1 &&
+          broad->remediation.precision_floor_per_m2 == 1.e-12 && broad->remediation.clipped == 0);
+    // Extending this extreme dispersion to all axes moves the common point toward Earth's
+    // center. The local overlap iteration must report its failure to converge.
+    for (unsigned i = 0; i < 2; ++i)
+        e.primary_covariance[i][i] = e.secondary_covariance[i][i] = 1.e13;
+    const auto unresolved = overlap(e, 0.);
+    CHECK(!unresolved && unresolved.error() == Error::overlap);
+}
+
 /// @brief Reject ill-defined geometry, unphysical covariance and unfulfilled work limits.
 void invalid() {
     auto e = circular();
@@ -332,6 +387,7 @@ int main() {
     repeated();
     window_endpoints();
     large_dispersion();
+    conditioning();
     invalid();
     return finish();
 }

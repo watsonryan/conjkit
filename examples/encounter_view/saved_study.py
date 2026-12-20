@@ -228,6 +228,11 @@ def verify_policy(run):
                 floor = settings.get("minimum_variance_m2", 0.)
                 require(type(floor) in (float, int) and math.isfinite(floor) and floor >= 0,
                         "invalid variance floor")
+            audit = row.get("covariance")
+            if audit and audit["remediated"]:
+                floor = audit["floor_m2"]
+                require(type(floor) in (float, int) and math.isfinite(floor) and floor > 0,
+                        "invalid applied variance floor")
             group = row["scenario"], row["primary"], row["secondary"], row["visit"], floor, cut
             groups[key, cut] = group
             sides[group].add(side)

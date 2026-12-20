@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "records.hpp"
+#include "covariance_json.hpp"
 #include "contracts.hpp"
 #include "publication.hpp"
 
@@ -25,8 +26,8 @@ std::string descriptor(const st::Method& m) {
         options = {{"max_step_s", number(i.max_step_s)},
                    {"max_nodes", integer(i.max_nodes)},
                    {"max_samples", integer(i.max_samples)},
-                   {"transport", q("sampled")},
-                   {"orbital", "false"},
+                   {"transport", q(m.orbital ? "cara" : "sampled")},
+                   {"orbital", flag(m.orbital.has_value())},
                    {"probability", q("count_only")},
                    {"relative_tolerance", number(i.relative_tolerance)},
                    {"absolute_tolerance", number(i.absolute_tolerance)},
@@ -35,6 +36,7 @@ std::string descriptor(const st::Method& m) {
                    {"surface_max_order", integer(i.surface.max_order)},
                    {"surface_relative_tolerance", number(i.surface.relative_tolerance)},
                    {"surface_absolute_tolerance", number(i.surface.absolute_tolerance)}};
+        if (m.orbital) options["covariance_policy"] = q(policy_name(*m.orbital));
     } else if (auto sample = std::get_if<methods::SampleSettings>(&m.request.options)) {
         options = {{"seed", integer(sample->seed)},
                    {"trials", integer(sample->trials)},
@@ -43,6 +45,7 @@ std::string descriptor(const st::Method& m) {
         const auto* typed = std::get_if<pc::PrincipalOptions>(&m.request.options);
         const auto o = typed ? *typed : pc::PrincipalOptions{};
         options = {{"mode", number(o.mode)},
+                   {"covariance_policy", q(policy_name(o.covariance_policy))},
                    {"minimum_variance_m2", number(o.minimum_variance_m2)},
                    {"adaptive_fallback", flag(o.adaptive_fallback)}};
     } else if (e.options == methods::OptionKind::elrod) {
@@ -50,6 +53,7 @@ std::string descriptor(const st::Method& m) {
         const auto o = typed ? *typed : pc::ElrodOptions{};
         options = {{"order", integer(o.order)},
                    {"max_order", integer(o.max_order)},
+                   {"covariance_policy", q(policy_name(o.covariance_policy))},
                    {"minimum_variance_m2", number(o.minimum_variance_m2)}};
     } else if (e.options == methods::OptionKind::foster) {
         const auto* typed = std::get_if<methods::FosterSettings>(&m.request.options);
@@ -58,6 +62,7 @@ std::string descriptor(const st::Method& m) {
                     q(o.zero_miss == pc::ZeroMiss::plane_axes ? "plane_axes" : "reject_square")},
                    {"max_refinements", integer(o.max_refinements)},
                    {"relative_tolerance", number(o.relative_tolerance)},
+                   {"covariance_policy", q(policy_name(o.covariance_policy))},
                    {"minimum_variance_m2", number(o.minimum_variance_m2)}};
     }
     return obj({{"method", q(e.name)},
@@ -294,6 +299,7 @@ Object outcome(const st::Row& r, const st::PreparedStudy& p, const std::string& 
                       : quantity == st::Quantity::upper_bound             ? "model_upper_bound"
                                                                           : "diagnostic_point");
     if (r.history) {
+        if (r.history->orbital) f["covariance"] = orbital_json(*r.history);
         List cells;
         for (const auto& cell : r.history->segments) {
             Object part{{"begin_ns", integer(cell.begin.tai_ns)},
@@ -322,6 +328,8 @@ Object outcome(const st::Row& r, const st::PreparedStudy& p, const std::string& 
         f["transitions"] = list(transitions);
     }
     if (r.plane) {
+        if (const auto* audit = r.plane->covariance_audit())
+            f["covariance"] = covariance_json(*audit);
         const auto& result = r.plane->outcome;
         if (result) {
             if (const auto* sample = std::get_if<methods::Sample>(&*result)) {

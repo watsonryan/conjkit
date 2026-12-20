@@ -396,6 +396,28 @@ std::expected<std::vector<Block>, Error> prepare(const ProductSource<Product>& s
         if (!grid.insert(*lo) || !grid.insert(*hi)) return std::unexpected(Error::interval_limit);
         b.low = *lo;
         b.high = *hi;
+        // A clipped bracket can be the only pair inside the requested time window.
+        // Retain the neighbors needed by a five-knot stencil without extending coverage.
+        const auto begin = std::max(b.low, grid.req.begin);
+        const auto end = std::min(b.high, grid.req.end);
+        if (begin < end && b.profile == Profile::cubic && b.state.size() >= 5 &&
+            b.state == b.covariance && s.frame == grid.req.frame) {
+            const auto left = std::upper_bound(b.state.begin(), b.state.end(), begin) - 1;
+            const auto right = std::lower_bound(b.state.begin(), b.state.end(), end);
+            const auto keep = [&](auto it) {
+                const auto i = static_cast<std::size_t>(it - b.state.begin());
+                const auto& c = s.covariances[i];
+                if (c.frame == s.frame)
+                    if (const auto* p = std::get_if<Matrix6>(&c.matrix_si))
+                        track.padding.push_back(
+                            {blocks.size(), i, {*it, reader.state(s.samples[i])}, *p});
+            };
+            for (auto it = left - std::min<std::ptrdiff_t>(3, left - b.state.begin()); it < left;
+                 ++it)
+                keep(it);
+            for (auto it = right + 1; it < b.state.end() && it - right <= 3; ++it)
+                keep(it);
+        }
         if (!record(s, b, hash, reader)) return std::unexpected(Error::invalid_product);
         blocks.push_back(std::move(b));
     }

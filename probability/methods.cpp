@@ -533,7 +533,7 @@ bool valid_plane_request(const Request& request) noexcept {
     if (const auto* p = std::get_if<FosterSettings>(&options)) {
         const auto o = p->native(region(*entry));
         return pc::FosterOptions::valid_tolerance(o.relative_tolerance) && o.valid_mesh() &&
-               pc::valid_floor(o.minimum_variance_m2);
+               pc::valid_policy(o.covariance_policy, o.minimum_variance_m2);
     }
     return true;
 }

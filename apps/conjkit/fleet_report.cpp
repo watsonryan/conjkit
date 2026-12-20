@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "fleet.hpp"
+#include "covariance_json.hpp"
 #include "resources.hpp"
 #include <algorithm>
 
@@ -137,6 +138,7 @@ std::string encode(const Event& e) {
                 {"miss_m", number(e.miss_m)},
                 {"speed_mps", number(e.speed_mps)},
                 {"pc", e.pc ? number(*e.pc) : "null"},
+                {"covariance", covariance_json(e.covariance_audit)},
                 {"pc_reason", q(e.pc_reason)},
                 {"combined_radius_m", e.combined_radius_m ? number(*e.combined_radius_m) : "null"},
                 {"states", list(states)},

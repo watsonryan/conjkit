@@ -84,6 +84,23 @@ plots elapsed time and writes PDF, 600 dpi PNG and offline HTML.
 Keep the SHA-256 of `checksums.json` outside the run in trusted storage.
 Replacing a directory also replaces its checksum list.
 
+## Covariance settings
+
+For Foster, Elrod and principal circle, set `options.covariance_policy`
+to `cara` (default) or `strict`. A positive `minimum_variance_m2` overrides
+the method floor and conflicts with `strict`. Results record the original
+and adjusted variances. Assessments group disk estimates by the applied
+floor so that changing the Gaussian does not produce a method disagreement.
+
+For an entry integral, `transport: sampled` and `orbital: false` select
+kinematic interpolation. Set `transport: cara` and `orbital: true` together
+to transport covariances along the supplied mean trajectory. This option
+accepts `covariance_policy` and integrates the full requested window with
+time screening disabled. Omit both `interpolation` and `degree` from the
+synthetic products for this mode. Geometry uses the default cubic Hermite
+interpolator. The orbital integral uses the [five-point model](ephemeris_pc.md)
+and requires synchronized states and covariances.
+
 ## Stream results
 
 Use `--stream` when retaining every completed rate history would consume

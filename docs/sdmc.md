@@ -48,6 +48,23 @@ coordinates. The transformation preserves first-order correlations
 including shared columns between objects. Nonlinear sampling changes the
 probability model.
 
+For independent Kepler draws, call
+`prepare_kepler(study, {primary, secondary}, audit)` with two symmetric
+6×6 Cartesian covariances. Leave the factor and element means empty.
+The [CARA Kepler algorithm](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/MonteCarloPc/Pc_MC_Kep2body_parallel.m#L170-L222)
+maps each covariance into element coordinates, then sets negative
+eigenvalues to zero. This changes the sampled distribution. Check
+`KeplerAudit::objects` for the original and adjusted spectra and the
+number of clipped modes per object. These eigenvalues depend on the
+element coordinates and units. A zero Cartesian covariance row stays
+deterministic under the linearized transformation.
+
+Pass `pc::CovariancePolicy::strict` as the final argument to reject
+nonpositive element eigenvalues. For shared errors use `joint_factor`
+and `equinoctial`. Factoring each object separately would discard their
+correlation. Equivalent square roots can produce different draws with
+the same seed because they assign different directions to each normal.
+
 The element sum retains its binary64 rounding residual. After the nonlinear
 conversion, the epoch Jacobian maps that residual to Cartesian units. This
 preserves a small angular perturbation even when adding it to a large mean

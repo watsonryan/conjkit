@@ -7,6 +7,7 @@
 
 #include <string_view>
 
+#include <conjkit/covariance_policy.hpp>
 #include <conjkit/plane.hpp>
 
 #include <cmath>
@@ -15,6 +16,23 @@
 #include <optional>
 
 namespace conjkit::pc {
+
+/// @brief Clipping rules specific to the projected two-dimensional distribution.
+enum class Conditioning : std::uint8_t {
+    principal, ///< PcCircle requires at least one positive principal variance.
+    foster,    ///< Pc2D_Foster clips both principal variances against a radius-based floor.
+    elrod      ///< PcElrod attempts repair only for a failed positive-definiteness check.
+};
+/// @brief The original and selected principal variances of one projected distribution.
+struct CovarianceAudit {
+    std::array<double, 2> original_variances_m2{}; ///< Major then minor before conditioning.
+    std::array<double, 2> adjusted_variances_m2{}; ///< Major then minor after clipping.
+    double floor_m2{};         ///< Applied threshold in square meters, or zero for no threshold.
+    bool positive_definite{};  ///< Both input variances were positive.
+    bool remediated{};         ///< At least one variance was increased.
+    CovariancePolicy policy{}; ///< Requested handling of the projected covariance.
+    bool explicit_floor{};     ///< A caller-specified positive floor replaced the method default.
+};
 
 /** @brief Reason a probability estimate is unavailable. */
 enum class Error : std::uint8_t {
@@ -99,9 +117,10 @@ struct Estimate {
                                                                          double radius_m) noexcept;
 /// @brief Conditioned moments retaining input definiteness and any explicit repair.
 struct Conditioned {
-    Plane plane;            ///< Actual moments in the original orthonormal basis.
-    bool positive_definite; ///< Input covariance was positive definite.
-    bool remediated;        ///< One or both variances were increased.
+    Plane plane;             ///< Actual moments in the original orthonormal basis.
+    bool positive_definite;  ///< Input covariance was positive definite.
+    bool remediated;         ///< One or both variances were increased.
+    CovarianceAudit audit{}; ///< Original and selected principal variances in square meters.
 };
 /// @brief Check projected covariance and optionally floor its principal variances.
 /// @param plane Supplied mean and covariance.
@@ -109,11 +128,30 @@ struct Conditioned {
 /// @return Conditioned or unchanged moments or the reason they cannot be used.
 [[nodiscard]] std::expected<Conditioned, Error> condition(Plane plane,
                                                           double minimum_variance_m2 = 0.) noexcept;
+/// @brief Apply a named method's projected covariance policy before integration.
+/// @param plane Supplied relative moments at closest approach.
+/// @param radius_m Combined positive hard-body radius in meters.
+/// @param method Method-specific clipping rule.
+/// @param policy CARA method defaults or strict input validation.
+/// @param minimum_variance_m2 Optional positive override in m², incompatible with strict mode.
+/// @return Usable moments and variance diagnostics, or a typed failure.
+[[nodiscard]] std::expected<Conditioned, Error> condition(Plane plane, double radius_m,
+                                                          Conditioning method,
+                                                          CovariancePolicy policy,
+                                                          double minimum_variance_m2 = 0.) noexcept;
 /// @brief Check the optional eigenvalue floor for all projected Gaussian methods.
 /// @param floor Variance in square meters. Zero disables repair.
 /// @return True for a finite nonnegative floor.
 [[nodiscard]] inline bool valid_floor(double floor) noexcept {
     return std::isfinite(floor) && floor >= 0.;
+}
+/// @brief Check for conflicting covariance settings and unsupported enum values.
+/// @param policy Requested projected covariance handling.
+/// @param floor Optional explicit clipping threshold in square meters.
+/// @return True for a valid policy and compatible finite threshold.
+[[nodiscard]] inline bool valid_policy(CovariancePolicy policy, double floor = 0.) noexcept {
+    return (policy == CovariancePolicy::cara && valid_floor(floor)) ||
+           (policy == CovariancePolicy::strict && floor == 0.);
 }
 
 /// @brief Controls for principal-axis quadrature and its square approximations.
@@ -122,11 +160,13 @@ struct PrincipalOptions {
     static constexpr int max_mode = 65536;  ///< Largest permitted fixed order.
     int mode{64}; ///< -1 circumscribed, 0 equal area, 1 adaptive disk, 2 through 65536 fixed order.
     bool adaptive_fallback{true}; ///< Use adaptive chords when the fixed rule is unresolved.
-    double minimum_variance_m2{}; ///< Explicit floor before diagonalization. Zero disables repair.
+    double minimum_variance_m2{}; ///< Positive override of the method floor in m².
+    CovariancePolicy covariance_policy{CovariancePolicy::cara}; ///< PcCircle or strict validation.
 
     /// @return True for a supported principal mode and a finite nonnegative variance floor.
     [[nodiscard]] bool valid() const noexcept {
-        return mode >= -1 && mode <= max_mode && valid_floor(minimum_variance_m2);
+        return mode >= -1 && mode <= max_mode &&
+               valid_policy(covariance_policy, minimum_variance_m2);
     }
 };
 /// @brief Principal probability with retained mode selection and conditioned Gaussian.

@@ -5,7 +5,7 @@
  */
 #pragma once
 
-#include <conjkit/plane.hpp>
+#include <conjkit/pc.hpp>
 
 #include <array>
 #include <cstdint>
@@ -34,7 +34,9 @@ struct FosterOptions {
     ZeroMiss zero_miss{ZeroMiss::reject_square};    ///< Policy for zero separation.
     unsigned max_refinements{refinement_limit};     ///< Acceptance needs at least 3 halvings.
     double relative_tolerance{1e-12}; ///< Required relative agreement on both final refinements.
-    double minimum_variance_m2{};     ///< Opt-in projected variance floor in square meters.
+    double minimum_variance_m2{};     ///< Positive override of the method floor in m².
+    CovariancePolicy covariance_policy{
+        CovariancePolicy::cara}; ///< Pc2D_Foster or strict validation.
 
     /// @brief Check the prescribed relative convergence threshold.
     /// @param tolerance Requested relative agreement.
@@ -76,6 +78,7 @@ struct FosterEstimate {
     Plane conditioned{};                 ///< Actual mean and covariance before miss alignment.
     bool positive_definite{};            ///< Original projected covariance was positive definite.
     bool remediated{};                   ///< A variance was raised to the requested floor.
+    CovarianceAudit audit{}; ///< Input and adjusted principal variances and applied floor.
 };
 
 /**

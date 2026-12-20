@@ -72,11 +72,13 @@ bool plot(const hall::Result& result) {
 int main(int argc, char** argv) {
     if (argc > 2 || (argc == 2 && std::string_view(argv[1]) != "--svg")) return 2;
     const auto study = encounter_case();
-    const auto automatic = multistep::run(study);
+    // Independent position and velocity draws give an exactly zero cross block.
+    multistep::Options compare;
+    compare.velocity_check = multistep::VelocityCheck::diagonal;
+    const auto automatic = multistep::run(study, compare);
     if (!automatic || automatic->trace.review || !automatic->trace.pc || !automatic->geometry)
         return 3;
     const auto paired = pc::elrod(automatic->geometry->plane, study.encounter.radius_m);
-    multistep::Options compare;
     compare.plan.integral = sequence::Mode::force;
     const auto all = multistep::run(study, compare);
     if (!paired || !all || !all->trace.reduction || !all->trace.integral || !all->integral ||

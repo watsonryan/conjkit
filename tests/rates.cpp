@@ -58,6 +58,107 @@ void instantaneous_flux() {
     CHECK(correlated && close(correlated->per_s, area_density * inward, 1e-12));
 }
 
+/// @brief Check the CARA eigenvalue floor against a rotated matrix with known principal axes.
+void orbital_floor() {
+    Gaussian state = straight.epoch;
+    state.position_m2 = {{{1., 1., 0.}, {1., 1., 0.}, {0., 0., -.25}}};
+    state.velocity_m2ps2 = identity;
+    Remediation evidence;
+    CHECK(!condition_orbital(state, 1., Conditioning::strict, evidence));
+    const auto flow = condition_orbital(state, 1., Conditioning::cara, evidence);
+    CHECK(flow && evidence.clipped == 2 && evidence.minimum_eigenvalue_m2 == -.25 &&
+          evidence.floor_m2 == 1e-8);
+    if (!flow) return;
+    CHECK(close(flow->position_m2[0][0], 1. + .5e-8, 1.e-14));
+    CHECK(close(flow->position_m2[0][1], 1. - .5e-8, 1.e-14));
+    CHECK(close(flow->position_m2[2][2], 1.e-8, 1.e-14));
+    CHECK(state.position_m2[2][2] == -.25 && state.position_m2[0][1] == 1.);
+    CHECK(flow->residual_m2ps2 == identity);
+    state.velocity_m2ps2[0][0] = std::numeric_limits<double>::quiet_NaN();
+    CHECK(!condition_orbital(state, 1., Conditioning::cara, evidence));
+
+    // The narrow X marginal integrates to a one-dimensional Gaussian CDF difference.
+    state = Gaussian{{}, identity, {}, identity};
+    state.position_m2[0][0] = 0.;
+    Remediation narrow;
+    const auto rate = instantaneous_orbital(state, 1., {}, Conditioning::cara, narrow);
+    const double expected = std::exp(-.5) / std::sqrt(2. * std::numbers::pi * (1. - 1.e-8));
+    CHECK(rate && !rate->underflow && close(rate->per_s, expected, 1.e-11));
+    CHECK(narrow.clipped == 1 && narrow.minimum_eigenvalue_m2 == 0.);
+}
+
+/// @brief Verify the CARA radial limit and distinguish it from strict conditional drift.
+void orbital_direction() {
+    Gaussian state = straight.epoch;
+    state.mean.velocity_mps = {};
+    state.velocity_m2ps2 = identity;
+    for (unsigned k = 0; k < 3; ++k)
+        state.velocity_position_m2ps[k][k] = -1.;
+    Remediation evidence;
+    const auto strict = instantaneous_orbital(state, 1., {}, Conditioning::strict, evidence);
+    CHECK(strict && close(strict->per_s, 4. * std::numbers::pi * density, 1.e-12));
+    const auto zero = instantaneous_orbital(state, 1., {}, Conditioning::cara, evidence);
+    CHECK(zero && zero->per_s == 0. && !zero->underflow);
+    CHECK(evidence.nonpositive_directions > 0 && !evidence.negative_directions);
+    state.velocity_m2ps2 = {};
+    state.mean.velocity_mps = {1., 0., 0.};
+    CHECK(!instantaneous_orbital(state, 1., {}, Conditioning::strict, evidence));
+    const auto inward = instantaneous_orbital(state, 1., {}, Conditioning::cara, evidence);
+    CHECK(inward && close(inward->per_s, std::numbers::pi * density, 1.e-12));
+    CHECK(evidence.negative_directions > 0);
+    const auto raw = condition_orbital(state, 1., Conditioning::cara, evidence);
+    CHECK(raw && raw->residual_m2ps2[0][0] == -1. && state.velocity_m2ps2 == Covariance3{});
+    // Q2 = diag(-1,-1,1) has positive variance on the two polar caps only.
+    // Integrate sqrt(2 z^2 - 1) from 1/sqrt(2) through 1 for the cap contribution.
+    state = Gaussian{{}, identity};
+    // A skew cross block contributes no radial drift.
+    state.velocity_position_m2ps[0][1] = -1.;
+    state.velocity_position_m2ps[1][0] = 1.;
+    state.velocity_m2ps2[2][2] = 1.;
+    Remediation mixed;
+    const auto caps = instantaneous_orbital(state, 1., {}, Conditioning::cara, mixed);
+    const double integral = .5 * (1. - std::acosh(std::numbers::sqrt2) / std::numbers::sqrt2);
+    CHECK(caps &&
+          close(caps->per_s, density * std::sqrt(8. * std::numbers::pi) * integral, 1.e-10));
+    CHECK(caps && mixed.negative_directions > 0 && mixed.negative_directions < caps->nodes);
+
+    // A fast drift transverse to the caps introduces a second integration
+    // boundary. At every direction the speed differs from the zero-noise
+    // value by at most sigma/sqrt(2*pi), giving this bound on the sphere.
+    constexpr double sigma = 1.e-10;
+    state.mean.velocity_mps[0] = 1.;
+    state.velocity_position_m2ps[0][1] = -sigma;
+    state.velocity_position_m2ps[1][0] = sigma;
+    state.velocity_m2ps2[2][2] = sigma * sigma;
+    Remediation crossing;
+    const auto fast = instantaneous_orbital(state, 1., {}, Conditioning::cara, crossing);
+    CHECK(fast && close(fast->per_s, std::numbers::pi * density, 2. * sigma));
+    CHECK(fast && crossing.negative_directions > 0 && crossing.negative_directions < fast->nodes);
+
+    // A small positive velocity eigenvalue survives conditioning even when
+    // the ordinary Cholesky pivot test would reject it. The two transverse
+    // components increase E[|v|] by at most 1e-15 here (Jensen's inequality).
+    state = straight.epoch;
+    state.velocity_m2ps2 = {{{1.e-37, 0., 0.}, {0., 1.e-15, 0.}, {0., 0., 1.e-15}}};
+    Remediation narrow;
+    const auto drift = instantaneous_orbital(state, 1., {}, Conditioning::cara, narrow);
+    CHECK(drift && close(drift->per_s, std::numbers::pi * density, 2.e-12));
+    CHECK(narrow.nonpositive_directions == 0 && narrow.negative_directions == 0);
+
+    // All angular evaluations have exactly zero dispersion along this path.
+    Remediation path_diagnostics;
+    const Path path = [&](double t) {
+        auto sample = straight.epoch;
+        sample.mean.position_m[0] = t;
+        return condition_orbital(sample, 1., Conditioning::cara, path_diagnostics);
+    };
+    const auto history = integrate(path, {-.5, .5}, 1., {.max_step_s = .25});
+    CHECK(history && close(history->evidence.nc, .11848681680687017165965));
+    CHECK(history && history->quality.nonpositive_directions == history->nodes &&
+          !history->quality.negative_directions);
+    CHECK(history && path_diagnostics.evaluations == history->quality.evaluations);
+}
+
 /// @brief Compare thin angular transitions with an independent noncentral Maxwell mean.
 /// @details For an isotropic position law the integrated flux is the cross section times
 /// the density on the sphere times the expected magnitude of the velocity.
@@ -386,6 +487,8 @@ int main() {
     subcase("f7.omissions", supported);
     subcase("f7.variation", variation);
     instantaneous_flux();
+    orbital_floor();
+    orbital_direction();
     thin_transition();
     reduction();
     finite_window();

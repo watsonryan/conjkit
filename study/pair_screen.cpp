@@ -146,6 +146,7 @@ std::string_view probability(const trajectory::Ledger& ledger, const Request& re
     if (bracket.earliest() <= grid.front() || bracket.latest() >= grid.back())
         return "window_boundary";
     std::array<encounter::Object, 2> objects{};
+    const bool semidefinite = accepts_semidefinite(request);
     // With inertial covariances the projection is invariant to a common translation
     // and boost. Use the compensated relative state to retain small separations.
     objects[1].state = point.relative;
@@ -171,14 +172,16 @@ std::string_view probability(const trajectory::Ledger& ledger, const Request& re
             track.arcs[i - 1].covariance_status == trajectory::Status::available)
             --i;
         if (track.arcs[i].profile != trajectory::Profile::cubic) return "linear_interpolation";
-        if (const auto why = covariance(track.id, track.arcs[i], point.offset_ns, body);
+        if (const auto why =
+                covariance(track.id, track.arcs[i], point.offset_ns, body, nullptr, semidefinite);
             !why.empty())
             return why;
     }
     const double left = (point.offset_ns - delta_ns(time, bracket.earliest())) * 1.e-9;
     const double right = (delta_ns(time, bracket.latest()) - point.offset_ns) * 1.e-9;
-    const auto p = encounter::prepare(objects[0], objects[1], encounter::Independent{},
-                                      {request.minimum_speed_mps, std::max(left, right)});
+    const auto p =
+        encounter::prepare(objects[0], objects[1], encounter::Independent{},
+                           {request.minimum_speed_mps, std::max(left, right), semidefinite});
     if (!p) return encounter::error_name(p.error()).substr(std::string_view{"encounter."}.size());
     if (p->offset_s < -left || p->offset_s > right) return "outside_window";
     visit.plane = p->plane;
@@ -296,7 +299,7 @@ std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger, const Re
     if (ledger.tracks().size() != 2 || grid.size() < 2 ||
         !positive(request.refinement.tolerance_s) || !request.refinement.max_nodes ||
         request.refinement.max_depth > screen::max_refinement_depth ||
-        !positive(request.minimum_speed_mps) ||
+        !positive(request.minimum_speed_mps) || !pc::valid_policy(request.covariance_policy) ||
         (request.method && (unsigned(*request.method) >= keys.size() || !request.methods.empty())))
         return std::unexpected(Error::invalid_input);
     std::array<bool, keys.size()> seen{};

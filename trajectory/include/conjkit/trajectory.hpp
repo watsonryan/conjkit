@@ -121,6 +121,14 @@ struct Arc {
     bool impulse_at_start{};             ///< Right limit of a nonsmooth join, including a reset.
 };
 
+/// @brief Original synchronized sample outside a clipped window, for interpolation only.
+struct Padding {
+    std::size_t segment{}; ///< Original segment, which bounds interpolation support.
+    std::size_t index{};   ///< Original state index within that segment.
+    NativeSample sample{}; ///< Supplied Cartesian state and epoch.
+    Matrix6 covariance{};  ///< Supplied full covariance in the same frame and at the same epoch.
+};
+
 /// @brief Frozen source identity and one entry per interval, including gaps.
 struct Track {
     std::uint64_t id{};                    ///< Archive object identifier.
@@ -134,9 +142,10 @@ struct Track {
     std::vector<Arc> arcs{};               ///< Same index as the lower edge in Ledger::edges().
     std::vector<Transition> transitions{}; ///< Original one-sided evidence before clipping.
     std::optional<Instant> created{};      ///< Creation if supplied and resolvable.
-    digest::Hash producer{}; ///< Original header originator digest, empty when unspecified.
-    digest::Hash product{};  ///< Raw OEM digest or canonical in-memory source identity.
-    bool verified{};         ///< Raw decoding agrees, or in-memory input with no raw bytes.
+    digest::Hash producer{};        ///< Original header originator digest, empty when unspecified.
+    digest::Hash product{};         ///< Raw OEM digest or canonical in-memory source identity.
+    bool verified{};                ///< Raw decoding agrees, or in-memory input with no raw bytes.
+    std::vector<Padding> padding{}; ///< Up to three neighboring knots per clipped segment edge.
 };
 
 /// @brief Owning, read-only normalized domain independent of caller storage.

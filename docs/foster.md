@@ -103,8 +103,11 @@ rejects half-widths above 10,000 minor-axis standard deviations. Marginal
 or conditional contributions beyond 39 standard deviations are treated as
 zero. A wholly remote marginal interval, a zero or subnormal final mass,
 or an accepted mass within 32 machine epsilons of one triggers a range
-error. The default policy rejects nonpositive covariance. An explicit
-`minimum_variance_m2` requests [principal variance flooring](pc.md).
+error. By default, [CARA's Foster rule](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Pc2D_Foster.m#L95-L103)
+raises each projected principal variance below `(1e-4 * radius_m)²` to
+that threshold in m². This applies to all three shapes. Inspect
+`result->audit` for the original and adjusted variances. The
+[strict policy](pc.md#fixed-order-and-covariance-policy) disables clipping.
 The result retains the actual moments, original definiteness and repair flag.
 
 The unnormalized integral is \(2\pi\sigma_x\sigma_c P_c\).

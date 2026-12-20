@@ -305,16 +305,19 @@ enum class LookupError : std::uint8_t {
 
 /// @brief Foster settings shared by the three explicitly named regions.
 struct FosterSettings {
-    pc::ZeroMiss zero_miss{pc::FosterOptions{}.zero_miss};             ///< Axes at zero miss.
-    unsigned max_refinements{pc::FosterOptions{}.max_refinements};     ///< Maximum mesh halvings.
-    double relative_tolerance{pc::FosterOptions{}.relative_tolerance}; ///< Relative agreement.
-    double minimum_variance_m2{};                                      ///< Opt-in covariance floor.
+    pc::ZeroMiss zero_miss{pc::FosterOptions{}.zero_miss};              ///< Axes at zero miss.
+    unsigned max_refinements{pc::FosterOptions{}.max_refinements};      ///< Maximum mesh halvings.
+    double relative_tolerance{pc::FosterOptions{}.relative_tolerance};  ///< Relative agreement.
+    double minimum_variance_m2{};                                       ///< Explicit floor in m².
+    pc::CovariancePolicy covariance_policy{pc::CovariancePolicy::cara}; ///< Foster clipping policy.
 
     /// @brief Bind the caller's settings to the registered shape.
     /// @param region Region fixed by the requested method.
     /// @return Options for the native Foster kernel.
     [[nodiscard]] constexpr pc::FosterOptions native(pc::FosterRegion region) const noexcept {
-        return {region, zero_miss, max_refinements, relative_tolerance, minimum_variance_m2};
+        return {
+            region,           zero_miss, max_refinements, relative_tolerance, minimum_variance_m2,
+            covariance_policy};
     }
 };
 
@@ -340,7 +343,7 @@ struct Request {
     Method method{Method::unknown}; ///< In-process method and revision.
     Options options{};              ///< Settings specific to the requested method.
 
-    /// @return Requested covariance floor in m², or positive zero when repair is disabled.
+    /// @return Explicit covariance floor in m², or positive zero for the selected policy.
     [[nodiscard]] double minimum_variance_m2() const noexcept {
         return std::visit(
             [](const auto& o) {
@@ -406,6 +409,17 @@ using Outcome = std::expected<Value, Failure>;
 struct Record {
     Request request{}; ///< Exact request, including failed or denied settings.
     Outcome outcome{std::unexpected(Error::unwritten)}; ///< Result and diagnostics or typed fault.
+
+    /// @brief Retrieve the projected variance decision for a successful named plane method.
+    /// @return Borrowed audit while this record is unchanged, or null for other outcomes.
+    [[nodiscard]] const pc::CovarianceAudit* covariance_audit() const noexcept {
+        if (!outcome) return nullptr;
+        if (const auto* p = std::get_if<pc::PrincipalEstimate>(&*outcome))
+            return &p->covariance.audit;
+        if (const auto* f = std::get_if<pc::FosterEstimate>(&*outcome)) return &f->audit;
+        if (const auto* e = std::get_if<pc::ElrodEstimate>(&*outcome)) return &e->audit;
+        return nullptr;
+    }
 };
 
 /// @brief Work and coverage for one ordered comparison.

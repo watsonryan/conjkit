@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "fleet_index.hpp"
+#include "covariance_json.hpp"
 #include "screen_input.hpp"
 #include "pair_geometry.hpp"
 #include <zlib.h>
@@ -446,7 +447,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
     if (boxes && !roster.empty() && bound == 0.) fail(2, "no screened object has a volume");
     const auto pairs = eligible(spans, roster, boxes);
     if (!pairs && issues.size() < 32) issues.push_back(obj({{"reason", q("no_eligible_pair")}}));
-    std::size_t events{}, directions{}, pc_count{};
+    std::size_t events{}, directions{}, pc_count{}, remediated{};
     std::array<std::size_t, 10> bins{};
     std::map<std::string, std::size_t> reasons;
     List sample;
@@ -458,6 +459,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
             ++pc_count;
         else
             ++reasons[e.pc_reason];
+        if (e.covariance_audit && e.covariance_audit->remediated) ++remediated;
         const auto bin = std::min(double(bins.size() - 1), e.miss_m / bound * bins.size());
         ++bins[static_cast<std::size_t>(bin)];
         if (sample.size() < 100)
@@ -467,6 +469,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
                                   {"miss_m", number(e.miss_m)},
                                   {"speed_mps", number(e.speed_mps)},
                                   {"pc", e.pc ? number(*e.pc) : "null"},
+                                  {"covariance", covariance_json(e.covariance_audit)},
                                   {"pc_reason", q(e.pc_reason)}}));
     };
     Progress searching{settings.progress, "Screen"};
@@ -536,7 +539,9 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
             {"independent", flag(o.request.independent)},
             {"require_pc", flag(o.require_pc)},
             {"pc_method", o.request.method ? q(pair::method_id(*o.request.method)) : "null"},
+            {"covariance_policy", q(policy_name(o.request.covariance_policy))},
             {"pc_available", std::to_string(pc_count)},
+            {"pc_remediated", std::to_string(remediated)},
             {"pc_unavailable", obj(pc_reasons)},
             {"advice", obj(advice)},
             {"events", std::to_string(events)},

@@ -115,11 +115,12 @@ Result<void> validate(const StudySpec& spec) {
         }
         if (contract.quantity == Quantity::expected_inward_entries) {
             full_window |= method.required;
-            if (!rates::valid(method.integration) ||
+            if ((method.orbital && !pc::valid_policy(*method.orbital)) ||
+                !rates::valid(method.integration) ||
                 method.integration.probability != rates::Probability::count_only ||
                 !std::holds_alternative<std::monostate>(request.options))
                 return std::unexpected(Error::invalid_options);
-        } else if (!methods::valid_plane_request(request) ||
+        } else if (method.orbital || !methods::valid_plane_request(request) ||
                    (entry->options == methods::OptionKind::sampling && !spec.budget.max_trials)) {
             return std::unexpected(Error::invalid_options);
         }

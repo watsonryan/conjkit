@@ -94,10 +94,11 @@ struct Cartesian {
  * @brief Rotate instantaneous RTN position and velocity error projections to Cartesian axes.
  * @param object Inertial CDM state and optional unscaled RTN covariance.
  * @param epoch TAI instant of the CDM closest approach.
+ * @param allow_deterministic Permit explicit zero velocity rows with zero matching columns.
  * @return Inertial Cartesian state and optional covariance, or geometry or conditioning error.
  * @pre Velocity errors must be projections of inertial velocity perturbations. Rotating-frame
  *      coordinate rates require a separate basis derivative.
  */
-[[nodiscard]] Prepared<Cartesian> inertial_cartesian(const CdmObject& object,
-                                                     Instant epoch) noexcept;
+[[nodiscard]] Prepared<Cartesian> inertial_cartesian(const CdmObject& object, Instant epoch,
+                                                     bool allow_deterministic = false) noexcept;
 } // namespace conjkit::io

@@ -67,7 +67,7 @@ struct Options {
     std::vector<std::string_view> analysis_methods{}; ///< Ordered stable method IDs.
     std::size_t trials{8192};                         ///< Fixed number of sampled trials.
     std::uint64_t seed{1};                            ///< Reproducible simulation seed.
-    std::string ephemeris_model{}; ///< Explicit full-state or position-only entry model.
+    std::string ephemeris_model{}; ///< Sampled, orbital or position-only entry model.
     bool sampling_controls{};      ///< Caller specified trials or seed.
 };
 

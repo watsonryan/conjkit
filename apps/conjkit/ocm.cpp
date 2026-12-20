@@ -5,6 +5,7 @@
  */
 #include "ocm.hpp"
 #include "json.hpp"
+#include "../../core/frozen_rotation.hpp"
 
 #include <charconv>
 #include <cmath>
@@ -75,26 +76,6 @@ struct Record {
     }
 };
 
-/// @brief Compute the right-handed vector product.
-/// @param a First direction.
-/// @param b Second direction.
-/// @return Vector normal to both inputs.
-Vec3 cross(Vec3 a, Vec3 b) {
-    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-}
-
-/// @brief Reject degenerate source vectors before defining an orbital frame.
-/// @param x Direction to normalize.
-/// @param minimum Minimum allowed norm, dimensionless for the orbit normal.
-/// @return Unit direction.
-Vec3 unit(Vec3 x, double minimum = 0.) {
-    const double length = std::hypot(x[0], x[1], x[2]);
-    if (!std::isfinite(length) || length <= minimum) fail(2, "undefined OCM orbital frame");
-    for (auto& component : x)
-        component /= length;
-    return x;
-}
-
 /// @brief Rotate the frozen local axes at each source epoch, including mixed blocks.
 /// @tparam Matrix Position or full-state covariance.
 /// @param local Lower-triangle covariance mirrored into a symmetric SI matrix.
@@ -103,23 +84,13 @@ Vec3 unit(Vec3 x, double minimum = 0.) {
 /// @return Inertial covariance after rotating the supplied blocks.
 template <class Matrix>
 Matrix inertial(const Matrix& local, const CartesianState& state, bool tnw) {
-    const auto radial = unit(state.position_m);
-    const auto tangent = unit(state.velocity_mps);
-    const auto normal = unit(cross(radial, tangent), 1.e-8);
-    const auto first = tnw ? tangent : radial;
-    const Matrix3 axes{first, unit(cross(normal, first)), normal};
-    Matrix result{};
-    for (unsigned i = 0; i < result.size(); ++i)
-        for (unsigned j = 0; j <= i; ++j) {
-            double value{};
-            for (int k = 0; k < 3; ++k)
-                for (int l = 0; l < 3; ++l)
-                    value +=
-                        axes[k][i % 3] * local[3 * (i / 3) + k][3 * (j / 3) + l] * axes[l][j % 3];
-            if (!std::isfinite(value)) fail(2, "OCM covariance rotation overflow");
-            result[i][j] = result[j][i] = value;
-        }
-    return result;
+    using namespace encounter::detail;
+    const auto rotation = frozen_rotation(state.position_m, state.velocity_mps,
+                                          tnw ? FrozenFrame::tnw : FrozenFrame::rsw);
+    if (!rotation) fail(2, "undefined OCM orbital frame");
+    const auto result = frozen_covariance(local, *rotation);
+    if (!result) fail(2, "OCM covariance rotation overflow");
+    return *result;
 }
 
 /// @brief Consume one section at a time, retaining only the current section's raw records.
@@ -176,7 +147,8 @@ struct Reader {
         if (records.size() < 2) fail(2, "OCM requires at least two states per TRAJ");
         auto& segment = native.segments.emplace_back();
         segment.frame = axes;
-        segment.profile = tr::Profile::cubic;
+        if (fields.contains("INTERPOLATION") || fields.contains("INTERPOLATION_DEGREE"))
+            segment.profile = tr::Profile::cubic;
         segment.samples.reserve(records.size());
         for (auto row : records) {
             line = row.line;

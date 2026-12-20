@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include <conjkit/covariance_policy.hpp>
 #include <conjkit/orbital_sampling.hpp>
 
 /// @brief Seeded orbital and linear contact studies with fixed-size binomial evidence.
@@ -64,6 +65,20 @@ struct Study {
     std::array<std::optional<Elements>, 2>
         elements{}; ///< Optional element means replacing the nominal states and specifying element
                     ///< units for the corresponding factor rows.
+};
+
+/// @brief Eigenvalues of one object's equinoctial covariance in the element coordinates.
+struct ElementSpectrum {
+    std::array<double, 6> original_eigenvalues{}; ///< Ascending signed eigenvalues.
+    std::array<double, 6> adjusted_eigenvalues{}; ///< Eigenvalues after the selected policy.
+    unsigned clipped{}; ///< Number of negative eigenvalues changed to zero.
+    bool evaluated{};   ///< The eigensystem was resolved, including on strict rejection.
+};
+
+/// @brief Evidence for independent equinoctial draws, separate from joint Cartesian sampling.
+struct KeplerAudit {
+    pc::CovariancePolicy policy{}; ///< Condition each object separately or require definite inputs.
+    std::array<ElementSpectrum, 2> objects{}; ///< Primary and secondary spectra.
 };
 
 /// @brief Per-trial states and events in seconds from the input epoch.
@@ -167,6 +182,16 @@ struct Design {
 /// @return Joint factor or a covariance or arithmetic error.
 [[nodiscard]] std::expected<Matrix, Error>
 joint_factor(const Matrix6& primary, const Matrix6& secondary, const Matrix6& cross = {}) noexcept;
+
+/// @brief Prepare independent Kepler draws using the CARA element-space zero floor.
+/// @param study Cartesian means and sampling settings, with no factor or element means assigned.
+/// @param covariance Independent symmetric Cartesian state covariances in SI units.
+/// @param[out] audit Signed and adjusted eigenvalues of each evaluated element covariance.
+/// @param policy Clip negative element eigenvalues to zero or reject nonpositive variances.
+/// @return Element means and a block-diagonal Gaussian factor, or a preparation error.
+[[nodiscard]] std::expected<Study, Error>
+prepare_kepler(Study study, const std::array<Matrix6, 2>& covariance, KeplerAudit& audit,
+               pc::CovariancePolicy policy = pc::CovariancePolicy::cara) noexcept;
 
 /// @brief Convert selected Cartesian Gaussian rows to a first-order equinoctial distribution.
 /// @param study Kepler plan in Cartesian coordinates.

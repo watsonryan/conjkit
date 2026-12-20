@@ -5,6 +5,7 @@
  */
 #include <conjkit/rates.hpp>
 #include "hall_surface.hpp"
+#include "orbital_metric.hpp"
 
 #include <algorithm>
 #include <array>
@@ -173,6 +174,20 @@ Covariance3 whitening(const Covariance3& l) noexcept {
 
 } // namespace
 
+/// @brief Accumulate covariance and angular diagnostics across segments.
+void Remediation::merge(const Remediation& other) noexcept {
+    evaluations += other.evaluations;
+    clipped += other.clipped;
+    nonpositive_directions += other.nonpositive_directions;
+    negative_directions += other.negative_directions;
+    floor_m2 = std::max(floor_m2, other.floor_m2);
+    precision_clipped += other.precision_clipped;
+    precision_floor_per_m2 = std::max(precision_floor_per_m2, other.precision_floor_per_m2);
+    if (other.minimum_eigenvalue_m2 &&
+        (!minimum_eigenvalue_m2 || *other.minimum_eigenvalue_m2 < *minimum_eigenvalue_m2))
+        minimum_eigenvalue_m2 = other.minimum_eigenvalue_m2;
+}
+
 /// @brief Convert a marginal velocity covariance into a conditional covariance.
 std::expected<Flow, Error> condition(const Gaussian& state) noexcept {
     if (!finite(state.mean.position_m) || !finite(state.mean.velocity_mps))
@@ -191,6 +206,45 @@ std::expected<Flow, Error> condition(const Gaussian& state) noexcept {
 }
 
 namespace {
+/// @brief Retain the principal directions of a narrow position distribution when whitening.
+/// @param basis Orthonormal eigenvectors and positive variances.
+/// @return Inverse square root times the principal rotation.
+Covariance3 whitening(const PositionBasis& basis) noexcept {
+    auto result = basis.axes;
+    for (unsigned i = 0; i < 3; ++i) {
+        const double sigma = std::sqrt(basis.variance_m2[i]);
+        for (auto& coefficient : result[i])
+            coefficient /= sigma;
+    }
+    return result;
+}
+} // namespace
+
+/// @brief Preserve the velocity blocks and floor only the relative position eigenvalues.
+std::expected<Flow, Error> condition_orbital(const Gaussian& state, double radius_m,
+                                             Conditioning policy,
+                                             Remediation& diagnostics) noexcept {
+    if (!(radius_m > 0.) || !std::isfinite(radius_m)) return std::unexpected(Error::invalid_input);
+    if (policy == Conditioning::strict) return condition(state);
+    if (policy != Conditioning::cara || !finite(state.mean.position_m) ||
+        !finite(state.mean.velocity_mps))
+        return std::unexpected(Error::invalid_input);
+    if (!finite(state.velocity_position_m2ps) || !finite(state.velocity_m2ps2) ||
+        transpose(state.velocity_m2ps2) != state.velocity_m2ps2)
+        return std::unexpected(Error::covariance);
+    auto position = state.position_m2;
+    const auto basis = detail::orbital_metric(position, radius_m, diagnostics);
+    if (!basis) return std::unexpected(basis.error());
+    const auto u = product(state.velocity_position_m2ps, transpose(whitening(*basis)));
+    auto residual = state.velocity_m2ps2;
+    for (unsigned i = 0; i < 3; ++i)
+        for (unsigned j = 0; j <= i; ++j)
+            residual[i][j] = residual[j][i] = state.velocity_m2ps2[i][j] - dot(u[i], u[j]);
+    if (!finite(residual)) return std::unexpected(Error::numerical_range);
+    return Flow{state.mean, position, state.velocity_position_m2ps, residual, *basis};
+}
+
+namespace {
 /// @brief First and second variations of a Gaussian after whitening at the epoch.
 struct Expansion {
     Vec3 velocity{};      ///< Standardized velocity.
@@ -206,7 +260,7 @@ struct Expansion {
 struct Field {
     Vec3 origin{};          ///< Conditional mean velocity at zero separation.
     Covariance3 change{};   ///< Conditional velocity gradient times the radius.
-    Covariance3 noise{};    ///< Lower factor of the conditional covariance.
+    Covariance3 noise{};    ///< Conditional covariance in CARA mode, its lower factor otherwise.
     Vec3 center{};          ///< Whitened vector from the mean to the origin.
     Covariance3 sphere{};   ///< Whitened sphere coordinate map.
     Vec3 axis{};            ///< Polar direction opposing the velocity at zero.
@@ -223,6 +277,12 @@ struct Field {
     double transition{}; ///< Half width for the finite-noise transition across the horizon.
     bool split{};        ///< A single velocity sign change can be isolated on each meridian.
     std::optional<Expansion> expansion; ///< Present for the analytical time reduction.
+    std::optional<Vec3> cara_velocity;  ///< Nominal drift in the CARA nonpositive-variance limit.
+    bool conditional_limit{}; ///< The reduced Hall method uses the conditional drift at zero
+                              ///< dispersion.
+    bool mixed{}; ///< The CARA radial variance has both positive and negative directions.
+    mutable std::size_t nonpositive{}; ///< Angular evaluations at nonpositive variance.
+    mutable std::size_t negative{};    ///< Subset evaluated at strictly negative variance.
 };
 
 /**
@@ -230,17 +290,33 @@ struct Field {
  * @param flow Joint position and conditional velocity data.
  * @param radius Collision radius in meters.
  * @param arc Epoch model for the analytical time reduction, or null for a rate.
+ * @param conditional_limit Retain the conditional drift at zero variance in the Hall time
+ * reduction.
  * @return Prepared field or input error.
  */
-std::expected<Field, Error> prepare(const Flow& flow, double radius, const Arc* arc) noexcept {
+std::expected<Field, Error> prepare(const Flow& flow, double radius, const Arc* arc,
+                                    bool conditional_limit = false) noexcept {
     if (!(radius > 0) || !std::isfinite(radius) || !finite(flow.mean.position_m) ||
         !finite(flow.mean.velocity_mps))
         return std::unexpected(Error::invalid_input);
-    const auto l = factor(flow.position_m2, false);
+    Covariance3 w{};
+    double log_determinant{};
+    if (flow.cara) {
+        for (const auto variance : flow.cara->variance_m2) {
+            if (!(variance > 0.) || !std::isfinite(variance))
+                return std::unexpected(Error::covariance);
+            log_determinant -= .5 * std::log(variance);
+        }
+        w = whitening(*flow.cara);
+    } else {
+        const auto l = factor(flow.position_m2, false);
+        if (!l) return std::unexpected(Error::covariance);
+        w = whitening(*l);
+    }
     const auto noise = factor(flow.residual_m2ps2, true);
-    if (!l || !noise || !finite(flow.velocity_position_m2ps))
+    if ((!flow.cara && !noise) || !finite(flow.velocity_position_m2ps) ||
+        !finite(flow.residual_m2ps2) || transpose(flow.residual_m2ps2) != flow.residual_m2ps2)
         return std::unexpected(Error::covariance);
-    const auto w = whitening(*l);
     const auto b = product(flow.velocity_position_m2ps, transpose(w));
     const auto wb = product(w, b);
     const auto velocity = apply_map(w, flow.mean.velocity_mps);
@@ -248,39 +324,63 @@ std::expected<Field, Error> prepare(const Flow& flow, double radius, const Arc* 
     f.frequency = norm(velocity) + magnitude(wb);
     f.center = apply_map(w, flow.mean.position_m);
     f.origin = add(flow.mean.velocity_mps, -1., apply_map(b, f.center));
-    f.noise = *noise;
+    f.noise = flow.cara ? flow.residual_m2ps2 : *noise;
+    f.deterministic = flow.residual_m2ps2 == Covariance3{};
     f.change = product(b, w);
     f.sphere = w;
-    f.log_factor = 2 * std::log(radius) - 1.5 * log_tau;
+    f.log_factor = 2 * std::log(radius) - 1.5 * log_tau + log_determinant;
     for (int i = 0; i < 3; ++i) {
-        f.log_factor += std::log(w[i][i]);
+        if (!flow.cara) f.log_factor += std::log(w[i][i]);
         f.center[i] = -f.center[i];
         for (int j = 0; j < 3; ++j) {
             f.change[i][j] *= radius;
             f.sphere[i][j] *= radius;
         }
     }
+    double spread = noise ? magnitude(*noise) : 0.;
+    if (flow.cara) {
+        f.cara_velocity = flow.mean.velocity_mps;
+        f.conditional_limit = conditional_limit;
+        if (!noise) {
+            // A rejected Cholesky pivot need not be negative. The largest
+            // eigenvalue bounds the radial variance even for singular noise.
+            const auto basis = detail::principal(f.noise);
+            if (!basis) return std::unexpected(basis.error());
+            const auto& values = basis->variance_m2;
+            f.deterministic = values.back() <= 0.;
+            if (!f.deterministic) spread = std::sqrt(values.back());
+            if (values.front() < 0. && values.back() > 0.) {
+                f.mixed = true;
+                // The pole has the isolated sign. Each meridian has two variance zeros.
+                f.axis = basis->axes[values[1] <= 0. ? 2 : 0];
+            }
+        }
+        if (f.deterministic && !conditional_limit) {
+            f.origin = flow.mean.velocity_mps;
+            f.change = {};
+        }
+    }
     const double speed = norm(f.origin);
     if (!std::isfinite(speed) || !std::isfinite(f.frequency) || !finite(f.center) ||
         !finite(f.change) || !finite(f.sphere) || !std::isfinite(f.log_factor))
         return std::unexpected(Error::numerical_range);
-    f.axis = {1, 0, 0};
-    if (speed > 0)
-        for (int i = 0; i < 3; ++i)
-            f.axis[i] = -f.origin[i] / speed;
+    // Isolate the narrow layer where dispersion smooths the positive part
+    // of the inward speed. At its edges the drift exceeds ten standard
+    // deviations when the velocity gradient satisfies this bound.
+    f.split = magnitude(f.change) < .1 * speed && spread < .075 * speed;
+    if (f.split) f.transition = 16 * spread / speed;
+
+    if (!f.mixed || f.split) {
+        f.axis = {1, 0, 0};
+        if (speed > 0)
+            for (int i = 0; i < 3; ++i)
+                f.axis[i] = -f.origin[i] / speed;
+    }
     f.tangent = cross(f.axis, std::abs(f.axis[0]) < .8 ? Vec3{1, 0, 0} : Vec3{0, 1, 0});
     const double length = norm(f.tangent);
     for (auto& x : f.tangent)
         x /= length;
     f.normal = cross(f.axis, f.tangent);
-    f.deterministic = flow.residual_m2ps2 == Covariance3{};
-    // Isolate the narrow layer where dispersion smooths the positive part
-    // of the inward speed. At its edges the drift exceeds ten standard
-    // deviations when the velocity gradient satisfies this bound.
-    const double spread = magnitude(f.noise);
-    f.split = magnitude(f.change) < .1 * speed && spread < .075 * speed;
-    if (f.split) f.transition = 16 * spread / speed;
-
     if (arc) {
         if (!finite(arc->acceleration_mps2)) return std::unexpected(Error::invalid_input);
         Expansion e{};
@@ -355,7 +455,19 @@ double outward(const Field& f, Vec3 n) noexcept {
  */
 double inward(const Field& f, Vec3 n) noexcept {
     const double mean = outward(f, n);
-    const double sigma = norm(apply_map(transpose(f.noise), n));
+    double sigma{};
+    if (f.cara_velocity) {
+        const double variance = dot(n, apply_map(f.noise, n));
+        if (!std::isfinite(variance)) return std::numeric_limits<double>::quiet_NaN();
+        if (variance <= 0.) {
+            ++f.nonpositive;
+            if (variance < 0.) ++f.negative;
+            return std::max(0., f.conditional_limit ? -mean : -dot(*f.cara_velocity, n));
+        }
+        sigma = std::sqrt(variance);
+    } else {
+        sigma = norm(apply_map(transpose(f.noise), n));
+    }
     if (sigma == 0) return std::max(0., -mean);
     const double z = mean / sigma;
     if (z < -39) return -mean;
@@ -465,51 +577,189 @@ struct Sum {
     }
 };
 
+/// @brief Split polar and azimuthal angles at fixed distances in principal standard deviations.
+/// @details The endpoints retain both Gaussian tails. A single normal contributes at most 26
+/// edges per circle. Two transverse components, quadrants and the velocity horizon fit in 64.
+struct Panels {
+    std::array<double, 64> edges{}; ///< Adjacent boundaries in radians.
+    unsigned count{};               ///< Number of entries in use.
+
+    /// @brief Add both roots of a cosine projection on the complete unit circle.
+    /// @param projection Normalized component of a surface point.
+    /// @param phase Angular origin of the measured direction.
+    void roots(double projection, double phase) {
+        if (!(std::abs(projection) < 1.)) return;
+        const double angle = std::acos(projection);
+        for (const double t : {phase + angle, phase - angle}) {
+            const auto u = std::fmod(t, 2. * pi);
+            edges[count++] = u < 0. ? u + 2. * pi : u;
+        }
+    }
+
+    /// @brief Add boundaries at resolved Gaussian distances for one projected coordinate.
+    /// @param offset Signed displacement of the center in standard deviations.
+    /// @param radius Projected circle radius in standard deviations.
+    /// @param phase Absent for the polar interval, otherwise the axis angle on a full circle.
+    void marginal(double offset, double radius, std::optional<double> phase = {}) {
+        if (radius <= 4.) return;
+        for (double z : {-32., -16., -8., -4., -2., -1., 0., 1., 2., 4., 8., 16., 32.}) {
+            const double x = (z - offset) / radius;
+            if (phase)
+                roots(x, *phase);
+            else if (std::abs(x) < 1.)
+                edges[count++] = std::acos(x);
+        }
+    }
+
+    /// @brief Order the distinct edges before integrating the intervening panels.
+    void sort() {
+        const auto end = edges.begin() + count;
+        std::sort(edges.begin(), end);
+        count = static_cast<unsigned>(std::unique(edges.begin(), end) - edges.begin());
+    }
+};
+
+/// @brief Resolve narrow position density in principal coordinates without truncating the sphere.
+/// @param f CARA position field with principal whitening rows.
+/// @param rule Polar and azimuthal Gauss nodes on each panel.
+/// @param order Number of nodes per panel.
+/// @param push Accumulate one weighted direction or report an exhausted budget.
+/// @return Success or the first integration failure.
+std::expected<void, Error> principal_sphere(const Field& f, const Rule& rule, unsigned order,
+                                            const auto& push) {
+    auto axes = f.sphere;
+    Vec3 scale{};
+    for (unsigned k = 0; k < 3; ++k) {
+        scale[k] = norm(axes[k]);
+        if (!(scale[k] > 0. && std::isfinite(scale[k])))
+            return std::unexpected(Error::numerical_range);
+        for (double& x : axes[k])
+            x /= scale[k];
+    }
+    const auto drift = apply_map(axes, *f.cara_velocity);
+    Panels polar{{0., .5 * pi, pi}, 3};
+    polar.marginal(f.center[0], scale[0]);
+    polar.sort();
+    for (unsigned p = 1; p < polar.count; ++p) {
+        const double half = .5 * (polar.edges[p] - polar.edges[p - 1]);
+        for (unsigned i = 0; i < order; ++i) {
+            const double theta = polar.edges[p - 1] + half * (1. + rule[i].x);
+            const double st = std::sin(theta), ct = std::cos(theta);
+            const auto axial = add({}, ct, axes[0]);
+            Panels rings{{0., .5 * pi, pi, 1.5 * pi, 2. * pi}, 5};
+            rings.marginal(f.center[1], scale[1] * st, 0.);
+            rings.marginal(f.center[2], scale[2] * st, .5 * pi);
+            const auto speed = st * std::hypot(drift[1], drift[2]);
+            if (speed > 0.) rings.roots(-drift[0] * ct / speed, std::atan2(drift[2], drift[1]));
+            rings.sort();
+            for (unsigned q = 1; q < rings.count; ++q) {
+                const double width = .5 * (rings.edges[q] - rings.edges[q - 1]);
+                for (unsigned j = 0; j < order; ++j) {
+                    const double phi = rings.edges[q - 1] + width * (1. + rule[j].x);
+                    const auto n =
+                        add(add(axial, st * std::cos(phi), axes[1]), st * std::sin(phi), axes[2]);
+                    auto result = push(n, st * half * width * rule[i].weight * rule[j].weight);
+                    if (!result) return result;
+                }
+            }
+        }
+    }
+    return {};
+}
+
+/// @brief Split a meridian at radial variance zeros and velocity sign changes.
+/// @param f Surface field with both positive and negative variance directions.
+/// @param direction Azimuthal unit vector perpendicular to the polar axis.
+/// @param[in,out] edges Initial conditional horizon and its two transition edges.
+/// @return Number of distinct endpoints ordered from zero to pi.
+unsigned mixed_edges(const Field& f, Vec3 direction, std::array<double, 8>& edges) noexcept {
+    unsigned count = f.split ? 4u : 1u;
+    edges[count++] = pi;
+    const auto append = [&](double angle) { edges[count++] = angle < 0. ? angle + pi : angle; };
+    // n = u cos(theta) + v sin(theta). The radial variance is a constant
+    // plus a sinusoid in 2 theta, even when the pole follows the drift.
+    const auto u = apply_map(f.noise, f.axis), v = apply_map(f.noise, direction);
+    const double a = dot(f.axis, u), b = dot(f.axis, v), c = dot(direction, v);
+    const double x = std::midpoint(a, -c), offset = std::midpoint(a, c);
+    const double length = std::hypot(x, b);
+    if (length > 0. && std::abs(offset) <= length) {
+        const double phase = std::atan2(b, x), root = std::acos(-offset / length);
+        append(.5 * (phase + root));
+        append(.5 * (phase - root));
+    }
+    if (!f.conditional_limit)
+        append(std::atan2(-dot(*f.cara_velocity, f.axis), dot(*f.cara_velocity, direction)));
+    const auto end = edges.begin() + count;
+    std::sort(edges.begin(), end);
+    return static_cast<unsigned>(std::unique(edges.begin(), end) - edges.begin());
+}
+
 /**
  * @brief Integrate the polar angle and a uniform periodic azimuth grid.
  * @param f Gaussian surface field.
  * @param order Polar node count.
  * @param effective_fraction Effective fraction of solid angle supporting the integrated flux.
  * @param[in,out] spent Count of attempted nodes, even in a partial rule.
+ * @param allowance Remaining angular node budget.
+ * @param localized Use principal Gaussian panels to resolve very narrow CARA marginals.
  * @return Angularly integrated rate or mass and raw time moments.
  */
 std::expected<Vec3, Error> sphere(const Field& f, unsigned order, double& effective_fraction,
-                                  std::size_t& spent) noexcept {
+                                  std::size_t& spent, std::size_t allowance,
+                                  bool localized) noexcept {
     static const std::array rules{make_rule(4),  make_rule(8),  make_rule(16),
                                   make_rule(32), make_rule(64), make_rule(128)};
     const auto& rule = rules[std::countr_zero(order) - 2];
     std::array<Sum, 3> sums{};
     double maximum{}, squares{};
-    for (unsigned j = 0; j < 2 * order; ++j) {
-        const double phi = pi * j / order;
-        const auto direction = add(add({}, std::cos(phi), f.tangent), std::sin(phi), f.normal);
-        const double horizon = meridian_end(f, direction);
-        const std::array edges{0., horizon - f.transition, horizon, horizon + f.transition};
-        for (int band = 0; band < (f.transition > 0 ? 3 : 1); ++band) {
-            const double half = (edges[band + 1] - edges[band]) / 2.;
-            for (unsigned i = 0; i < order; ++i) {
-                const double theta = edges[band] + half * (rule[i].x + 1.);
-                const double st = std::sin(theta);
-                const auto n = add(add({}, std::cos(theta), f.axis), st, direction);
-                ++spent;
-                const auto term = contribution(f, n);
-                if (!term) return std::unexpected(term.error());
-                const double w = half * rule[i].weight * st * pi / order;
-                for (int k = 0; k < 3; ++k)
-                    sums[k].push(w * (*term)[k]);
-                const double amplitude = (*term)[0];
-                if (amplitude > maximum) {
-                    const double ratio = maximum / amplitude;
-                    squares *= ratio * ratio;
-                    maximum = amplitude;
-                }
-                if (amplitude > 0) {
-                    const double ratio = amplitude / maximum;
-                    squares += w * ratio * ratio;
+    const auto push = [&](Vec3 n, double w) -> std::expected<void, Error> {
+        if (spent >= allowance) return std::unexpected(Error::work_limit);
+        ++spent;
+        const auto term = contribution(f, n);
+        if (!term) return std::unexpected(term.error());
+        for (int k = 0; k < 3; ++k)
+            sums[k].push(w * (*term)[k]);
+        const double amplitude = (*term)[0];
+        if (amplitude > maximum) {
+            const double ratio = maximum / amplitude;
+            squares *= ratio * ratio;
+            maximum = amplitude;
+        }
+        if (amplitude > 0) {
+            const double ratio = amplitude / maximum;
+            squares += w * ratio * ratio;
+        }
+        return {};
+    };
+    if (localized) {
+        const auto result = principal_sphere(f, rule, order, push);
+        if (!result) return std::unexpected(result.error());
+    } else
+        for (unsigned j = 0; j < 2 * order; ++j) {
+            const double phi = pi * j / order;
+            const auto direction = add(add({}, std::cos(phi), f.tangent), std::sin(phi), f.normal);
+            const double horizon = meridian_end(f, direction);
+            std::array<double, 8> edges{0., horizon - f.transition, horizon,
+                                        horizon + f.transition};
+            const unsigned count = f.mixed             ? mixed_edges(f, direction, edges)
+                                   : f.transition > 0. ? 4u
+                                                       : 2u;
+            for (unsigned band = 0; band + 1 < count; ++band) {
+                const double half = (edges[band + 1] - edges[band]) / 2.;
+                if (half == 0.) continue;
+                for (unsigned i = 0; i < order; ++i) {
+                    // Quadratic approach to a variance zero removes the square-root singularity.
+                    const double angle = .5 * pi * rule[i].x;
+                    const double u = f.mixed ? std::sin(angle) : rule[i].x;
+                    const double weight = f.mixed ? .5 * pi * std::cos(angle) : 1.;
+                    const double theta = edges[band] + half * (u + 1.);
+                    const double st = std::sin(theta);
+                    const auto n = add(add({}, std::cos(theta), f.axis), st, direction);
+                    const auto result = push(n, weight * half * rule[i].weight * st * pi / order);
+                    if (!result) return std::unexpected(result.error());
                 }
             }
         }
-    }
     if (maximum > 0 && squares > 0) {
         const double integral = sums[0].value / maximum;
         effective_fraction = std::min(1., integral * integral / (4 * pi * squares));
@@ -556,15 +806,18 @@ std::expected<Integral, Error> angular(const Field& f, Surface options, std::siz
         if (work && last_delta)
             work->angular_delta = std::max(work->angular_delta.value_or(0.), *last_delta);
     };
+    const bool localized = f.cara_velocity && 2 * magnitude(f.sphere) > options.max_order;
     for (unsigned order = 4; order <= options.max_order; order *= 2) {
-        nodes += (f.transition > 0 ? 6 : 2) * order * order;
-        if (nodes > allowance) {
+        if (!localized && !f.mixed &&
+            (f.transition > 0 ? 6 : 2) * order * order > allowance - nodes) {
             account();
             return std::unexpected(Error::work_limit);
         }
         double effective_fraction{};
         std::size_t spent{};
-        const auto sample = sphere(f, order, effective_fraction, spent);
+        const auto sample =
+            sphere(f, order, effective_fraction, spent, allowance - nodes, localized);
+        nodes += spent;
         if (work) work->nodes += spent;
         if (!sample) {
             account();
@@ -584,7 +837,7 @@ std::expected<Integral, Error> angular(const Field& f, Surface options, std::siz
         }
         stable = agrees ? stable + 1 : 0;
         // Avoid accepting a coarse grid that missed the same localized flux twice.
-        if (stable >= 2 && 2 * magnitude(f.sphere) <= order) {
+        if (stable >= 2 && (localized ? order >= 32 : 2 * magnitude(f.sphere) <= order)) {
             account();
             bool unresolved = integral == 0.;
             if (unresolved && f.deterministic && f.origin == Vec3{}) {
@@ -662,6 +915,8 @@ struct Study {
             angular(*field, options.surface, options.max_nodes - history.nodes, &work);
         if (!result) return std::unexpected(result.error());
         history.nodes += result->diagnostic.nodes;
+        history.quality.nonpositive_directions += field->nonpositive;
+        history.quality.negative_directions += field->negative;
         ++history.quality.evaluations;
         history.quality.underflow |= result->diagnostic.underflow;
         history.quality.angular_delta =
@@ -788,16 +1043,28 @@ std::expected<Evidence, Error> interpret(double nc, Probability interpretation) 
 std::expected<Rate, Error> instantaneous(Gaussian state, double radius_m,
                                          Surface surface) noexcept {
     Work work;
-    return detail::measure(state, radius_m, surface, work);
+    Remediation diagnostics{};
+    return detail::measure(state, radius_m, surface, work, Conditioning::strict, diagnostics);
+}
+
+/// @brief Integrate the ephemeris field over the sphere and preserve radial limit counts.
+std::expected<Rate, Error> instantaneous_orbital(const Gaussian& state, double radius_m,
+                                                 Surface surface, Conditioning policy,
+                                                 Remediation& diagnostics) noexcept {
+    Work work;
+    return detail::measure(state, radius_m, surface, work, policy, diagnostics);
 }
 
 std::expected<Rate, Error> detail::measure(Gaussian state, double radius_m, Surface surface,
-                                           Work& work) noexcept {
-    const auto flow = condition(state);
+                                           Work& work, Conditioning policy,
+                                           Remediation& diagnostics) noexcept {
+    const auto flow = condition_orbital(state, radius_m, policy, diagnostics);
     if (!flow) return std::unexpected(flow.error());
     const auto field = prepare(*flow, radius_m, nullptr);
     if (!field) return std::unexpected(field.error());
     const auto result = angular(*field, surface, std::numeric_limits<std::size_t>::max(), &work);
+    diagnostics.nonpositive_directions += field->nonpositive;
+    diagnostics.negative_directions += field->negative;
     if (!result) return std::unexpected(result.error());
     return result->diagnostic;
 }
@@ -824,12 +1091,13 @@ std::expected<Approximation, Error> hall_2d(Arc arc, double radius_m, Surface su
 /// @brief Integrate the three-time density model with two positive-weight angular rules.
 std::expected<detail::Reduced, Error> detail::reduce(const std::array<Gaussian, 3>& triple,
                                                      double step_s, double radius_m,
-                                                     Surface options) noexcept {
+                                                     Surface options, Conditioning policy,
+                                                     Remediation& diagnostics) noexcept {
     std::array<Field, 3> fields{};
     for (int i = 0; i < 3; ++i) {
-        auto flow = condition(triple[i]);
+        auto flow = condition_orbital(triple[i], radius_m, policy, diagnostics);
         if (!flow) return std::unexpected(flow.error());
-        const auto field = prepare(*flow, radius_m, nullptr);
+        const auto field = prepare(*flow, radius_m, nullptr, true);
         if (!field) return std::unexpected(field.error());
         fields[i] = *field;
     }
@@ -892,6 +1160,8 @@ std::expected<detail::Reduced, Error> detail::reduce(const std::array<Gaussian, 
             }
     const auto evidence = interpret(rate.per_s, Probability::count_only);
     if (!evidence) return std::unexpected(evidence.error());
+    diagnostics.nonpositive_directions += peak.nonpositive;
+    diagnostics.negative_directions += peak.negative;
     return detail::Reduced{
         {*evidence, mean, std::sqrt(variance), rate.refinement_delta, rate.order, rate.nodes + 50},
         4 * pi * total.value};

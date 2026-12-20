@@ -78,11 +78,17 @@ void orientation() {
     body.state = {{4e6, 3e6, 5e6}, {-3000, 4000, 10}};
     const auto inclined = inertial_covariance(body);
     CHECK(inclined);
+    CHECK(inclined && *inclined == body.covariance_m2);
     if (inclined)
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < 3; ++j)
                 CHECK(std::abs((*inclined)[i][j] - body.covariance_m2[i][j]) <=
                       64 * std::numeric_limits<double>::epsilon());
+    // R = (3,4,0)/5. A single extra radial ULP contributes 12/25 of that ULP to XY.
+    body.state = {{3e6, 4e6, 0}, {-4000., 3000., 0.}};
+    body.covariance_m2[0][0] = std::nextafter(1., 2.);
+    const auto perturbed = inertial_covariance(body);
+    CHECK(perturbed && (*perturbed)[0][1] == (12. / 25.) * std::numeric_limits<double>::epsilon());
 }
 
 /// @brief Preserve a numerical error when a nonzero correlation rounds to zero.

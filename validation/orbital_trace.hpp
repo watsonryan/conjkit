@@ -214,9 +214,12 @@ inline int trace(const io::Cdm& message, const io::OffsetTable& table, std::stri
         }
         execute(message, table, "rawDefault", corrected);
         execute(message, table, "crossOff", base);
+        // Forced comparisons include the zero-cross-block synthetic controls.
+        base.velocity_check = multistep::VelocityCheck::diagonal;
         base.plan.reduction = base.plan.integral = sequence::Mode::force;
         execute(message, table, "forcedThree", base);
     } else if (profile == "peak") {
+        base.velocity_check = multistep::VelocityCheck::diagonal;
         base.plan.reduction = sequence::Mode::force;
         base.plan.integral = sequence::Mode::prevent;
         execute(message, table, "reductionOnly", base);

@@ -5,7 +5,7 @@
  */
 #pragma once
 #include <conjkit/orbital_fleet.hpp>
-#include <conjkit/plane.hpp>
+#include <conjkit/pc.hpp>
 #include <conjkit/units.hpp>
 
 #include <expected>
@@ -46,6 +46,7 @@ struct Request {
     screen::RefinementOptions refinement{1.e-6, 40, 8191}; ///< Per-interval work limits.
     std::vector<Method> methods{}; ///< Distinct ordered estimators, mutually exclusive with method.
     bool prepare_plane{};          ///< Also support projection alone for external plane estimators.
+    pc::CovariancePolicy covariance_policy{pc::CovariancePolicy::cara}; ///< Named 2D methods only.
 };
 
 /// @brief One comparison result at the same projected encounter as the other estimates.
@@ -56,6 +57,7 @@ struct Estimate {
     unsigned evaluations{}; ///< Completed quadrature nodes, zero for a closed form or no estimate.
     double refinement_delta{}; ///< Final absolute change on success, never an error bound.
     bool adaptive_fallback{};  ///< A fixed principal rule fell back to adaptive integration.
+    std::optional<pc::CovarianceAudit> covariance{}; ///< Projected variances and clipping policy.
 };
 
 /// @brief One connected candidate, possibly containing multiple local extrema.
@@ -78,7 +80,8 @@ struct Visit {
     std::string_view pc_reason{};           ///< Why the single estimate was omitted or unavailable.
     std::vector<Estimate> estimates{};      ///< One row for each entry in Request::methods.
     std::optional<pc::Plane> plane{}; ///< Shared relative moments at the corrected local minimum.
-    std::string_view plane_reason{"not_requested"}; ///< Empty on successful preparation.
+    std::string_view plane_reason{"not_requested"};  ///< Empty on successful preparation.
+    std::optional<pc::CovarianceAudit> covariance{}; ///< Single method's covariance diagnostics.
 };
 
 /// @brief Source or numerical issue affecting one interval.

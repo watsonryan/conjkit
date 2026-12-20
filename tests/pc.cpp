@@ -174,5 +174,19 @@ int main() {
     CHECK(both && both->plane.xx_m2 == .25 && both->plane.yy_m2 == .25 && both->plane.xy_m2 == 0.);
     auto tiny = condition({{0, 0}, 1, 0, 1e-7}, 1e-5);
     CHECK(tiny && tiny->positive_definite && tiny->remediated && tiny->plane.yy_m2 == 1e-5);
+    // Unit major variance and a 1e-4 m standard deviation after clipping.
+    const double reference = std::erf(1. / std::numbers::sqrt2) -
+                             1.e-8 * std::exp(-.5) / std::sqrt(2. * std::numbers::pi);
+    for (const auto& plane :
+         {Plane{{}, 1., 0., 0.}, Plane{{}, .5, .5, .5}, Plane{{}, 1., 0., 1.e-12}}) {
+        const auto clipped = principal_circle(plane, 1.);
+        CHECK(clipped && clipped->covariance.audit.remediated &&
+              clipped->covariance.audit.adjusted_variances_m2 == std::array{1., 1.e-8} &&
+              std::abs(clipped->estimate.probability - reference) < 1.e-12);
+        CHECK(!principal_circle(plane, 1., {.covariance_policy = CovariancePolicy::strict}));
+    }
+    CHECK(principal_circle({{}, 0., 0., -1.}, 1.) == std::unexpected(Error::not_positive_definite));
+    CHECK(!principal_circle(
+        unit, 1., {.minimum_variance_m2 = .5, .covariance_policy = CovariancePolicy::strict}));
     return finish();
 }

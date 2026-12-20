@@ -104,6 +104,8 @@ std::expected<ground::Result, ground::Error> close_passes(const std::string& byt
                             table,    {encounter::Independent{}, {1.e-4}, 1.e-6, expires},
                             1};
     request.policy.enclosure_provenance = digest::sha256("Gaussian radial tail");
+    // The synthetic CDM specifies independent position and velocity errors.
+    request.policy.velocity_check = multistep::VelocityCheck::diagonal;
     freeze(snapshot, request);
     const auto index = ground::prepare(request);
     if (!index) return std::unexpected(index.error());
@@ -148,6 +150,11 @@ int main(int argc, char** argv) {
     if (bytes.empty()) return 2;
     using enum assessment::Priority;
     auto low = run(bytes);
+    const auto gated = run(bytes, {.velocity_check = multistep::VelocityCheck::diagonal_and_cross});
+    CHECK(gated && gated->calculation.quality_stop && !gated->ready_for_review() &&
+          gated->calculation.trace.pc && !gated->calculation.trace.integral_attempted);
+    CHECK(gated && low && gated->local.scope.run == low->local.scope.run &&
+          gated->local.scope.model != low->local.scope.model);
     CHECK(low && low->assessment.priority == monitor && low->ready_for_review());
     if (!low) {
         std::fprintf(stderr, "execution failure %d\n", int(low.error()));

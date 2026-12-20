@@ -33,13 +33,14 @@ def run(*args, code=0):
     return result.stderr if code == 2 else json.loads(result.stdout)
 
 
-## @brief Add uncorrelated velocity errors with per-axis variance 1e-6 m²/s².
+## @brief Add uncorrelated velocity errors to every position knot.
 # @param source KVN fixture with position covariance only.
-# @return KVN fixture with a positive definite six-state covariance at each knot.
-def full(source):
+# @param variance Per-axis velocity variance in km²/s².
+# @return KVN fixture with a six-state covariance at each knot.
+def full(source, variance="1e-12"):
     source = source.replace("COV_TYPE = CARTP", "COV_TYPE = CARTPV").replace(
         "COV_UNITS = [km,km,km]", "COV_UNITS = [km,km,km,km/s,km/s,km/s]")
-    extra = " 0 0 0 1e-12 0 0 0 0 1e-12 0 0 0 0 0 1e-12"
+    extra = f" 0 0 0 {variance} 0 0 0 0 {variance} 0 0 0 0 0 {variance}"
     return "\n".join(line + extra if line.endswith("e-6") else line for line in source.splitlines())
 
 
@@ -57,6 +58,67 @@ def anisotropic(axes):
         source = source.replace(f"\n{t} 36e-6 0 36e-6 0 0 36e-6",
                                 f"\n{t} {xx}e-6 {xy}e-6 {yy}e-6 0 0 100e-6")
     return source
+
+
+## @brief Isotropic errors stay constant across three knots even with deterministic velocity.
+# @param directory Temporary source files for equivalent inertial, RSW and TNW cases.
+def isotropic(directory):
+    a, b = directory / "primary.ocm", directory / "secondary.ocm"
+    args = ["pc", a, b, *OPTIONS, "--method", "ephemeris", "--ephemeris-model"]
+    for model in ["full-state", "position-only"]:
+        first, second = PRIMARY, SECONDARY
+        if model == "full-state":
+            first, second = full(first, "0"), full(second, "0")
+        a.write_text(first.replace("RSW_INERTIAL", "EME2000"))
+        b.write_text(second.replace("TNW_INERTIAL", "EME2000"))
+        baseline = run(*args, model)["analysis"]["ephemeris"]
+        assert math.isclose(baseline["expected_entries"], reference(), rel_tol=1e-12)
+        a.write_text(first)
+        b.write_text(second)
+        assert run(*args, model)["analysis"]["ephemeris"] == baseline
+
+    # Even a one-ULP physical change in position variance contradicts fixed velocity errors.
+    a.write_text(full(PRIMARY, "0").replace("4 36e-6", "4 36.00000000000001e-6"))
+    b.write_text(full(SECONDARY, "0"))
+    gap = run(*args, "full-state", code=4)["analysis"]["ephemeris"]
+    assert gap["expected_entries"] is None and gap["reason"] == "invalid_interpolant"
+    a.write_text(PRIMARY.replace("7000 0 0 0 7.5 0", "7000 0 0 7.5 0 0"))
+    assert "undefined OCM orbital frame" in run("inspect", a, code=2)
+
+
+## @brief Round-trip all 21 entries through two independently specified local bases at TCA.
+# @param directory Scratch space for one synthetic pair and a fleet report per frame.
+def round_trip(directory):
+    folder = directory / "inclined"
+    folder.mkdir()
+    # At +4 s, r is parallel to (2,2,1), v to (10,-2,11), and r × v to (2,-1,-2).
+    # These integer rows are 15 times the exact inertial-to-local direction cosines.
+    frames = {"RSW_INERTIAL": [(10, 10, 5), (5, -10, 10), (10, -5, -10)],
+              "TNW_INERTIAL": [(10, -2, 11), (-5, -14, 2), (10, -5, -10)]}
+    # Strict diagonal dominance gives a positive definite matrix with a nonsymmetric cross block.
+    p = [[80 + i if i == j else 1 + min(i, j) + 2 * max(i, j) for j in range(6)] for i in range(6)]
+    target = [225 * p[i][j] for i in range(6) for j in range(i + 1)]
+    for name, rows in frames.items():
+        lower = [sum(rows[i % 3][k] * rows[j % 3][l] * p[i // 3 * 3 + k][j // 3 * 3 + l]
+                     for k in range(3) for l in range(3)) for i in range(6) for j in range(i + 1)]
+        for n, src in enumerate([PRIMARY, SECONDARY]):
+            prefix, rest = full(src).split("TRAJ_UNITS = ")
+            units = rest.splitlines()[0]
+            cov = rest.split("TRAJ_STOP")[1].split("\n0 ", 1)[0]
+            cov = cov.replace("RSW_INERTIAL", name).replace("TNW_INERTIAL", name)
+            lines = [prefix + "TRAJ_UNITS = " + units]
+            for t in (0, 4, 10):
+                dt = t - 4
+                lines.append(f"{t} {4600+5*dt+.03*n} {4600-dt} {2300+(5.5+.1*n)*dt} 5 -1 {5.5+.1*n}")
+            lines.append("TRAJ_STOP" + cov.rstrip())
+            for t in (0, 4, 10):
+                lines.append(str(t) + " " + " ".join(f"{x}e-6" for x in lower))
+            (folder / f"{n}.ocm").write_text("\n".join(lines) + "\nCOV_STOP\n")
+        output = directory / name
+        summary = run("fleet", folder, "--screen-radius-m", 100, "--out", output)
+        event = json.loads((output / "results.jsonl").read_text())
+        assert summary["sample"][0]["tca"].endswith("00:00:04.000000001Z")
+        assert event["covariances"][0] == target
 
 
 ## @brief Check valid inputs, analytic references and malformed histories.
@@ -290,6 +352,8 @@ def fleet(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         check(Path(tmp))
+        isotropic(Path(tmp))
+        round_trip(Path(tmp))
         identity(Path(tmp))
         segments(Path(tmp))
         fleet(Path(tmp))

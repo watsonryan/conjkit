@@ -221,6 +221,8 @@ ScalarResult rate(Row& row, const Campaign& c, const trajectory::Ledger& ledger,
     ephemeris_pc::Options options{.max_spacing = c.window.max_spacing,
                                   .max_intervals = c.window.max_intervals,
                                   .integration = method.integration};
+    if (method.orbital)
+        options.orbital = ephemeris_pc::Orbital{.tail_sigma = 0., .conditioning = *method.orbital};
     ++w.rate_calls;
     auto result = ephemeris_pc::evaluate(ledger, c.radius_m, encounter::Independent{}, options);
     if (!result) return std::unexpected(Status::rate_failure);

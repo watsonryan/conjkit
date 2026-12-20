@@ -25,6 +25,8 @@ struct FleetMinimum {
     std::array<std::optional<Vec3>, 2> rtn_m{}; ///< Other object in each body's own RTN frame.
     std::optional<double> pc{};   ///< Local disk probability, including a computed zero.
     std::string_view pc_reason{}; ///< Cause of an absent local estimate.
+    std::optional<pc::CovarianceAudit>
+        covariance_audit{}; ///< Projected variance decision for the local method.
 };
 
 /// @brief Nominal geometry and any unclassified intervals on one common time grid.
@@ -219,9 +221,9 @@ inline std::string_view local_pc(const Request& request,
     if (!event.pc_reason.empty()) return event.pc_reason;
     for (auto why : event.covariance_reason)
         if (!why.empty()) return why;
-    const auto projection =
-        encounter::prepare(bodies[0], bodies[1], encounter::Independent{},
-                           {request.minimum_speed_mps, request.refinement.tolerance_s});
+    const auto projection = encounter::prepare(
+        bodies[0], bodies[1], encounter::Independent{},
+        {request.minimum_speed_mps, request.refinement.tolerance_s, accepts_semidefinite(request)});
     if (!projection)
         return encounter::error_name(projection.error())
             .substr(std::string_view{"encounter."}.size());
@@ -229,6 +231,7 @@ inline std::string_view local_pc(const Request& request,
     const auto why = integrate(projection->plane,
                                request.primary->meters + request.secondary->meters, request, visit);
     if (visit.pc) event.pc = visit.pc->value;
+    event.covariance_audit = visit.covariance;
     return why;
 }
 
@@ -288,7 +291,8 @@ inline std::string_view record(const std::array<Arcs, 2>& tracks, std::size_t i,
             tracks[n][i - 1].covariance_status == trajectory::Status::available)
             --j;
         auto& matrix = event.covariances[n].emplace();
-        event.covariance_reason[n] = covariance(n + 1, tracks[n][j], residual, body, &matrix);
+        event.covariance_reason[n] =
+            covariance(n + 1, tracks[n][j], residual, body, &matrix, accepts_semidefinite(request));
         if (!event.covariance_reason[n].empty()) event.covariances[n].reset();
     }
     event.pc_reason = local_pc(request, bodies, event);

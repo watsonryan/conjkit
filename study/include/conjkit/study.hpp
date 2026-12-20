@@ -113,6 +113,8 @@ struct Method {
     methods::Request request{};   ///< Registry identity and typed plane options.
     bool required{true};          ///< Failure makes coverage incomplete.
     rates::Options integration{}; ///< Time and surface budgets for an entry count.
+    std::optional<pc::CovariancePolicy>
+        orbital{}; ///< Explicit orbital covariance transport and policy.
 };
 
 /// @brief Archive identity and uncertainty ownership shared by both trajectory formats.

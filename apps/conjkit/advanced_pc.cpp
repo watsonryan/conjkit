@@ -5,6 +5,7 @@
  */
 #include "advanced_pc.hpp"
 #include "json.hpp"
+#include "covariance_json.hpp"
 #include "pair_geometry.hpp"
 
 #include <conjkit/ephemeris_pc.hpp>
@@ -99,25 +100,32 @@ std::string unavailable(json::Object& row, string_view why, bool& finished, std:
 /// @brief Integrate inward flux on the ledger's original stencils, without a passage assumption.
 /// @param ledger Normalized trajectory and covariance support.
 /// @param radius Combined hard-body radius in meters.
-/// @param reduced Select deterministic conditional velocity for position-only errors.
+/// @param request Requested ephemeris model and covariance handling.
 /// @param[in,out] finished Cleared if any segment or join lacks support.
 /// @param[out] out Human report.
 /// @return Window count and coverage diagnostics as JSON.
-std::string entries(const trajectory::Ledger& ledger, double radius, bool reduced, bool& finished,
-                    std::ostream& out) {
-    const ep::Options options{.max_spacing = ledger.request().max_spacing,
-                              .max_intervals = ledger.request().max_intervals,
-                              .integration = {.max_step_s = .25},
-                              .transport =
-                                  reduced ? ep::Transport::position_only : ep::Transport::sampled};
+std::string entries(const trajectory::Ledger& ledger, double radius, const Options& request,
+                    bool& finished, std::ostream& out) {
+    const bool orbital = request.ephemeris_model == "cara";
+    const bool reduced = request.ephemeris_model == "position-only";
+    ep::Options options{.max_spacing = ledger.request().max_spacing,
+                        .max_intervals = ledger.request().max_intervals,
+                        .integration = {.max_step_s = .25},
+                        .transport =
+                            reduced ? ep::Transport::position_only : ep::Transport::sampled};
+    if (orbital) options.orbital = ep::Orbital{.conditioning = request.request.covariance_policy};
     json::Object row{{"method", q(ephemeris)},
                      {"quantity", q("expected_inward_entries")},
-                     {"covariance_model", q(reduced ? "position_only" : "full_state")},
+                     {"covariance_model", q(orbital   ? "cara_orbital"
+                                            : reduced ? "position_only"
+                                                      : "full_state")},
                      {"expected_entries", "null"},
                      {"reason", "null"},
                      {"max_step_s", number(options.integration.max_step_s)}};
     out << "Ephemeris expected inward entries over the window"
-        << (reduced ? " (position-only transport)" : " (full-state transport)");
+        << (orbital   ? " (CARA orbital covariance transport)"
+            : reduced ? " (position-only transport)"
+                      : " (full-state transport)");
     const auto report = ep::evaluate(ledger, radius, encounter::Independent{}, options);
     if (!report) {
         static constexpr string_view errors[]{
@@ -125,6 +133,13 @@ std::string entries(const trajectory::Ledger& ledger, double radius, bool reduce
             "invalid_utc",  "invalid_product", "interval_limit", "numerical_range"};
         static_assert(std::size(errors) == unsigned(ep::Error::numerical_range) + 1);
         return unavailable(row, errors[unsigned(report.error())], finished, out);
+    }
+    if (orbital) {
+        row["covariance"] = orbital_json(*report);
+        row["omitted_intervals"] = to_string(report->omitted.size());
+        if (report->remediation.clipped)
+            out << ", " << report->remediation.clipped << " eigenvalue adjustments at "
+                << report->remediation.floor_m2 << " m²";
     }
     row["intervals"] = to_string(report->segments.size());
     row["unavailable"] = to_string(report->unavailable);
@@ -266,6 +281,7 @@ json::Object compare(const Options& o, const pair_screen::Visit& visit, bool& fi
             ++successful;
             low = std::min(low, e.pc->value);
             high = std::max(high, e.pc->value);
+            row["covariance"] = covariance_json(e.covariance);
             row["evaluations"] = to_string(e.evaluations);
             row["refinement_delta"] = number(e.refinement_delta);
             row["adaptive_fallback"] = flag(e.adaptive_fallback);
@@ -381,7 +397,12 @@ std::string advanced(const Options& o, const Inputs& inputs, const pair_screen::
     if (requested(o, ephemeris)) {
         explain("Every inward crossing contributes to the expected count. Initial occupancy "
                 "is excluded and repeated entries can raise the count above one.");
-        explain(reduced ? "Position-only transport uses linear relative position covariance and "
+        if (o.ephemeris_model == "cara")
+            explain("Five-knot interpolation follows the supplied state history. Two-body "
+                    "state transitions transport the supplied 6x6 covariances between epochs.");
+        else
+            explain(reduced
+                        ? "Position-only transport uses linear relative position covariance and "
                           "half its derivative for the velocity-position block. It assumes zero "
                           "conditional dispersion of relative velocity given relative position."
                         : "Full-state transport requires a 6x6 covariance at each bracketing epoch "
@@ -407,7 +428,7 @@ std::string advanced(const Options& o, const Inputs& inputs, const pair_screen::
         data["local"] = list(visits);
     }
     if (requested(o, ephemeris))
-        data["ephemeris"] = entries(inputs.ledger, radius, reduced, finished, out);
+        data["ephemeris"] = entries(inputs.ledger, radius, o, finished, out);
     data["assumptions"] = list(assumptions);
     text = out.str();
     return obj(data);

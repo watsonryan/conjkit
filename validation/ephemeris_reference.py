@@ -86,15 +86,10 @@ def external_inputs(path, destination):
             print(*x, *p, file=handle)
 
 
-## @brief Run unmodified EphPc and re-integrate the same source rate on an independent grid.
-# @param root Local Git database for the fixed CARA revision.
-# @param paths Two immutable OEM products in a fresh temporary directory.
-# @return Default source results and independent uniform-time quadrature of source rates.
-def octave(root, paths):
-    stage = paths[0].parent
-    capture.stage_sources(root, stage)
-    for i, path in enumerate(paths, 1):
-        external_inputs(path, stage / f"object{i}.dat")
+## @brief Expose the pinned rate function and run a separate Octave comparison driver.
+# @param stage Temporary workspace populated by capture.stage_sources.
+# @param name Driver function shipped with the validation suite.
+def probe(stage, name):
     src = stage / "sdk/DistributedMatlab/EphemerisPc/src/EphPc.m"
     data = src.read_bytes()
     start = data.index(b"function [Ncdot,Ucdot,Vcdot,Scdot,MDeff,out] = calc_Ncdot(")
@@ -107,13 +102,27 @@ def octave(root, paths):
         "function p=tcdf(t,nu)\n"
         "p=.5*betainc(nu/(nu+t*t),nu/2,.5);\n"
         "if t>0, p=1-p; end\nend\n")
-    driver = Path(__file__).with_name("ephemeris_probe.m")
+    driver = Path(__file__).with_name(name + ".m")
     (stage / driver.name).write_bytes(driver.read_bytes())
-    result = subprocess.run(["octave-cli", "-qf", "--no-history", "--eval", "ephemeris_probe"],
-                            cwd=stage, env=dict(os.environ, OCTAVE_PATH="", MATLABPATH=""),
+    result = subprocess.run(["octave-cli", "-qf", "--no-history", "--eval", name],
+                            cwd=stage, env=dict(os.environ, OCTAVE_PATH="", MATLABPATH="",
+                                                OPENBLAS_NUM_THREADS="1", VECLIB_MAXIMUM_THREADS="1",
+                                                OMP_NUM_THREADS="1"),
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800)
     if result.returncode:
         raise ValueError(result.stdout[-2048:].decode(errors="replace"))
+
+
+## @brief Run unmodified EphPc and re-integrate the same source rate on an independent grid.
+# @param root Local Git database for the fixed CARA revision.
+# @param paths Two immutable OEM products in a fresh temporary directory.
+# @return Default source results and independent uniform-time quadrature of source rates.
+def octave(root, paths):
+    stage = paths[0].parent
+    capture.stage_sources(root, stage)
+    for i, path in enumerate(paths, 1):
+        external_inputs(path, stage / f"object{i}.dat")
+    probe(stage, "ephemeris_probe")
     output = (stage / "comparison.txt").read_text().splitlines()
     if len(output) != 2 or any(len(line.split()) != len(TARGETS) for line in output):
         raise ValueError("incomplete Octave response")
@@ -126,12 +135,37 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("driver", type=Path)
+    parser.add_argument("--crossing", action="store_true",
+                        help="isolate time and surface quadrature on a seven-epoch crossing")
     parser.add_argument("--check", choices=["published", "refinement", "both"], default="both")
     parser.add_argument("--octave", action="store_true",
                         help="run the pinned external source and independently integrate its rate")
     args = parser.parse_args()
     try:
         with TemporaryDirectory() as folder:
+            if args.crossing:
+                stage = Path(folder)
+                capture.stage_sources(args.root, stage)
+                probe(stage, "crossing_probe")
+                rows = (stage / "crossing.txt").read_text().splitlines()
+                native = subprocess.check_output([args.driver, "--crossing"], text=True, timeout=90)
+                if len(rows) != 2 or len(native.splitlines()) != 2:
+                    raise ValueError("incomplete crossing diagnostics")
+                print("velocity_variance_m2_s2 default uniform polar16 polar32 sampled orbital")
+                for line, cpp in zip(rows, native.splitlines()):
+                    variance, default, uniform, polar16, polar32 = map(float, line.split())
+                    sampled, orbital = map(float, cpp.split())
+                    print(line, cpp)
+                    if not all(math.isfinite(x) and x > 0 for x in
+                               (default, uniform, polar16, polar32, sampled, orbital)):
+                        return 1
+                    if not math.isclose(polar16, polar32, rel_tol=1.e-11):
+                        return 1
+                    if not math.isclose(orbital, polar32, rel_tol=1.e-6):
+                        return 1
+                    if variance == 0 and not math.isclose(sampled, .001699767294460627, rel_tol=1.e-12):
+                        return 1
+                return 0
             paths = inputs(args.root, folder)
             first = run(args.driver, "--reference", paths)
             second = run(args.driver, "--refined", paths)

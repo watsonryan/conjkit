@@ -28,10 +28,12 @@ Row<3> expanded(const Vec3& v) noexcept {
     return {v[0], v[1], v[2]};
 }
 /// @brief Compute a symmetric matrix's extremal eigenvalue ratio by cyclic Jacobi sweeps.
-/// @param a Positive definite position block in common axes.
-/// @return Spectral condition number or zero if the eigenvalues are unresolved.
-double condition(Matrix<3> a) noexcept {
+/// @param a Validated position covariance in common axes.
+/// @param semidefinite Report a singular source matrix when supported by the selected method.
+/// @return Spectral condition number, positive infinity for a singular matrix or zero on failure.
+double condition(Matrix<3> a, bool semidefinite) noexcept {
     const double scale = std::max({a[0][0].hi, a[1][1].hi, a[2][2].hi});
+    if (semidefinite && scale == 0.) return std::numeric_limits<double>::infinity();
     if (!std::isnormal(scale) || scale <= 0) return 0.;
     for (auto& row : a)
         for (auto& x : row)
@@ -57,6 +59,7 @@ double condition(Matrix<3> a) noexcept {
             }
         if (converged) {
             const auto [low, high] = std::minmax({a[0][0].hi, a[1][1].hi, a[2][2].hi});
+            if (semidefinite && low == 0.) return std::numeric_limits<double>::infinity();
             if (!(low > 1.e-28)) return 0.;
             return high / low;
         }
@@ -87,7 +90,8 @@ std::expected<Circle, Failure> circle(const encounter::Object& primary,
                                       const encounter::Object& secondary,
                                       const encounter::Dependence& model, encounter::Limits limits,
                                       double radius_m, pc::PrincipalOptions options) noexcept {
-    if (options.mode < 1) return std::unexpected(pc::Error::invalid_input);
+    if (options.mode < 1 || !options.valid()) return std::unexpected(pc::Error::invalid_input);
+    limits.allow_semidefinite = options.covariance_policy == pc::CovariancePolicy::cara;
     auto projected = encounter::prepare(primary, secondary, model, limits);
     if (!projected) return std::unexpected(projected.error());
     auto result = pc::principal_circle(projected->plane, radius_m, options);
@@ -114,8 +118,8 @@ std::expected<Circle, Failure> circle(const encounter::Object& primary,
         const auto cross = perpendicular(V, U);
         out.phase_deg = degrees * std::atan2(std::sqrt(inner(cross, cross).hi), inner(V, U).hi);
     }
-    auto first = encounter::inertial_covariance(primary);
-    auto second = encounter::inertial_covariance(secondary);
+    auto first = encounter::inertial_covariance(primary, limits.allow_semidefinite);
+    auto second = encounter::inertial_covariance(secondary, limits.allow_semidefinite);
     if (!first || !second) return std::unexpected(encounter::Error::bad_covariance);
     Matrix<3> combined{}, a{}, b{};
     const auto* cross = std::get_if<encounter::CrossCovariance>(&model);
@@ -130,28 +134,34 @@ std::expected<Circle, Failure> circle(const encounter::Object& primary,
             combined[i][j] = entry;
         }
     }
-    out.primary_condition = condition(a);
-    out.secondary_condition = condition(b);
-    out.combined_condition = condition(combined);
+    out.primary_condition = condition(a, limits.allow_semidefinite);
+    out.secondary_condition = condition(b, limits.allow_semidefinite);
+    out.combined_condition = condition(combined, limits.allow_semidefinite);
     const auto& p = projected->plane;
     const auto scale = std::max(p.xx_m2, p.yy_m2);
     const Wide x = Wide{p.xx_m2} / scale, y = Wide{p.yy_m2} / scale, z = Wide{p.xy_m2} / scale;
     const double major = .5 * (x.hi + y.hi + std::hypot(x.hi - y.hi, 2 * z.hi));
     const auto determinant = x * y - z * z;
-    if (!(determinant.hi > 0.)) return std::unexpected(encounter::Error::numerical_range);
-    out.projected_condition = major * major / determinant.hi;
+    if (limits.allow_semidefinite && determinant.hi == 0. && determinant.lo == 0.)
+        out.projected_condition = std::numeric_limits<double>::infinity();
+    else {
+        if (!(determinant.hi > 0.)) return std::unexpected(encounter::Error::numerical_range);
+        out.projected_condition = major * major / determinant.hi;
+        if (!std::isfinite(out.projected_condition))
+            return std::unexpected(encounter::Error::numerical_range);
+    }
     for (unsigned i = 0; i < 3; ++i) {
         Row<3> row{};
         for (unsigned j = 0; j < 3; ++j)
             row[j] = inner(combined[j], axes[i]);
         const auto variance = inner(row, axes[i]).hi;
-        if (!(variance > 0.) || !std::isfinite(variance))
+        if ((!limits.allow_semidefinite && variance == 0.) || variance < 0. ||
+            !std::isfinite(variance))
             return std::unexpected(encounter::Error::numerical_range);
         out.rtn_sigma_m[i] = std::sqrt(variance);
     }
     if (!(out.primary_condition >= 1. && out.secondary_condition >= 1. &&
           out.combined_condition >= 1.) ||
-        !std::isfinite(out.projected_condition) ||
         (out.miss_sigma_m && !std::isnormal(*out.miss_sigma_m)))
         return std::unexpected(encounter::Error::numerical_range);
     return out;

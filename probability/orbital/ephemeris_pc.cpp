@@ -10,6 +10,7 @@
 #include "ephemeris_orbit.hpp"
 #include "ephemeris_orbit_bounds.hpp"
 #include "ephemeris_positivity.hpp"
+#include "ephemeris_search.hpp"
 #include <numeric>
 
 #include <algorithm>
@@ -175,9 +176,10 @@ rates::Gaussian distribution(const Sample& sample) noexcept {
 /// @param b Secondary covariance bracket.
 /// @param transport Explicit choice of uncertainty model.
 /// @param[out] s Segment receiving the two source dimension flags.
+/// @param orbital Allow singular source modes for orbital conditioning only.
 /// @return The first missing, mismatched or invalid input, if any.
 std::optional<Status> covariance_issue(const Step& a, const Step& b, Transport transport,
-                                       Segment& s) {
+                                       Segment& s, bool orbital = false) {
     const bool reduced = transport == Transport::position_only;
     bool missing = false;
     const std::array brackets{&a, &b};
@@ -197,6 +199,9 @@ std::optional<Status> covariance_issue(const Step& a, const Step& b, Transport t
         // Positive definite endpoints imply positive definiteness of the linear marginal.
         if (reduced) {
             if (!rates::condition({knot->state, *knot->position_m2})) return Status::invalid_sample;
+        } else if (orbital) {
+            if (!trajectory::valid_covariance(orbit::source_matrix(*knot)))
+                return Status::invalid_sample;
         } else if (!rates::condition(distribution(*knot))) {
             return Status::invalid_sample;
         }
@@ -277,11 +282,13 @@ std::optional<double> seed(const Step& a, const Step& b, double duration, double
 /// @param center Geometric seed time.
 /// @param[out] guard Local projected support for checking each proposed exclusion.
 /// @param duration Full merged duration in seconds.
+/// @param[in,out] cell Interpolation and covariance diagnostics.
 /// @return Numerical support in seconds. Empty support denotes a screened interval.
-std::expected<rates::Window, rates::Error>
-support(const orbit::Pair& pair, double center, double duration, orbit::Exclusion& guard) noexcept {
+std::expected<rates::Window, rates::Error> support(const orbit::Pair& pair, double center,
+                                                   double duration, orbit::Exclusion& guard,
+                                                   Segment& cell) noexcept {
     using namespace hall::detail;
-    const auto state = pair.at(center);
+    const auto state = orbit::search_flow(pair, center, cell);
     if (!state) return std::unexpected(state.error());
     const auto& c = state->position_m2;
     const auto& r = state->mean.position_m;
@@ -311,9 +318,12 @@ support(const orbit::Pair& pair, double center, double duration, orbit::Exclusio
 /// @param pair Local orbital anchors.
 /// @param history Blended Simpson history.
 /// @param options Integration budget and angular controls.
+/// @param[in,out] audit Covariance and directional limit diagnostics at all four corners.
 /// @return Endpoint rate range integrals and mesh-sensitive root-sum-square deviation.
-std::expected<Interpolation, rates::Error>
-spread(const orbit::Pair& pair, const rates::History& history, const rates::Options& options) {
+std::expected<Interpolation, rates::Error> spread(const orbit::Pair& pair,
+                                                  const rates::History& history,
+                                                  const rates::Options& options,
+                                                  rates::Remediation& audit) {
     const auto& rows = history.samples;
     const auto step = (rows.back().time_s - rows.front().time_s) / (rows.size() - 1);
     Interpolation result{};
@@ -326,9 +336,11 @@ spread(const orbit::Pair& pair, const rates::History& history, const rates::Opti
         if (!a || !b) return std::unexpected(!a ? a.error() : b.error());
         double low = nominal, high = nominal, mean = 0., squared = 0.;
         for (unsigned k = 0; k < 4; ++k) {
-            auto state = orbit::relative((*a)[k / 2], (*b)[k % 2], pair.radius, pair.options);
+            auto state =
+                orbit::relative((*a)[k / 2], (*b)[k % 2], pair.radius, pair.options, audit);
             if (!state) return std::unexpected(state.error());
-            const auto rate = rates::instantaneous(*state, pair.radius, options.surface);
+            const auto rate = rates::instantaneous_orbital(*state, pair.radius, options.surface,
+                                                           pair.options.conditioning, audit);
             if (!rate) return std::unexpected(rate.error());
             if (rate->nodes > remaining) return std::unexpected(rates::Error::work_limit);
             remaining -= rate->nodes;
@@ -389,7 +401,7 @@ std::expected<rates::History, rates::Error> orbital_history(Track a, std::size_t
             seed(step(a, i, s), step(b, j, s), duration, radius, model.tail_sigma, guard);
         rates::Window proposed{};
         if (center) {
-            const auto range = support(pair, *center, duration, guard);
+            const auto range = support(pair, *center, duration, guard, s);
             if (!range) return std::unexpected(range.error());
             proposed = *range;
         }
@@ -403,13 +415,17 @@ std::expected<rates::History, rates::Error> orbital_history(Track a, std::size_t
         }
     }
     const auto path = [&](double t) -> std::expected<rates::Flow, rates::Error> {
-        auto g = pair.at(t);
+        auto g = pair.at(t, s.remediation);
         if (!g) return std::unexpected(g.error());
-        return rates::condition(*g);
+        return rates::condition_orbital(*g, radius, model.conditioning, s.remediation);
     };
     auto history = rates::integrate(path, window, radius, options.integration);
+    if (history) {
+        s.remediation.nonpositive_directions += history->quality.nonpositive_directions;
+        s.remediation.negative_directions += history->quality.negative_directions;
+    }
     if (history && model.diagnostics) {
-        const auto diagnostic = spread(pair, *history, options.integration);
+        const auto diagnostic = spread(pair, *history, options.integration, s.remediation);
         if (!diagnostic) return std::unexpected(diagnostic.error());
         s.interpolation = *diagnostic;
     }
@@ -496,7 +512,9 @@ Status analyze(Track primary, std::size_t i, Track secondary, std::size_t j, dou
         return Status::spacing_limit;
     const auto a = step(primary, i, s), b = step(secondary, j, s);
     if (!options.orbital) return integrate_sampled({a, a}, {b, b}, radius, options, s);
-    if (auto issue = covariance_issue(a, b, options.transport, s)) return *issue;
+    if (auto issue = covariance_issue(a, b, options.transport, s,
+                                      options.orbital->conditioning == rates::Conditioning::cara))
+        return *issue;
     auto result = orbital_history(primary, i, secondary, j, radius, options, s);
     if (!result) {
         s.fault = result.error();
@@ -597,7 +615,12 @@ void passages(Report& report, bool single) {
 /// @return Final study or arithmetic failure.
 std::expected<Report, Error> aggregate(Report result, const Options& options) {
     double lost = 0., largest = 0.;
+    result.orbital = options.orbital;
     for (auto& segment : result.segments) {
+        result.remediation.merge(segment.remediation);
+        result.search.lagrange += segment.search.lagrange;
+        result.search.transported += segment.search.transported;
+        result.search.exact += segment.search.exact;
         const auto duration =
             options.orbital ? orbit::offset(segment.end, segment.begin)
                             : static_cast<double>(elapsed(segment.begin, segment.end)) * 1.e-9;
@@ -613,6 +636,8 @@ std::expected<Report, Error> aggregate(Report result, const Options& options) {
             auto& quality = segment.history->quality;
             if (first > 0. || last < duration) quality.omitted_upper.reset();
             result.quality.underflow |= quality.underflow;
+            result.quality.negative_directions += quality.negative_directions;
+            result.quality.nonpositive_directions += quality.nonpositive_directions;
             result.quality.evaluations += quality.evaluations;
             result.quality.angular_delta =
                 std::max(result.quality.angular_delta, quality.angular_delta);
@@ -665,6 +690,8 @@ bool valid(double radius_m, const Options& options) noexcept {
         (!(options.orbital->mu_m3_s2 > 0) || !std::isfinite(options.orbital->mu_m3_s2) ||
          !(options.orbital->tail_sigma == 0. ||
            (options.orbital->tail_sigma >= 6. && options.orbital->tail_sigma <= 32.)) ||
+         (options.orbital->conditioning != rates::Conditioning::cara &&
+          options.orbital->conditioning != rates::Conditioning::strict) ||
          !options.orbital->iterations))
         return false;
     return options.transport == Transport::sampled ||
@@ -710,6 +737,25 @@ std::expected<Report, Error> analyze_window(Track primary, Track secondary, TcaW
     }
     return aggregate(std::move(result), options);
 }
+/// @brief Split a Cartesian covariance into its original blocks.
+/// @param epoch Original sample epoch.
+/// @param state Unmodified nominal state.
+/// @param matrix Position covariance or full state covariance.
+/// @return A sample with the same covariance dimensions as the source.
+Sample original(Instant epoch, const CartesianState& state,
+                const CartesianCovariance& matrix) noexcept {
+    Sample sample{epoch, state, position_block(matrix)};
+    if (const auto* full = std::get_if<Covariance6>(&matrix)) {
+        sample.velocity.emplace();
+        for (unsigned i = 0; i < 3; ++i)
+            for (unsigned j = 0; j < 3; ++j) {
+                sample.velocity->cross_m2ps[i][j] = (*full)[i + 3][j];
+                sample.velocity->marginal_m2ps2[i][j] = (*full)[i + 3][j + 3];
+            }
+    }
+    return sample;
+}
+
 /// @brief Recover one original pair of independent supports from a normalized arc.
 /// @param arc Supported state and covariance brackets in Cartesian SI units.
 /// @param covariance Select covariance times instead of state times.
@@ -719,19 +765,9 @@ std::array<Sample, 2> bracket(const trajectory::Arc& arc, bool covariance) noexc
     for (unsigned k = 0; k < 2; ++k) {
         const auto& state = arc.state.samples[k];
         const auto& matrix = arc.covariance.samples[k];
-        auto& sample = samples[k];
-        sample.epoch = covariance ? (k ? arc.covariance.end : arc.covariance.begin)
+        const auto t = covariance ? (k ? arc.covariance.end : arc.covariance.begin)
                                   : (k ? arc.state.end : arc.state.begin);
-        sample.state = state;
-        sample.position_m2 = position_block(matrix);
-        const auto* full = std::get_if<Covariance6>(&matrix);
-        if (!full) continue;
-        sample.velocity.emplace();
-        for (unsigned i = 0; i < 3; ++i)
-            for (unsigned j = 0; j < 3; ++j) {
-                sample.velocity->cross_m2ps[i][j] = (*full)[i + 3][j];
-                sample.velocity->marginal_m2ps2[i][j] = (*full)[i + 3][j + 3];
-            }
+        samples[k] = original(t, state, matrix);
     }
     return samples;
 }
@@ -747,6 +783,19 @@ struct Anchors {
 /// @return Source support suitable for orbital interpolation.
 Anchors anchors(const trajectory::Track& source) {
     Anchors result;
+    // Consume only consecutive original knots from the same source segment. Anchor
+    // construction still checks the original step lengths and all explicit breaks.
+    const auto pad = [&](std::size_t segment, std::size_t index) -> const trajectory::Padding* {
+        const auto it = std::ranges::lower_bound(
+            source.padding, std::pair{segment, index}, {},
+            [](const auto& row) { return std::pair{row.segment, row.index}; });
+        if (it == source.padding.end() || it->segment != segment || it->index != index)
+            return nullptr;
+        return &*it;
+    };
+    const auto append = [&](const trajectory::Padding& p) {
+        result.knots.push_back(original(p.sample.epoch, p.sample.state, p.covariance));
+    };
     result.right.resize(source.arcs.size());
     for (std::size_t k = 0; k < source.arcs.size(); ++k) {
         const auto& a = source.arcs[k];
@@ -763,11 +812,22 @@ Anchors anchors(const trajectory::Track& source) {
         }
         auto pair = bracket(a, false);
         if (!connected || result.knots.back().epoch != pair.front().epoch) {
-            pair.front().gap_before = true;
+            auto left = a.state.first;
+            while (left && pad(a.segment, left - 1))
+                --left;
+            const auto start = result.knots.size();
+            for (; left < a.state.first; ++left)
+                append(*pad(a.segment, left));
             result.knots.push_back(pair.front());
+            result.knots[start].gap_before = true;
         }
         result.right[k] = result.knots.size();
         result.knots.push_back(pair.back());
+        for (auto index = a.state.first + 2;; ++index) {
+            const auto* next = pad(a.segment, index);
+            if (!next) break;
+            append(*next);
+        }
     }
     return result;
 }

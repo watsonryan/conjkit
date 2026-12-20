@@ -160,10 +160,12 @@ fixed-reference failure stands.
 The [Kepler comparison](../validation/kepler_reference.py) uses 3,922,995
 predeclared draws for the eight [published first-entry tests](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/MonteCarloPc/UnitTests/Pc_MC_Kep2body_parallel_UnitTest.m).
 It excludes overlaps at the start of the interval. All eight estimates
-passed the published 10% relative tolerance with a maximum difference
-of 5.36%. Six archived estimates fell within the native 95% central
-intervals. Cases 06 and 10 fell outside. The published estimates have
-sampling uncertainty of their own.
+passed the published 10% relative tolerance. The largest difference was
+5.40% in case 10. Its 1,892 first entries in 44,945 draws gave 0.042096
+with a 95% Clopper–Pearson interval of [0.040258, 0.043993]. The published
+estimate of 0.044499 lies above that interval. The other seven published
+estimates fell within their respective intervals. The intervals account
+for sampling uncertainty in the native draws only.
 
 At 262,144 trials per CDM (13,893,632 total), all 53 central 99.99%
 Clopper–Pearson intervals contained the archived estimates. Only rows
@@ -242,11 +244,16 @@ The original routine in Octave reproduces all six published assertions.
 The full-day test uses two high-relative-velocity LEO OEMs with 2,969
 source epochs per object, a 20 m combined radius and 15 passages. The
 native count is 0.000255835892. A finer time mesh, wider tail screening
-and stricter convergence test change it by 3.4 × 10⁻¹³ relative.
+and stricter convergence test change it by 6.95 × 10⁻¹³ relative.
 The published target is 0.000258. Integrating
 the external rates on uniform passage grids gives 0.000255835837, within
 2.16 × 10⁻⁷ relative of the native count. This change in time quadrature
 accounts for most of the difference from the published value.
+
+The [seven-epoch crossing](ephemeris_pc.md#seven-epoch-crossing) isolates
+the effects of frame rotation, zero velocity variance and quadrature.
+The orbital count agrees with the refined CARA calculation within
+0.000024% for both velocity variances tested.
 
 ## Reproduction
 

@@ -7,6 +7,7 @@
 #include <conjkit/elrod.hpp>
 #include <cmath>
 #include <limits>
+#include <numbers>
 
 /// @brief Compare against independent Cartesian moment series and exact Gaussian cases.
 /// @return Nonzero on any regression.
@@ -32,7 +33,24 @@ int main() {
     const auto central = elrod({{0, 0}, 1, 0, 1}, 1.);
     CHECK(central && std::abs(central->probability + std::expm1(-.5)) < 1e-15);
     const auto singular = Plane{{0, 0}, 1, 1, 1};
-    CHECK(elrod(singular, 1.) == std::unexpected(Error::not_positive_definite));
+    CHECK(elrod(singular, 1., {.covariance_policy = CovariancePolicy::strict}) ==
+          std::unexpected(Error::not_positive_definite));
+    // First-order expansion in transverse variance for a unit disk. The
+    // omitted terms contribute less than 1e-15 for major variances 1 and 2.
+    const auto line = [](double variance) {
+        return std::erf(1. / std::sqrt(2. * variance)) -
+               1.e-8 * std::exp(-.5 / variance) / std::sqrt(2. * std::numbers::pi * variance);
+    };
+    const auto automatic = elrod(singular, 1.);
+    CHECK(automatic && automatic->audit.remediated && automatic->audit.floor_m2 == 1.e-8 &&
+          automatic->audit.original_variances_m2 == std::array{2., 0.} &&
+          std::abs(automatic->probability - line(2.)) < 1.e-12);
+    const auto narrow_positive =
+        condition({{}, 1., 0., 1.e-12}, 1., Conditioning::elrod, CovariancePolicy::cara);
+    CHECK(narrow_positive && !narrow_positive->remediated && narrow_positive->audit.floor_m2 == 0.);
+    const auto diagonal = elrod({{}, 1., 0., 0.}, 1.);
+    CHECK(diagonal && diagonal->audit.remediated &&
+          std::abs(diagonal->probability - line(1.)) < 1.e-12);
     auto fixed = elrod(singular, 1., {.max_order = 65536, .minimum_variance_m2 = 1e-3});
     CHECK(fixed && !fixed->positive_definite && fixed->remediated);
     CHECK(fixed && std::abs(fixed->conditioned.xy_m2 - .9995) < 1e-15);

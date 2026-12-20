@@ -6,6 +6,7 @@
 #pragma once
 
 #include <conjkit/rates.hpp>
+#include <conjkit/pc.hpp>
 
 #include <array>
 #include <cstddef>
@@ -64,6 +65,8 @@ struct Options {
     unsigned max_iterations{64};              ///< Maximum overlap iterations per epoch.
     std::size_t max_samples{8193};            ///< Maximum time samples for integration.
     bool use_plane{};                         ///< Explicitly select the alternative plane in 2D.
+    rates::Conditioning conditioning{
+        rates::Conditioning::cara}; ///< CARA position floors or strict checks.
 };
 
 /// @brief Plane applicability and small-radius correction using the local density peak.
@@ -76,6 +79,7 @@ struct Assessment {
     double peak_time_s{};          ///< Epoch offset of peak density.
     double sigma_time_s{};         ///< Local time scale from density curvature.
     rates::Window window{};        ///< Union of rectilinear and curved density intervals.
+    rates::Remediation remediation{}; ///< Covariance and directional limit decisions.
 };
 
 /// @brief Local relative distribution at the iterated point of peak overlap.
@@ -83,6 +87,7 @@ struct Overlap {
     rates::Gaussian state{}; ///< Effective Cartesian Gaussian, secondary minus primary.
     unsigned iterations{};   ///< Linearizations evaluated.
     double mahalanobis2{};   ///< Squared position distance from the origin in whitened coordinates.
+    rates::Remediation remediation{}; ///< Covariance and directional limit decisions.
 };
 
 /// @brief Completed estimate, alternatives and convergence evidence.
@@ -107,20 +112,28 @@ struct Result {
     std::size_t nodes{};                 ///< Angular nodes evaluated.
     unsigned overlap_iterations{};       ///< Largest number of iterations needed at any sample.
     rates::Window segment{};             ///< Dynamical limits of the encounter segment in 3D.
+    rates::Remediation remediation{};    ///< Covariance and directional limit decisions.
+    std::optional<pc::CovarianceAudit>
+        plane_covariance{}; ///< Projected covariance used for the plane alternative.
 };
 
 /// @brief Propagate and linearize around the most probable coincident positions.
 /// @param encounter Common-epoch pair.
 /// @param time_s Signed offset in SI seconds.
 /// @param max_iterations Maximum linearizations.
+/// @param conditioning CARA overlap and position floors or strict covariance checks.
 /// @return Relative Gaussian and iteration evidence or a failure.
-[[nodiscard]] std::expected<Overlap, Error> overlap(const Encounter& encounter, double time_s,
-                                                    unsigned max_iterations = 64) noexcept;
+[[nodiscard]] std::expected<Overlap, Error>
+overlap(const Encounter& encounter, double time_s, unsigned max_iterations = 64,
+        rates::Conditioning conditioning = rates::Conditioning::cara) noexcept;
 
 /// @brief Evaluate plane applicability without a surface integration.
 /// @param encounter Common-epoch pair.
+/// @param conditioning CARA overlap and position floors or strict covariance checks.
 /// @return Timing, plane correction and applicability or a failure.
-[[nodiscard]] std::expected<Assessment, Error> assess(const Encounter& encounter) noexcept;
+[[nodiscard]] std::expected<Assessment, Error>
+assess(const Encounter& encounter,
+       rates::Conditioning conditioning = rates::Conditioning::cara) noexcept;
 
 /// @brief Integrate a quadratic expansion of the negative log-density in time.
 /// @param encounter Common-epoch pair.
@@ -134,6 +147,7 @@ struct IntegrationWork {
     std::optional<rates::Window> domain{}; ///< Requested offsets or default dynamical segment.
     std::optional<rates::Window> window{}; ///< Attempted integration limits after survey.
     rates::Work work{}; ///< Rate quadrature cost and diagnostics, excluding the orbital survey.
+    rates::Remediation remediation{}; ///< Covariance and directional limit decisions.
 };
 /// @brief Retain the actual work of an inward sphere flux integration even on failure.
 /// @param encounter Common-epoch pair.

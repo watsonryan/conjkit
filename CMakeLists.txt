@@ -28,6 +28,7 @@ target_sources(conjkit_types INTERFACE FILE_SET HEADERS BASE_DIRS core/include F
   core/include/conjkit/contracts.hpp
   core/include/conjkit/profiles.hpp
   core/include/conjkit/geometry.hpp
+  core/include/conjkit/covariance_policy.hpp
   core/include/conjkit/motion.hpp
   core/include/conjkit/plane.hpp)
 

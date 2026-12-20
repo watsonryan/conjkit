@@ -74,7 +74,8 @@ digest::Hash detail::point_scope(const PreparedStudy& prepared, const Row& row,
         append(visit->minimum->latest().tai_ns);
     }
     if (!row.plane) return {};
-    append(row.plane->request.minimum_variance_m2());
+    const auto* audit = row.plane->covariance_audit();
+    append(audit && audit->remediated ? audit->floor_m2 : row.plane->request.minimum_variance_m2());
     return hash.finish();
 }
 

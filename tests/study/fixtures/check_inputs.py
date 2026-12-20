@@ -50,6 +50,9 @@ def exercise_inputs(cases, invoke):
         ("conjkit.pc.foster.circle", "conjkit.pc.foster.circle, options: {relative_tolerance: 1}",
          "invalid_tolerance"),
         ("conjkit.pc.elrod", "conjkit.pc.elrod, options: {order: 5, max_order: 5}", "invalid_integer"),
+        ("conjkit.pc.elrod", "conjkit.pc.elrod, options: {covariance_policy: clip}", "unsupported_value"),
+        ("conjkit.pc.elrod", "conjkit.pc.elrod, options: {covariance_policy: strict, minimum_variance_m2: 1}",
+         "conflicting_covariance_policy"),
         ("methods:", "budget: {max_requests: 2}\nmethods:", "invalid_request_count"),
     ]:
         if old not in plane:
@@ -63,6 +66,8 @@ def exercise_inputs(cases, invoke):
         ("max_spacing_ns: 1000000", "max_spacing_ns: 1e6", "invalid_integer"),
         ("radius_m: 5.0", "radius_m: 0.1", "undersized_screen"),
         ("orbital: false", "orbital: true", "unsupported_option"),
+        ("transport: sampled", "transport: cara", "unsupported_option"),
+        ("transport: sampled", "transport: sampled\n      covariance_policy: strict", "unsupported_option"),
         ("parent: coast", "parent: burn_A", "invalid_lineage"),
         ("parent: coast", "parent: coast\n    apply_delta_v: true", "unknown_field"),
         ("id: burn_A", "id: coast", "duplicate_scenario"),

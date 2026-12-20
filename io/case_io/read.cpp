@@ -212,11 +212,13 @@ study::Product product(Files& files, const Field& path, const study::Campaign& c
     io::Segment s{};
     s.frame = frame(src["frame"]);
     if (s.frame != c.window.frame) src["frame"].fail("frame_mismatch");
-    s.interpolation = src["interpolation"].text();
-    s.degree = src["degree"].integer(1, 3);
-    if (!((*s.interpolation == "HERMITE" && *s.degree == 3) ||
-          (*s.interpolation == "LINEAR" && *s.degree == 1)))
-        src["degree"].fail("unsupported_interpolation");
+    if (src.keys.contains("interpolation") || src.keys.contains("degree")) {
+        s.interpolation = src["interpolation"].text();
+        s.degree = src["degree"].integer(1, 3);
+        if (!((*s.interpolation == "HERMITE" && *s.degree == 3) ||
+              (*s.interpolation == "LINEAR" && *s.degree == 1)))
+            src["degree"].fail("unsupported_interpolation");
+    }
     const io::OffsetTable table{c.offsets, c.offsets_end};
     const auto& window = src["support_utc"].list(2);
     const auto begin = utc(window[0], table);
@@ -539,14 +541,31 @@ study::Campaign campaign(const Field& root, Files& files) {
     return c;
 }
 
-/// @brief Configure the supported sampled Cartesian entry integral.
+/// @brief Decode one method's covariance policy before dispatch.
+/// @param options Numerical settings from the requested method.
+/// @return CARA defaults or strict covariance validation.
+pc::CovariancePolicy covariance_policy(const Field& options) {
+    if (!options.keys.contains("covariance_policy")) return pc::CovariancePolicy::cara;
+    if (options["covariance_policy"].text() == "strict") return pc::CovariancePolicy::strict;
+    options["covariance_policy"].require("cara");
+    return pc::CovariancePolicy::cara;
+}
+
+/// @brief Configure a Cartesian entry integral with explicit transport selection.
 /// @param options Exact host options, in SI units.
 /// @return Native work limits including the count-only interpretation.
 rates::Options integration(const Field& options) {
-    options.object({"transport", "orbital", "probability", "max_step_s", "max_samples", "max_nodes",
-                    "relative_tolerance", "absolute_tolerance", "max_refinements"});
-    options["transport"].require("sampled");
-    if (options["orbital"].flag()) options["orbital"].fail("unsupported_option");
+    options.object({"transport", "orbital", "covariance_policy", "probability", "max_step_s",
+                    "max_samples", "max_nodes", "relative_tolerance", "absolute_tolerance",
+                    "max_refinements"});
+    if (options["transport"].text() == "cara") {
+        if (!options["orbital"].flag()) options["orbital"].fail("unsupported_option");
+    } else {
+        options["transport"].require("sampled");
+        if (options["orbital"].flag()) options["orbital"].fail("unsupported_option");
+        if (options.keys.contains("covariance_policy"))
+            options["covariance_policy"].fail("unsupported_option");
+    }
     options["probability"].require("count_only");
     rates::Options controls{};
     controls.max_step_s = options["max_step_s"].real(true);
@@ -584,9 +603,12 @@ methods::Options plane_options(const methods::Entry& entry, const Field& o) {
                                        level};
     }
     case principal: {
-        o.object({"mode", "adaptive_fallback", "minimum_variance_m2"});
+        o.object({"mode", "adaptive_fallback", "minimum_variance_m2", "covariance_policy"});
         pc::PrincipalOptions opts;
         opts.minimum_variance_m2 = floor;
+        opts.covariance_policy = covariance_policy(o);
+        if (!pc::valid_policy(opts.covariance_policy, floor))
+            o["minimum_variance_m2"].fail("conflicting_covariance_policy");
         if (o.keys.contains("mode"))
             opts.mode = int(o["mode"].integer(pc::PrincipalOptions::min_disk_mode,
                                               pc::PrincipalOptions::max_mode));
@@ -595,9 +617,12 @@ methods::Options plane_options(const methods::Entry& entry, const Field& o) {
         return opts;
     }
     case elrod: {
-        o.object({"order", "max_order", "minimum_variance_m2"});
+        o.object({"order", "max_order", "minimum_variance_m2", "covariance_policy"});
         pc::ElrodOptions opts;
         opts.minimum_variance_m2 = floor;
+        opts.covariance_policy = covariance_policy(o);
+        if (!pc::valid_policy(opts.covariance_policy, floor))
+            o["minimum_variance_m2"].fail("conflicting_covariance_policy");
         if (o.keys.contains("order"))
             opts.order =
                 o["order"].integer(pc::ElrodOptions::lowest_order, pc::ElrodOptions::highest_order);
@@ -607,9 +632,13 @@ methods::Options plane_options(const methods::Entry& entry, const Field& o) {
         return opts;
     }
     case foster: {
-        o.object({"zero_miss", "max_refinements", "relative_tolerance", "minimum_variance_m2"});
+        o.object({"zero_miss", "max_refinements", "relative_tolerance", "minimum_variance_m2",
+                  "covariance_policy"});
         methods::FosterSettings opts;
         opts.minimum_variance_m2 = floor;
+        opts.covariance_policy = covariance_policy(o);
+        if (!pc::valid_policy(opts.covariance_policy, floor))
+            o["minimum_variance_m2"].fail("conflicting_covariance_policy");
         if (o.keys.contains("zero_miss")) {
             if (o["zero_miss"].text() == "plane_axes")
                 opts.zero_miss = pc::ZeroMiss::plane_axes;
@@ -657,9 +686,10 @@ study::Method method(const Field& row, bool plane) {
         row["domain"].require(wire::domain(contract.domain, true));
         row["quantity"].require(wire::quantity(contract.quantity));
     }
-    if (contract.quantity == methods::Quantity::expected_inward_entries)
+    if (contract.quantity == methods::Quantity::expected_inward_entries) {
         out.integration = integration(row["options"]);
-    else if (row.keys.contains("options") || entry->options == methods::OptionKind::sampling)
+        if (row["options"]["orbital"].flag()) out.orbital = covariance_policy(row["options"]);
+    } else if (row.keys.contains("options") || entry->options == methods::OptionKind::sampling)
         out.request.options = plane_options(*entry, row["options"]);
     return out;
 }

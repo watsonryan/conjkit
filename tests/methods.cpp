@@ -344,11 +344,17 @@ void mixed_status() {
     CHECK(sample && sample->counts.trials == 8192 && sample->counts.hits == 3273 &&
           sample->fraction == 3273. / 8192 && sample->limits.confidence == .99 &&
           sample->limits.lower < -std::expm1(-.5) && sample->limits.upper > -std::expm1(-.5));
-    const auto malformed = evaluate({{1., 0.}, 1., 1., 1.}, 1., zero, {4, 8192}, rows);
+    auto strict = zero;
+    strict[0].options = FosterSettings{.covariance_policy = pc::CovariancePolicy::strict};
+    strict[1].options = FosterSettings{.zero_miss = pc::ZeroMiss::plane_axes,
+                                       .covariance_policy = pc::CovariancePolicy::strict};
+    const auto malformed = evaluate({{1., 0.}, 1., 1., 1.}, 1., strict, {4, 8192}, rows);
     CHECK(malformed && malformed->attempted == 4 && !malformed->succeeded && !malformed->trials);
     CHECK(failed(rows[0], pc::FosterError::covariance));
+    CHECK(failed(rows[1], pc::FosterError::covariance));
     CHECK(failed(rows[2], sampling::Error::covariance));
     CHECK(failed(rows[3], scaling::Error::covariance));
+    CHECK(!rows[0].covariance_audit() && !rows[3].covariance_audit());
 }
 
 /// @brief Deny over-budget rows without reducing the fixed sample size or dropping later rows.

@@ -66,6 +66,17 @@ struct Binding {
     digest::Hash model{};        ///< Frozen physical definition.
     sequence::Identity inputs{}; ///< Source revisions, transport and options.
 };
+/// @brief PcMultiStep velocity covariance quality checks, corresponding to levels 0, 1 and 2.
+enum class VelocityCheck {
+    none,              ///< Skip these quality checks. Numerical validation still applies.
+    diagonal,          ///< Stop if all three velocity variances of either object vanish.
+    diagonal_and_cross ///< Also stop if either position–velocity block is entirely zero.
+};
+/// @brief Exact zero patterns in one object's six-state covariance before stage selection.
+struct VelocityQuality {
+    bool zero_diagonal{}; ///< All three velocity variances are zero.
+    bool zero_cross{};    ///< All nine position–velocity covariances are zero.
+};
 /// @brief Selection settings for one orbital distribution.
 struct Options {
     sequence::Plan plan{}; ///< Stage policy and prior. Leave usage, upper and log correction empty.
@@ -77,6 +88,10 @@ struct Options {
     std::optional<Binding> identity{}; ///< Required for an external sample product.
     std::optional<Density> density{};  ///< Alternative to prescribing a nonzero cross block.
     std::optional<std::size_t> diagnostic_samples{}; ///< Separate rate cap if selection skips 3D.
+    pc::CovariancePolicy covariance_policy{
+        pc::CovariancePolicy::cara}; ///< Shared policy, overriding orbit.conditioning.
+    VelocityCheck velocity_check{
+        VelocityCheck::diagonal_and_cross}; ///< Advanced-stage quality gate.
 };
 /// @brief Invalid common input or violated stage contract.
 enum class Error {
@@ -106,8 +121,12 @@ struct Result {
     bool sampled_elements{}; ///< True for native Kepler draws in equinoctial elements.
     std::optional<orbital_sampling::Window> sample_window{}; ///< Executed native sampling interval.
     std::optional<hall::IntegrationWork> integral_work{};    ///< Attempted limits and rate costs.
+    std::optional<pc::CovarianceAudit> covariance{};   ///< Calculated plane's variance diagnostics.
+    std::array<VelocityQuality, 2> velocity_quality{}; ///< Primary then secondary input checks.
+    bool quality_stop{}; ///< A velocity quality check stopped selection after the plane.
     Stage<hall::Result, hall::Error> diagnostic{}; ///< Optional rates excluded from selection.
     std::optional<hall::IntegrationWork> diagnostic_work{}; ///< Separate diagnostic costs.
+    std::optional<sdmc::KeplerAudit> sampling_covariance{}; ///< Independent Kepler spectra.
 };
 /// @brief Convert one object's instantaneous density sensitivity without assuming a shared driver.
 /// @param object Source object with a complete response in RTN coordinates.

@@ -52,6 +52,14 @@ struct Orbital {
     double tail_sigma{12.};  ///< Approximate time-window cutoff, or zero to disable screening.
     unsigned iterations{64}; ///< Maximum linearizations per peak-overlap calculation.
     bool diagnostics{true};  ///< Reevaluate four unblended endpoint combinations per final node.
+    rates::Conditioning conditioning{rates::Conditioning::cara}; ///< Orbital covariance policy.
+};
+
+/// @brief Covariance interpolation used when estimating the time interval of interest.
+struct Search {
+    std::size_t lagrange{}; ///< Five-point covariance interpolations with zero velocity-block sum.
+    std::size_t transported{}; ///< Stencils with two transported covariance brackets.
+    std::size_t exact{};       ///< Requests matching original source epochs.
 };
 /// @brief Sensitivity to choosing individual interpolants instead of the blended estimate.
 struct Interpolation {
@@ -128,6 +136,8 @@ struct Segment {
         covariance_status{};                     ///< Original covariance coverage, before dynamics.
     std::vector<trajectory::Transition> joins{}; ///< One-sided diagnostics at the lower edge.
     std::array<bool, 2> covariance_mismatch{};   ///< Source dimension conflicts, in track order.
+    Search search{}; ///< Search evaluations, separate from orbital rate evaluations.
+    rates::Remediation remediation{}; ///< Covariance changes and directional limits in this cell.
 };
 
 /// @brief Cumulative evidence at one of the final time integration nodes.
@@ -174,7 +184,10 @@ struct Report {
     std::vector<trajectory::Transition> transitions{}; ///< Both objects, before any combination.
     std::vector<sequence::Interval> evaluated{}; ///< Actual integral offsets about segment starts.
     std::vector<sequence::Interval> omitted{};   ///< Missing support or discarded orbital tails.
-    rates::Quality quality{}; ///< Independent of whether a model estimate is available.
+    rates::Quality quality{};         ///< Independent of whether a model estimate is available.
+    std::optional<Orbital> orbital{}; ///< Present when orbital covariance transport was requested.
+    Search search{};                  ///< Search interpolations over all cells.
+    rates::Remediation remediation{}; ///< Aggregated orbital covariance diagnostics.
 };
 
 /**

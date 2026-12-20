@@ -14,6 +14,7 @@ namespace conjkit::diagnostics {
 using Failure = std::variant<encounter::Error, pc::Error>;
 
 /// @brief Ellipse and state diagnostics with lengths in meters and angles in degrees.
+/// @details Spectral condition numbers are positive infinity for singular input matrices.
 struct Circle {
     encounter::Prepared geometry; ///< Original projection before any variance floor.
     pc::PrincipalEstimate

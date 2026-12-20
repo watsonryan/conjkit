@@ -19,17 +19,23 @@ struct Reduced {
 /// @param radius_m Positive hard-body radius.
 /// @param surface Rule settings.
 /// @param[in,out] work Accumulated angular diagnostics.
+/// @param policy Radius-based CARA regularization or strict validation.
+/// @param[in,out] diagnostics Conditioning and radial limit decisions.
 /// @return Sample estimate or a typed failure.
 [[nodiscard]] std::expected<Rate, Error> measure(Gaussian state, double radius_m, Surface surface,
-                                                 Work& work) noexcept;
+                                                 Work& work, Conditioning policy,
+                                                 Remediation& diagnostics) noexcept;
 
 /// @brief Integrate a frozen conditional velocity and a quadratic log density at each normal.
 /// @param triple Effective Gaussian distributions one time step before, at and after the peak.
 /// @param step_s Time increment in seconds.
 /// @param radius_m Hard-body radius in meters.
 /// @param options Angular quadrature controls.
+/// @param policy Radius-based CARA regularization or strict validation.
+/// @param[in,out] diagnostics Conditioning and radial limit decisions.
 /// @return Estimates in count units, with moments relative to the middle sample.
 [[nodiscard]] std::expected<Reduced, Error> reduce(const std::array<Gaussian, 3>& triple,
-                                                   double step_s, double radius_m,
-                                                   Surface options) noexcept;
+                                                   double step_s, double radius_m, Surface options,
+                                                   Conditioning policy,
+                                                   Remediation& diagnostics) noexcept;
 } // namespace conjkit::rates::detail

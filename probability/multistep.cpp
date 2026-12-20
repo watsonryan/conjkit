@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/multistep.hpp>
+#include "../core/symmetric_eigen.hpp"
 #include "../screening/encounter/encounter_density.hpp"
 #include <cmath>
 #include <algorithm>
@@ -11,6 +12,38 @@
 
 namespace conjkit::multistep {
 namespace {
+/// @brief Check exact velocity zero patterns before attempting any higher-dimensional model.
+/// @param c An object's covariance in its source axes.
+/// @return Independent diagonal and cross-block quality flags.
+VelocityQuality quality(const hall::Matrix6& c) noexcept {
+    VelocityQuality q{true, true};
+    for (unsigned i = 0; i < 3; ++i) {
+        q.zero_diagonal &= c[i + 3][i + 3] == 0.;
+        for (unsigned j = 0; j < 3; ++j)
+            q.zero_cross &= c[i][j + 3] == 0.;
+    }
+    return q;
+}
+
+/// @brief Check a singular joint covariance before retaining a plane-only result.
+/// @param e Common inertial inputs.
+/// @param cross Cross-object covariance in the same coordinates.
+/// @return True for a finite symmetric positive semidefinite distribution.
+bool semidefinite(const hall::Encounter& e, const hall::Matrix6& cross) noexcept {
+    sdmc::Matrix joint{};
+    for (unsigned i = 0; i < 6; ++i)
+        for (unsigned j = 0; j < 6; ++j) {
+            joint[i][j] = e.primary_covariance[i][j];
+            joint[i + 6][j + 6] = e.secondary_covariance[i][j];
+            joint[i][j + 6] = joint[j + 6][i] = cross[i][j];
+        }
+    for (unsigned i = 0; i < joint.size(); ++i)
+        if (joint[i][i] == 0. && std::ranges::any_of(joint[i], [](double x) { return x != 0.; }))
+            return false;
+    const auto spectrum = encounter::detail::symmetric_eigen(joint);
+    return spectrum && spectrum->values.front() >= 0.;
+}
+
 /// @brief Rotate the position and velocity portions of an instantaneous RTN density response.
 /// @param state Inertial state defining the object's axes.
 /// @param driver Unscaled RTN response and fractional standard deviation.
@@ -144,8 +177,10 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
         !(e.mu_m3_s2 > 0 && std::isfinite(e.mu_m3_s2)) ||
         (s.frame != encounter::Frame::eme2000 && s.frame != encounter::Frame::gcrf))
         return std::unexpected(Error::invalid_study);
-    if (p.usage || p.upper || p.log_correction || options.orbit.full_window ||
-        (options.orbit.window && p.full_window.value_or(false)) ||
+    if (options.velocity_check < VelocityCheck::none ||
+        options.velocity_check > VelocityCheck::diagonal_and_cross ||
+        !pc::valid_policy(options.covariance_policy) || p.usage || p.upper || p.log_correction ||
+        options.orbit.full_window || (options.orbit.window && p.full_window.value_or(false)) ||
         (p.sample != sequence::Mode::prevent && !trials && !ext) || (trials && trials->trials == 0))
         return std::unexpected(Error::invalid_options);
     if (options.diagnostic_samples &&
@@ -164,6 +199,15 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
                 static_cast<double>(ext->request.scope.radius_um) / 1e6 != e.radius_m))
         return std::unexpected(Error::external_scope);
     Result r{};
+    r.velocity_quality = {
+        quality(source ? *source->objects[0].covariance_si : e.primary_covariance),
+        quality(source ? *source->objects[1].covariance_si : e.secondary_covariance)};
+    r.quality_stop = std::ranges::any_of(r.velocity_quality, [&](const VelocityQuality& q) {
+        return (options.velocity_check >= VelocityCheck::diagonal && q.zero_diagonal) ||
+               (options.velocity_check == VelocityCheck::diagonal_and_cross && q.zero_cross);
+    });
+    auto limits = options.limits;
+    limits.allow_semidefinite = options.covariance_policy == pc::CovariancePolicy::cara;
     auto plane = e, reduction = e, integral = e;
     auto trial_cross = e.cross_covariance;
     if (options.density) {
@@ -189,7 +233,19 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
         if (d.sampling) trial_cross = *cross;
     }
     auto factor = sdmc::joint_factor(e.primary_covariance, e.secondary_covariance, trial_cross);
-    if (!factor) return std::unexpected(Error::covariance);
+    const auto* dynamics = trials ? std::get_if<sdmc::Dynamics>(&trials->dynamics) : nullptr;
+    const bool independent_kepler =
+        options.covariance_policy == pc::CovariancePolicy::cara &&
+        p.sample != sequence::Mode::prevent && trial_cross == hall::Matrix6{} && dynamics &&
+        trials->orbital_elements &&
+        (*dynamics == sdmc::Dynamics::two_body || *dynamics == sdmc::Dynamics::alternate);
+    // A source CDM with independent objects was validated before rotation. A zero
+    // velocity row can rotate into a null mode with no zero diagonal entries.
+    if (!factor && r.quality_stop) {
+        if ((!source || trial_cross != hall::Matrix6{}) && !semidefinite(e, trial_cross))
+            return std::unexpected(Error::covariance);
+    } else if (!factor && !independent_kepler)
+        return std::unexpected(Error::covariance);
     encounter::Object a{e.primary, s.epoch, s.frame, encounter::Basis::inertial,
                         position(e.primary_covariance)};
     encounter::Object b{e.secondary, s.epoch, s.frame, encounter::Basis::inertial,
@@ -201,16 +257,18 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
     }
     if (options.density && options.density->plane) {
         const auto& d = *options.density;
-        r.geometry =
-            encounter::detail::prepare_density(a, b, options.limits, position(d.primary),
-                                               position(d.secondary), d.correlation, d.basis);
+        r.geometry = encounter::detail::prepare_density(
+            a, b, limits, position(d.primary), position(d.secondary), d.correlation, d.basis);
     } else {
         r.geometry = encounter::prepare(
-            a, b, encounter::CrossCovariance{position(plane.cross_covariance)}, options.limits);
+            a, b, encounter::CrossCovariance{position(plane.cross_covariance)}, limits);
     }
     if (!r.geometry && r.geometry.error() == encounter::Error::invalid_limits)
         return std::unexpected(Error::invalid_options);
-    r.assessment = hall::assess(plane);
+    if (r.quality_stop)
+        r.assessment = std::unexpected(hall::Error::covariance);
+    else
+        r.assessment = hall::assess(plane, options.covariance_policy);
     if (r.assessment && r.geometry) {
         const auto& d = *r.assessment;
         p.usage = Indicators{d.extended, d.offset, d.inaccurate, false};
@@ -259,12 +317,20 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
     }
     sequence::Engines engines;
     engines.independent_sample = ext != nullptr;
+    engines.invalid_velocity_covariance = r.quality_stop;
     engines.plane = [&]() -> sequence::Outcome<double> {
         using S = sequence::State;
         if (!r.geometry)
             return r.geometry.error() == encounter::Error::bad_covariance ? S::invalid_covariance
                                                                           : S::unsupported;
-        r.plane = pc::disk(r.geometry->plane, e.radius_m);
+        const auto estimate =
+            pc::principal_circle(r.geometry->plane, e.radius_m,
+                                 {.mode = 1, .covariance_policy = options.covariance_policy});
+        if (estimate) {
+            r.covariance = estimate->covariance.audit;
+            r.plane = estimate->estimate;
+        } else
+            r.plane = std::unexpected(estimate.error());
         if (!*r.plane) {
             using enum pc::Error;
             switch (r.plane->error()) {
@@ -285,6 +351,7 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
     };
     engines.reduction = [&]() -> sequence::Outcome<sequence::Reduction> {
         auto controls = options.orbit;
+        controls.conditioning = options.covariance_policy;
         controls.window.reset();
         r.reduction = hall::two_dimensional(reduction, controls);
         if (!*r.reduction) return reason(r.reduction->error());
@@ -302,6 +369,7 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
     };
     engines.integral = [&](bool full) -> sequence::Outcome<sequence::Integral> {
         auto controls = options.orbit;
+        controls.conditioning = options.covariance_policy;
         controls.full_window = full;
         controls.use_plane = false;
         r.integral =
@@ -332,13 +400,26 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
         }
         r.sample_window = orbital_sampling::Window{e.mu_m3_s2, w->begin_s, w->end_s,
                                                    e.radius_m, 0.,         t.max_intervals};
-        const orbital_sampling::Study ensemble{
-            {e.primary, e.secondary}, *factor, *r.sample_window, t.seed, t.trials, t.confidence};
+        if (!factor && !independent_kepler) {
+            r.sample = std::unexpected(sdmc::Failure{sdmc::Error::covariance, {}});
+            return sequence::State::invalid_covariance;
+        }
+        const orbital_sampling::Study ensemble{{e.primary, e.secondary},
+                                               independent_kepler ? sdmc::Matrix{} : *factor,
+                                               *r.sample_window,
+                                               t.seed,
+                                               t.trials,
+                                               t.confidence};
         if (const auto* d = std::get_if<sdmc::Dynamics>(&t.dynamics)) {
             sdmc::Study study{ensemble, *d, settings};
             if (t.orbital_elements &&
                 (*d == sdmc::Dynamics::two_body || *d == sdmc::Dynamics::alternate)) {
-                auto elements = sdmc::equinoctial(study);
+                auto elements =
+                    independent_kepler
+                        ? sdmc::prepare_kepler(
+                              study, {e.primary_covariance, e.secondary_covariance},
+                              r.sampling_covariance.emplace(), options.covariance_policy)
+                        : sdmc::equinoctial(study);
                 if (!elements) {
                     r.sample = std::unexpected(sdmc::Failure{elements.error(), {}});
                     return elements.error() == sdmc::Error::no_convergence
@@ -376,11 +457,12 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
     r.trace = *trace;
     // Reuse the prepared distribution once the selector has finished. A requested
     // diagnostic cannot re-run a stage or change the adopted value or its reasons.
-    if (options.diagnostic_samples && !trace->integral_attempted && r.geometry &&
+    if (!r.quality_stop && options.diagnostic_samples && !trace->integral_attempted && r.geometry &&
         trace->plane_state != sequence::State::invalid_covariance &&
         trace->reduction_state != sequence::State::invalid_covariance &&
         trace->integral_state != sequence::State::invalid_covariance) {
         auto controls = options.orbit;
+        controls.conditioning = options.covariance_policy;
         controls.full_window = p.full_window.value_or(false);
         controls.use_plane = false;
         controls.max_samples = *options.diagnostic_samples;
@@ -435,8 +517,8 @@ run(const io::Cdm& message, const io::OffsetTable& table,
     const std::variant<encounter::Independent, hall::Matrix6>& dependence, const Options& options) {
     const auto epoch = io::resolve(message.tca, table);
     if (!epoch || !message.hbr_m) return std::unexpected(Error::invalid_study);
-    const auto a = io::inertial_cartesian(message.objects[0], *epoch);
-    const auto b = io::inertial_cartesian(message.objects[1], *epoch);
+    const auto a = io::inertial_cartesian(message.objects[0], *epoch, true);
+    const auto b = io::inertial_cartesian(message.objects[1], *epoch, true);
     if (!a || !b || !a->covariance || !b->covariance || a->frame != b->frame)
         return std::unexpected(Error::invalid_study);
     Study s{};

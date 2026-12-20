@@ -5,7 +5,7 @@
  */
 #include <conjkit/sdmc.hpp>
 
-#include "../../core/encounter_arithmetic.hpp"
+#include "../../core/symmetric_eigen.hpp"
 #include "../orbital/hall_orbit.hpp"
 #include "sdmc_search.hpp"
 
@@ -313,27 +313,145 @@ std::expected<Matrix, Error> joint_factor(const Matrix6& primary, const Matrix6&
     return orbital_sampling::cholesky(full);
 }
 
+namespace {
+/// @brief Prepare an object's element mean and differential at the common epoch.
+/// @param[in,out] study Sampling plan with Cartesian mean states.
+/// @param body Object index in the plan.
+/// @return Cartesian-to-element Jacobian or the unresolved orbit or matrix.
+std::expected<Matrix6, Error> element_map(Study& study, unsigned body) noexcept {
+    if (study.elements[body]) return std::unexpected(Error::invalid_input);
+    const auto mu = study.ensemble.window.mu_m3_s2;
+    const auto& state = study.ensemble.nominal[body];
+    const double radius = norm(state.position_m);
+    if (!std::isnormal(radius) || !(2. / radius > dot(state.velocity_mps, state.velocity_mps) / mu))
+        return std::unexpected(Error::unsupported_orbit);
+    const auto mean = hall::detail::orbit_elements(state, mu);
+    if (!mean) return std::unexpected(Error::unsupported_orbit);
+    const auto forward = hall::detail::cartesian(*mean, 0., mu);
+    if (!forward) return std::unexpected(Error::no_convergence);
+    const auto inverse = hall::detail::inverse(forward->jacobian);
+    if (!inverse) return std::unexpected(Error::numerical_range);
+    study.elements[body] = Elements{mean->values, mean->pole};
+    return *inverse;
+}
+
+/// @brief Isolate deterministic coordinates before forming a singular element covariance.
+/// @param[in,out] jac Cartesian-to-element Jacobian, reduced to the active column span.
+/// @param source Cartesian covariance with one or more exactly zero rows.
+/// @return Orthogonal row transformation applied to the Jacobian.
+encounter::detail::Matrix<6> reduce_active(encounter::detail::Matrix<6>& jac,
+                                           const Matrix6& source) noexcept {
+    using namespace encounter::detail;
+    encounter::detail::Matrix<6> rotation{};
+    for (unsigned i = 0; i < 6; ++i)
+        rotation[i][i] = 1.;
+    if (std::ranges::find(source, std::array<double, 6>{}) == source.end()) return rotation;
+    unsigned lead = 0;
+    for (unsigned j = 0; j < 6; ++j) {
+        if (source[j] == std::array<double, 6>{}) continue;
+        for (unsigned i = lead + 1; i < 6; ++i) {
+            if (jac[i][j].hi == 0.) continue;
+            const double scale = std::max(std::abs(jac[lead][j].hi), std::abs(jac[i][j].hi));
+            const auto x = jac[lead][j] / scale, y = jac[i][j] / scale;
+            const auto norm = root(x * x + y * y);
+            const auto c = x / norm, s = y / norm;
+            for (auto* m : {&jac, &rotation})
+                for (unsigned k = 0; k < 6; ++k) {
+                    const auto a = (*m)[lead][k], b = (*m)[i][k];
+                    (*m)[lead][k] = c * a + s * b;
+                    (*m)[i][k] = c * b - s * a;
+                }
+            jac[i][j] = 0.;
+        }
+        ++lead;
+    }
+    return rotation;
+}
+
+/// @brief Resolve each object's signed eigenvalues after the full congruence J P Jᵀ.
+/// @param jac Cartesian-to-element Jacobian.
+/// @param source Symmetric state covariance in SI units.
+/// @return Element variances and axes or an input or numerical error.
+std::expected<encounter::detail::Spectrum<6>, Error>
+element_spectrum(const Matrix6& jac, const Matrix6& source) noexcept {
+    using encounter::detail::Wide;
+    encounter::detail::Matrix<6> map{}, left{}, result{};
+    for (unsigned i = 0; i < 6; ++i)
+        for (unsigned j = 0; j < 6; ++j) {
+            if (!std::isfinite(source[i][j]) || source[i][j] != source[j][i])
+                return std::unexpected(Error::covariance);
+            map[i][j] = jac[i][j];
+        }
+    const auto rotation = reduce_active(map, source);
+    for (unsigned i = 0; i < 6; ++i)
+        for (unsigned j = 0; j < 6; ++j)
+            for (unsigned k = 0; k < 6; ++k)
+                left[i][j] = left[i][j] + map[i][k] * source[k][j];
+    for (unsigned i = 0; i < 6; ++i)
+        for (unsigned j = 0; j <= i; ++j) {
+            Wide value{};
+            for (unsigned k = 0; k < 6; ++k)
+                value = value + left[i][k] * map[j][k];
+            result[i][j] = result[j][i] = value;
+        }
+    auto basis = encounter::detail::symmetric_eigen(result);
+    if (!basis) return std::unexpected(Error::numerical_range);
+    for (auto& axis : basis->axes) {
+        const auto row = axis;
+        for (unsigned j = 0; j < 6; ++j) {
+            Wide entry{};
+            for (unsigned k = 0; k < 6; ++k)
+                entry = entry + rotation[k][j] * row[k];
+            axis[j] = entry.hi;
+        }
+    }
+    return *basis;
+}
+} // namespace
+
+std::expected<Study, Error> prepare_kepler(Study study, const std::array<Matrix6, 2>& covariance,
+                                           KeplerAudit& audit,
+                                           pc::CovariancePolicy policy) noexcept {
+    using enum pc::CovariancePolicy;
+    audit = KeplerAudit{policy};
+    if (auto status = validate(study); !status) return std::unexpected(status.error());
+    if ((study.dynamics != Dynamics::two_body && study.dynamics != Dynamics::alternate) ||
+        (policy != cara && policy != strict) || study.ensemble.factor != Matrix{} ||
+        study.elements[0] || study.elements[1])
+        return std::unexpected(Error::invalid_input);
+    for (unsigned body = 0; body < 2; ++body) {
+        const auto jac = element_map(study, body);
+        if (!jac) return std::unexpected(jac.error());
+        const auto eigen = element_spectrum(*jac, covariance[body]);
+        if (!eigen) return std::unexpected(eigen.error());
+        auto& object = audit.objects[body];
+        object.original_eigenvalues = object.adjusted_eigenvalues = eigen->values;
+        object.evaluated = true;
+        if (policy == strict && eigen->values.front() <= 0.)
+            return std::unexpected(Error::covariance);
+        for (unsigned j = 0; j < 6; ++j) {
+            auto& variance = object.adjusted_eigenvalues[j];
+            if (variance < 0.) {
+                variance = 0.;
+                ++object.clipped;
+            }
+            const double sigma = std::sqrt(variance);
+            for (unsigned i = 0; i < 6; ++i)
+                study.ensemble.factor[6 * body + i][6 * body + j] = eigen->axes[j][i] * sigma;
+        }
+    }
+    return study;
+}
+
 std::expected<Study, Error> equinoctial(Study study, std::array<bool, 2> change) noexcept {
     if (auto status = validate(study); !status) return std::unexpected(status.error());
     if (study.dynamics != Dynamics::two_body && study.dynamics != Dynamics::alternate)
         return std::unexpected(Error::invalid_input);
-    const auto mu = study.ensemble.window.mu_m3_s2;
     const auto factor = study.ensemble.factor;
     for (unsigned k = 0; k < 2; ++k)
         if (change[k]) {
-            if (study.elements[k]) return std::unexpected(Error::invalid_input);
-            const auto& state = study.ensemble.nominal[k];
-            const double radius = norm(state.position_m);
-            if (!std::isnormal(radius) ||
-                !(2. / radius > dot(state.velocity_mps, state.velocity_mps) / mu))
-                return std::unexpected(Error::unsupported_orbit);
-            const auto mean = hall::detail::orbit_elements(state, mu);
-            if (!mean) return std::unexpected(Error::unsupported_orbit);
-            auto forward = hall::detail::cartesian(*mean, 0., mu);
-            if (!forward) return std::unexpected(Error::no_convergence);
-            auto inverse = hall::detail::inverse(forward->jacobian);
-            if (!inverse) return std::unexpected(Error::numerical_range);
-            study.elements[k] = Elements{mean->values, mean->pole};
+            const auto inverse = element_map(study, k);
+            if (!inverse) return std::unexpected(inverse.error());
             for (unsigned i = 0; i < 6; ++i)
                 for (unsigned j = 0; j < 12; ++j) {
                     double value = 0.;

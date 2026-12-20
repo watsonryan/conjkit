@@ -43,6 +43,7 @@ Read CSV, OEM and KVN OCM recursively. Pair A.csv with A_cov.csv by filename.
   --independent               Assert independent state errors for local 2D Pc
   --compute-pc MODE           when_available (default), required or never
   --pc-method NAME            disk (default), elrod, foster or principal_circle
+  --covariance-policy NAME    cara (method defaults) or strict (no clipping)
   --min-speed-mps V           Minimum relative speed for Pc (default 1 m/s)
   --jobs N --progress         Search workers (default 1) and progress on stderr
   --tile-s S                  Search partition duration (default 600 s, minimum 1 s)
@@ -119,7 +120,13 @@ Settings parse_settings(bool benchmark, std::span<const std::string> args) {
             compute = value();
         else if (key == "--pc-method")
             method = value();
-        else if (key == "--min-speed-mps")
+        else if (key == "--covariance-policy") {
+            const auto& policy = value();
+            if (policy == "strict")
+                o.request.covariance_policy = pc::CovariancePolicy::strict;
+            else if (policy != "cara")
+                fail(2, "--covariance-policy must be cara or strict");
+        } else if (key == "--min-speed-mps")
             o.request.minimum_speed_mps = field().real(true);
         else if (key == "--radius-m")
             s.radius = field().real(true);
@@ -191,6 +198,8 @@ void describe(bool benchmark, const Object& summary) {
                   << show("events") << " local minima, " << show("pc_available") << " with Pc\n"
                   << show("unavailable_intervals") << " unavailable intervals, "
                   << show("unresolved") << " unresolved classifications\n";
+    if (!benchmark && show("pc_remediated") != "0")
+        std::cout << show("pc_remediated") << " Pc estimates used a projected variance floor\n";
     if (show("complete") == "false") std::cout << "Incomplete evidence. See --json for details.\n";
 }
 } // namespace

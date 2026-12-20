@@ -320,6 +320,13 @@ in Octave remains 1/3 at 0.1%. The independent
 integral follows the dominant encounter branch in these three messages.
 It cannot rule out distant crossings or certify physical accuracy.
 
+Replaying the three original CDMs after the covariance changes moved
+the native counts by at most 3.55 × 10⁻¹¹ relative to the
+[archived comparison](../validation/README.md#plot-the-archived-workbook-and-correlated-count-comparisons).
+Against the archived Octave counts, the signed differences on rows 52–54
+are −0.02002%, +0.29223% and +0.32615%. The updated conditioning leaves
+the two discrepancies above 0.1%.
+
 ## High-precision diagnostics
 
 The [ground review](Conjkit_Implementation_Plan.md#c10-final-comparison-inventory) compared Conjkit

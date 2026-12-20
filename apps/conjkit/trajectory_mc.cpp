@@ -63,8 +63,11 @@ std::vector<mc::Mode> read_modes(const json::Path& manifest, const Inputs& input
                 field.fail("expected a CSV column with the nominal time convention");
             auto& s = std::get<trajectory::NativeProduct>(data.data).segments.front();
             const auto& first = inputs.ledger.tracks()[role].arcs.front();
+            const auto profile = s.profile == trajectory::Profile::unspecified
+                                     ? inputs.ledger.request().default_profile
+                                     : s.profile;
             if (!s.covariances.empty() ||
-                (first.status == trajectory::Status::available && s.profile != first.profile))
+                (first.status == trajectory::Status::available && profile != first.profile))
                 field.fail(
                     "use the same position and velocity columns as the path, without covariance");
             mode[role] = std::move(s.samples);

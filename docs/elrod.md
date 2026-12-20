@@ -22,13 +22,16 @@ const auto result = conjkit::pc::elrod(plane, 1., {.order = 63});
 ```
 
 Check the returned `std::expected` before reading `probability`.
-The example gives about 0.0143617920381623. The default policy rejects
-a nonpositive radius or covariance eigenvalue. To impose a particular variance
-floor, pass `minimum_variance_m2`. For example, a floor of one ten-thousandth
-of a radius on the standard deviation corresponds to
-`(1e-4 * radius_m) * (1e-4 * radius_m)`. The result retains the original
-positive-definiteness flag, a separate repair flag and the actual conditioned
-moments. A repair changes the physical distribution.
+The example gives about 0.0143617920381623. The default policy leaves
+positive-definite planes unchanged. For a nonpositive eigenvalue,
+[CARA's Elrod helper](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Utils/RemediateCovariance2x2.m#L142-L206)
+tries standard deviation floors of 0.0001, 0.0003, 0.001, 0.003, 0.01
+and 0.03 times the combined radius, in order. Conjkit checks the scaled
+determinant with compensated products and uses the first positive-definite
+result. The variance floor in m² is the square of the selected standard
+deviation. Inspect `result->audit` for the before and after variances.
+See [covariance policy](pc.md#fixed-order-and-covariance-policy) for
+strict mode and explicit floors.
 
 ## Conditional integral
 

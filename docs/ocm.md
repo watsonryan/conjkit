@@ -44,7 +44,12 @@ radius. Use the radii and error model appropriate for your objects.
 - Use the state frame or frozen `RSW_INERTIAL` or `TNW_INERTIAL` covariance axes.
   At each sample, the first axis follows position (RSW) or velocity (TNW).
   The third follows position crossed with velocity. Conjkit rotates all
-  supplied covariance blocks before interpolation.
+  supplied covariance blocks before interpolation. Velocity errors are
+  components in the frozen axes, so the rotation has no frame-rate term.
+  For each block M, Conjkit computes λI + R(M − λI)Rᵀ with a scalar diagonal
+  shift λ. This preserves isotropic blocks exactly, including zero velocity
+  variance. The position–velocity block retains all nine entries. Rotation
+  does not clip eigenvalues.
 
 The reader implements this subset of [CCSDS 502.0-B-3, section 6](https://ccsds.org/Pubs/502x0b3e1.pdf)
 and the paired histories in the [TraCSS OCM specification, sections 5 and 7](https://space.commerce.gov/wp-content/uploads/2026/01/TraCSS_SE_SPEC_002_v2.1.pdf).

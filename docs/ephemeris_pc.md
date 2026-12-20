@@ -240,8 +240,10 @@ relative Gaussian for inward flux.
 Orbital OEM needs an absent mean interpolation declaration and synchronized
 original state and covariance anchors **within each object**. Grids may
 differ between objects. Asynchrony within one object or conflicting profiles
-give `Status::unsupported_interpolation`. Inserted ledger edges cannot
-supply anchors. Too few connected knots leave the segment unavailable
+give `Status::unsupported_interpolation`. Clipping the requested window
+retains up to three original neighbors on each side of its boundary
+brackets. Inserted ledger edges cannot supply anchors. Too few connected
+knots leave the segment unavailable
 even when the inner samples look remote. The Cartesian kinematic and
 knot-insertion checks do not cover this approximation.
 
@@ -250,6 +252,23 @@ states. `Orbital::tail_sigma` defaults to 12. Zero disables screening and
 may require more work. Relative chord, endpoint velocities and covariance
 traces suggest omissions. Near approach, inverse position covariance and
 velocity estimate timing with radius padding.
+
+At a source epoch the time search reads the original covariance. Between
+epochs, [StateCovInterp](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/Utils/StateCovInterpolation/StateCovInterp.m)
+selects five-point Lagrange covariance interpolation when the first
+velocity block of that stencil sums to zero. Otherwise it blends two
+transported covariances. Adjacent stencils can make different choices.
+`Report::search` counts these decisions. The rate integral always uses
+the transported brackets, as in [EphPc](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/EphemerisPc/src/EphPc.m#L1846-L1909).
+
+`Orbital::conditioning` defaults to `pc::CovariancePolicy::cara`. The
+position eigenvalue floor is `(1e-4 × radius_m)²` m². For nonpositive
+conditional variance in a surface-normal direction, use the inward
+component of nominal relative velocity, bounded below by zero.
+`Report::remediation` records the minimum eigenvalue, the floor, how many
+eigenvalues changed and how many angular evaluations used this limit.
+Repeated evaluations of a matrix count separately. The source covariances
+stay unchanged. Select `strict` to require the unmodified covariance.
 
 Before omitting a segment or tail, outward intervals enclose the five-knot
 Hermite positions. Each blend lies between its endpoint estimates. Every
@@ -309,6 +328,33 @@ Trial frequencies and one-sided limits remain separate. Initial occupancy
 can cause hits without entry. The interface accepts independent fixed-size
 trial minima. Internal CARA simulation archives are unsupported.
 
+## Seven-epoch crossing
+
+Run `python3 -B validation/ephemeris_reference.py "$CARA" "$b/test_ephemeris_pc" --crossing`
+with the pinned source and Octave. The [probe](../validation/crossing_probe.m)
+uses a 30 m transverse miss, 100 m/s relative speed, 5 m combined radius,
+isotropic position variances of 36 and 64 m², independent objects and
+zero position–velocity covariance. Knots at 0, 2, 4, 5, 6, 8 and 10 s span
+the requested 1–9 s interval. Closest approach is at 5 s.
+
+| Expected inward entries | Zero velocity variance | 10⁻⁶ m²/s² per axis per object |
+|---|---:|---:|
+| CARA default time and angular grids | 0.00170211256815 | 0.00170211315616 |
+| CARA rates on 161 uniform times over 4–6 s | 0.00169951026182 | 0.00169951084859 |
+| Same times, Gauss quadrature on each hemisphere | 0.00169973487832 | 0.00169973488646 |
+| Conjkit orbital transport | 0.00169973447975 | 0.00169973448506 |
+| Conjkit kinematic transport | 0.00169976729446 | 0.00169976729486 |
+
+The uniform grid spans ten standard deviations of along-track error
+on each side of the center. For zero velocity variance the change in time
+quadrature and limits reduces the reference count by 0.15289%. Splitting
+at the zero of the inward speed and changing angular quadrature increases
+that count by 0.01322%. The orbital count agrees with the resulting
+reference within 0.000024% in both cases. The kinematic zero-variance
+case also agrees with the independent Gaussian disk integral. These
+comparisons isolate quadrature and transport choices on this crossing.
+They do not establish the accuracy of either transport model on other paths.
+
 ## Reproducing the high-speed orbital example
 
 Set paths as in [validation](../validation/README.md). The
@@ -346,11 +392,11 @@ uniform-grid results within \(10^{-3}\) relative.
 | Expected entries | 0.0002558358919 | 0.0002577307724 | 0.0002558358366 | 2.16e-7 |
 | Independent union | 0.0002558118952 | 0.0002577063932 | 0.0002558118399 | 2.16e-7 |
 | Largest passage | 8.791485801e-5 | 8.821068763e-5 | 8.791493667e-5 | 8.95e-7 |
-| Minimum-rate integral | 0.0002553432836 | 0.0002571853196 | 0.0002552972657 | 1.80e-4 |
-| Maximum-rate integral | 0.0002562372381 | 0.0002581802886 | 0.0002562796396 | 1.65e-4 |
-| Interpolation spread | 2.354244907e-7 | 2.383190648e-7 | 2.353476119e-7 | 3.27e-4 |
+| Minimum-rate integral | 0.0002553432798 | 0.0002571853196 | 0.0002552972657 | 1.80e-4 |
+| Maximum-rate integral | 0.0002562372406 | 0.0002581802886 | 0.0002562796396 | 1.65e-4 |
+| Interpolation spread | 2.354246480e-7 | 2.383190648e-7 | 2.353476119e-7 | 3.27e-4 |
 
-The native count changed \(3.4\times10^{-13}\) relative on refinement.
+The native count changed \(6.95\times10^{-13}\) relative on refinement.
 Changing the source time grid and quadrature reduced the native count
 difference from about 0.74% to \(2.16\times10^{-7}\) relative. The
 uniform grid retains the source angular quadrature, overlap iteration

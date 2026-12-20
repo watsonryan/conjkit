@@ -26,9 +26,10 @@ using normal::tail;
  * @brief Validate inputs and rotate both moments into a common principal basis.
  * @param p Encounter plane with mean in meters and covariance in square meters.
  * @param radius Positive combined radius in meters.
+ * @param audit Selected spectrum when principal variances were clipped.
  * @return Principal-axis diagnostics with mass pending, or a geometry error.
  */
-Result axes(Plane p, double radius) noexcept {
+Result axes(Plane p, double radius, const CovarianceAudit* audit = nullptr) noexcept {
     const auto [mx, my] = p.mean_m;
     if (!std::isfinite(mx) || !std::isfinite(my) || !std::isfinite(p.xx_m2) ||
         !std::isfinite(p.xy_m2) || !std::isfinite(p.yy_m2) || !std::isfinite(radius) || radius <= 0)
@@ -45,8 +46,11 @@ Result axes(Plane p, double radius) noexcept {
     const double det = std::fma(x, y, -bb) + std::fma(-b, b, bb);
     if (det <= 0) return std::unexpected(Error::not_positive_definite);
     const double gap = std::hypot(x - y, 2 * b);
-    const double major = (x + y + gap) / 2.;
-    const double minor = det / major;
+    // Reconstructing a rotated plane can lose significant digits in its smaller
+    // variance. Preserve the selected spectrum at the quadrature range boundary.
+    const bool clipped = audit && audit->remediated;
+    const double major = clipped ? audit->adjusted_variances_m2[0] / scale : (x + y + gap) / 2.;
+    const double minor = clipped ? audit->adjusted_variances_m2[1] / scale : det / major;
     if (minor <= 1e-10 * major) return std::unexpected(Error::ill_conditioned);
 
     // Pick the better scaled of the two columns of A - lambda_min I.
@@ -75,7 +79,10 @@ Result axes(Plane p, double radius) noexcept {
         ay = std::abs(std::fma(c, my, -s * mx));
     }
     const double root = std::sqrt(scale);
-    const double sx = root * std::sqrt(major), sy = root * std::sqrt(minor);
+    const double sx =
+        clipped ? std::sqrt(audit->adjusted_variances_m2[0]) : root * std::sqrt(major);
+    const double sy =
+        clipped ? std::sqrt(audit->adjusted_variances_m2[1]) : root * std::sqrt(minor);
     if (!std::isfinite(ax) || !std::isfinite(ay) || radius / sy > 1e4 ||
         (ax - radius) / sx > tail || (ay - radius) / sy > tail)
         return std::unexpected(Error::numerical_range);
@@ -154,15 +161,18 @@ double integrate(const Chords& chords, unsigned panels) noexcept {
     return half * sum;
 }
 
-} // namespace
-
-Result disk(Plane plane, double radius_m) noexcept {
-    auto result = axes(plane, radius_m);
+/// @brief Integrate a disk using the validated principal geometry.
+/// @param plane Actual projected moments used for the isotropic check.
+/// @param radius_m Combined hard-body radius in meters.
+/// @param result Prepared axes, including any existing quadrature work.
+/// @return Disk mass or the cause of failure.
+Result integrate_disk(Plane plane, double radius_m, Result result) noexcept {
     if (!result) return result;
     const auto [sx, sy] = result->sigma_m;
     const auto [mx, my] = result->absolute_mean_m;
     const double r = radius_m / sy;
     if (plane.xx_m2 == plane.yy_m2 && plane.xy_m2 == 0 && mx == 0 && my == 0) {
+        result->refinement_delta = 0.;
         const double exponent = .5 * r * r;
         result->log_complement = -exponent;
         const double mass = -std::expm1(-exponent);
@@ -205,8 +215,11 @@ Result disk(Plane plane, double radius_m) noexcept {
                                                    : Error::numerical_range);
 }
 
-Result principal_square(Plane plane, double radius_m) noexcept {
-    auto result = axes(plane, radius_m);
+/// @brief Integrate independent principal marginals over a square.
+/// @param radius_m Half-width in meters.
+/// @param result Prepared principal geometry.
+/// @return Square mass or the cause of failure.
+Result integrate_square(double radius_m, Result result) noexcept {
     if (!result) return result;
     const auto [mx, my] = result->absolute_mean_m;
     if ((mx != 0 || my != 0) &&
@@ -215,16 +228,50 @@ Result principal_square(Plane plane, double radius_m) noexcept {
     const auto [sx, sy] = result->sigma_m;
     return finish(*result, interval(mx / sx, radius_m / sx) * interval(my / sy, radius_m / sy));
 }
+} // namespace
+
+Result disk(Plane plane, double radius_m) noexcept {
+    return integrate_disk(plane, radius_m, axes(plane, radius_m));
+}
+
+Result principal_square(Plane plane, double radius_m) noexcept {
+    return integrate_square(radius_m, axes(plane, radius_m));
+}
 
 /// @brief Match the disk area by changing the half-width before projecting.
 std::expected<Estimate, Error> principal_equal_area_square(Plane plane, double radius_m) noexcept {
     return principal_square(plane, radius_m * (std::sqrt(std::numbers::pi) * .5));
 }
+namespace {
+/// @brief Compute the principal variances without cancellation in the smaller magnitude root.
+/// @param p Supplied projected covariance in square meters.
+/// @return Major and minor variances, including a negative sign for an indefinite input.
+std::array<double, 2> spectrum(Plane p) noexcept {
+    if (p.xy_m2 == 0.) return {std::max(p.xx_m2, p.yy_m2), std::min(p.xx_m2, p.yy_m2)};
+    const auto maximum = std::max({std::abs(p.xx_m2), std::abs(p.xy_m2), std::abs(p.yy_m2)});
+    const double scale = std::scalbn(1., std::ilogb(maximum));
+    const double x = p.xx_m2 / scale, y = p.yy_m2 / scale, b = p.xy_m2 / scale;
+    const double bb = b * b;
+    const double det = std::fma(x, y, -bb) + std::fma(-b, b, bb);
+    const double trace = x + y;
+    const double gap = std::hypot(x - y, 2 * b);
+    if (trace >= 0.) {
+        const double major = .5 * (trace + gap);
+        return {major * scale, (det / major) * scale};
+    }
+    const double minor = .5 * (trace - gap);
+    return {(det / minor) * scale, minor * scale};
+}
+} // namespace
+
 /// @brief Check a scaled determinant and lift deficient variances only when requested.
 std::expected<Conditioned, Error> condition(Plane p, double floor) noexcept {
     if (!std::isfinite(p.mean_m[0]) || !std::isfinite(p.mean_m[1]) || !std::isfinite(p.xx_m2) ||
         !std::isfinite(p.xy_m2) || !std::isfinite(p.yy_m2) || !valid_floor(floor))
         return std::unexpected(Error::invalid_input);
+    const auto original = spectrum(p);
+    if (!std::isfinite(original[0]) || !std::isfinite(original[1]))
+        return std::unexpected(Error::numerical_range);
     const double maximum =
         std::max({std::abs(p.xx_m2), std::abs(p.xy_m2), std::abs(p.yy_m2), floor});
     if (maximum == 0) return std::unexpected(Error::not_positive_definite);
@@ -236,9 +283,9 @@ std::expected<Conditioned, Error> condition(Plane p, double floor) noexcept {
         return std::fma(q.xx_m2 / divisor, q.yy_m2 / divisor, -bb) + std::fma(-b, b, bb);
     };
     auto det = determinant(p, scale);
-    const bool positive = a > 0 && det > 0;
+    const bool positive = original[1] > 0.;
     if (!positive && floor == 0) return std::unexpected(Error::not_positive_definite);
-    const bool repair = floor > 0 && (!positive || (det / major) < floor / scale);
+    const bool repair = floor > 0 && original[1] < floor;
     if (repair) {
         if (major <= floor / scale) {
             p.xx_m2 = p.yy_m2 = floor;
@@ -256,7 +303,48 @@ std::expected<Conditioned, Error> condition(Plane p, double floor) noexcept {
         det = determinant(p, scale);
     }
     if (!std::isfinite(det) || det <= 0) return std::unexpected(Error::numerical_range);
-    return Conditioned{p, positive, repair};
+    CovarianceAudit audit{original,  original,
+                          floor,     positive,
+                          repair,    floor > 0. ? CovariancePolicy::cara : CovariancePolicy::strict,
+                          floor > 0.};
+    if (repair)
+        for (auto& variance : audit.adjusted_variances_m2)
+            variance = std::max(floor, variance);
+    return Conditioned{p, positive, repair, audit};
+}
+
+std::expected<Conditioned, Error> condition(Plane p, double radius, Conditioning method,
+                                            CovariancePolicy policy, double floor) noexcept {
+    if (!(radius > 0.) || !std::isfinite(radius) || !valid_policy(policy, floor) ||
+        method > Conditioning::elrod)
+        return std::unexpected(Error::invalid_input);
+    if (policy == CovariancePolicy::strict || floor > 0.) return condition(p, floor);
+
+    const auto raw = condition(p);
+    if (!raw && raw.error() != Error::not_positive_definite) return raw;
+    if (method == Conditioning::principal && !raw && !(spectrum(p)[0] > 0.))
+        return std::unexpected(Error::not_positive_definite);
+    if (method == Conditioning::elrod && raw) {
+        auto unchanged = *raw;
+        unchanged.audit.policy = policy;
+        return unchanged;
+    }
+    // PcElrod retries only when the repaired covariance cannot be factored. The other
+    // algorithms apply the first threshold even to positive but narrow distributions.
+    constexpr std::array factors{1.e-4, 3.e-4, 1.e-3, 3.e-3, 1.e-2, 3.e-2};
+    for (double factor : factors) {
+        const double sigma = factor * radius;
+        const double threshold = sigma * sigma;
+        if (!std::isfinite(threshold)) return std::unexpected(Error::numerical_range);
+        auto adjusted = condition(p, threshold);
+        if (adjusted) {
+            adjusted->audit.policy = policy;
+            adjusted->audit.explicit_floor = false;
+            return adjusted;
+        }
+        if (method != Conditioning::elrod) return adjusted;
+    }
+    return std::unexpected(Error::numerical_range);
 }
 
 namespace {
@@ -288,16 +376,17 @@ std::expected<PrincipalEstimate, Error> principal_circle(Plane p, double radius,
                                                          PrincipalOptions options) noexcept {
     const int mode = options.mode;
     if (!options.valid()) return std::unexpected(Error::invalid_input);
-    const auto c = condition(p, options.minimum_variance_m2);
+    const auto c = condition(p, radius, Conditioning::principal, options.covariance_policy,
+                             options.minimum_variance_m2);
     if (!c) return std::unexpected(c.error());
     p = c->plane;
     if (mode < PrincipalOptions::min_disk_mode) {
-        auto square =
-            mode == 0 ? principal_equal_area_square(p, radius) : principal_square(p, radius);
+        const double width = mode == 0 ? radius * (std::sqrt(std::numbers::pi) * .5) : radius;
+        auto square = integrate_square(width, axes(p, width, &c->audit));
         if (!square) return std::unexpected(square.error());
         return PrincipalEstimate{*square, *c, mode, mode, false, false};
     }
-    auto e = axes(p, radius);
+    auto e = axes(p, radius, &c->audit);
     if (!e) return std::unexpected(e.error());
     const double m = e->absolute_mean_m[0], sigma = e->sigma_m[0];
     const bool clip =
@@ -314,9 +403,8 @@ std::expected<PrincipalEstimate, Error> principal_circle(Plane p, double radius,
         }
     }
     if (mode > 1 && !options.adaptive_fallback) return std::unexpected(Error::no_convergence);
-    auto adaptive = disk(p, radius);
+    auto adaptive = integrate_disk(p, radius, e);
     if (!adaptive) return std::unexpected(adaptive.error());
-    adaptive->evaluations += e->evaluations;
     return PrincipalEstimate{*adaptive, *c, mode, 1, mode > 1, clip};
 }
 } // namespace conjkit::pc

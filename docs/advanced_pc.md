@@ -51,6 +51,12 @@ Verify that relative motion is nearly straight and position covariance
 nearly constant during the pass. Satisfying the default 1 m/s speed
 threshold alone cannot establish these conditions.
 
+The default `--covariance-policy cara` applies [method-specific variance
+floors](pair_screen.md). Check `covariance.remediated` before interpreting
+a difference between methods as quadrature error. Clipping changes the
+distribution used by the integral. The original eigenvalues and adjusted
+values are in m². `--covariance-policy strict` disables clipping.
+
 `auto` prefers the [adaptive disk integral](pc.md), which also has a
 closed form for a centered isotropic Gaussian. If it fails, the first
 successful calculation in the order [Elrod](elrod.md), [Foster](foster.md)
@@ -151,6 +157,15 @@ inward flux on the supplied trajectories, with an initial step of at most
 at each end of both objects' covariance brackets. A 3×3 matrix leaves
 velocity covariance and position–velocity cross-covariance unknown.
 Explicit zeros in a 6×6 matrix declare zero values for those entries.
+
+Use `--method ephemeris --ephemeris-model cara` for the orbital calculation.
+Each continuous arc needs at least five synchronized Cartesian states and
+6×6 covariances per object, with no conflicting interpolation declaration.
+The supplied states define the mean motion, including any maneuvers. A
+two-body state transition transports the **covariance** between samples.
+The JSON record `analysis.ephemeris.covariance` counts search interpolation
+choices, eigenvalue changes and directional velocity limits. A failed
+orbital calculation leaves the count unavailable.
 
 If both objects have only 3×3 covariances, use the following command
 only when the [position-only error model](ephemeris_pc.md#position-only-error-model)

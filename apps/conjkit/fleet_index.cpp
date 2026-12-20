@@ -190,7 +190,8 @@ void refine(const Settings& settings, std::span<const Source> roster, const Entr
                  std::string(e.pc_reason),
                  e.states,
                  e.covariances,
-                 p.radius && q.radius ? std::optional{*p.radius + *q.radius} : std::nullopt});
+                 p.radius && q.radius ? std::optional{*p.radius + *q.radius} : std::nullopt,
+                 e.covariance_audit});
     }
     if (!issue.empty()) {
         ++batch.unresolved;

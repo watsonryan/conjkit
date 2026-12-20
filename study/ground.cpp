@@ -230,6 +230,9 @@ std::expected<Binding, Error> bind_request(const Request& r) {
     const auto selected = archive.contains(r.selected) ? archive.at(r.selected) : nullptr;
     if (!bytes || !inventory || !r.nominal.protected_id || !r.nominal_id || !r.pairs_per_job ||
         !selected || !selected->receipt.record.received_at ||
+        p.velocity_check < multistep::VelocityCheck::none ||
+        p.velocity_check > multistep::VelocityCheck::diagonal_and_cross ||
+        !pc::valid_policy(p.covariance_policy) ||
         *selected->receipt.record.received_at > r.run.cutoff || !p.max_samples ||
         !(p.planning.planning_pc > 0 && p.planning.planning_pc <= 1 && p.post_limit > 0 &&
           p.post_limit <= 1))
@@ -284,6 +287,8 @@ std::expected<Binding, Error> bind_request(const Request& r) {
     }
     out.word(p.reduction);
     out.word(p.integral);
+    out.word(p.velocity_check);
+    out.word(p.covariance_policy);
     out.word(p.dependence.index());
     if (auto cross = std::get_if<hall::Matrix6>(&p.dependence))
         for (const auto& row : *cross)
@@ -713,6 +718,8 @@ std::expected<Result, Error> replay(const Request& r, const Review& v) {
     }
     multistep::Options options{};
     options.plan.recompute = true;
+    options.velocity_check = r.policy.velocity_check;
+    options.covariance_policy = r.policy.covariance_policy;
     options.plan.reduction = r.policy.reduction;
     options.plan.integral = r.policy.integral;
     options.orbit.max_samples = r.policy.max_samples;

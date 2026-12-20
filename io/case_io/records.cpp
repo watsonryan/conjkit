@@ -156,6 +156,13 @@ std::string assessment(const std::string& policy, std::optional<std::int64_t> ep
                     floor = real(options["minimum_variance_m2"]);
                 if (floor < 0.) fail(3, "negative variance floor");
             }
+            if (r.HasMember("covariance")) {
+                const auto& audit = field(r, "covariance");
+                if (boolean(audit, "remediated")) {
+                    floor = real(field(audit, "floor_m2"));
+                    if (!(floor > 0.)) fail(3, "invalid applied variance floor");
+                }
+            }
             const auto id = digest::sha256(
                 list({q(str(r, "scenario")), q(str(r, "primary")), q(str(r, "secondary")),
                       q(str(r, "pair_digest")), dump(field(r, "visit")),

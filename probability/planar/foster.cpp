@@ -28,9 +28,11 @@ constexpr double normalizer = std::numbers::inv_sqrtpi / std::numbers::sqrt2;
  * @param p Mean and covariance in a common orthonormal basis.
  * @param radius Combined radius in meters.
  * @param options Requested shape and zero-miss behavior.
+ * @param audit Selected principal variances for a remediated plane.
  * @return Validated geometry with probability pending or a failure reason.
  */
-Result geometry(Plane p, double radius, FosterOptions options) noexcept {
+Result geometry(Plane p, double radius, FosterOptions options,
+                const CovarianceAudit& audit) noexcept {
     const auto [mx, my] = p.mean_m;
     const auto region = options.region;
     if (!std::isfinite(mx) || !std::isfinite(my) || !std::isfinite(p.xx_m2) ||
@@ -56,8 +58,12 @@ Result geometry(Plane p, double radius, FosterOptions options) noexcept {
     const double scale = std::scalbn(1., std::ilogb(largest));
     const double x = p.xx_m2 / scale, y = p.yy_m2 / scale, b = p.xy_m2 / scale;
     const double bb = b * b;
-    const double det = std::fma(x, y, -bb) + std::fma(-b, b, bb);
-    const double major = (x + y + std::hypot(x - y, 2 * b)) / 2;
+    // Keep the floor exactly when rotating a narrow distribution into the miss basis.
+    const auto& variances = audit.adjusted_variances_m2;
+    const double major =
+        audit.remediated ? variances[0] / scale : (x + y + std::hypot(x - y, 2 * b)) / 2;
+    const double det = audit.remediated ? major * (variances[1] / scale)
+                                        : std::fma(x, y, -bb) + std::fma(-b, b, bb);
     if (det <= 1e-10 * major * major) return std::unexpected(FosterError::covariance);
 
     // Use the larger diagonal as a pivot. This expresses the projected
@@ -74,7 +80,8 @@ Result geometry(Plane p, double radius, FosterOptions options) noexcept {
     const double width = region == FosterRegion::equal_area_square
                              ? radius * (std::sqrt(std::numbers::pi) * .5)
                              : radius;
-    const double minor_sigma = std::sqrt(scale) * std::sqrt(det / major);
+    const double minor_sigma =
+        audit.remediated ? std::sqrt(variances[1]) : std::sqrt(scale) * std::sqrt(det / major);
     if (!std::isfinite(distance) || width / minor_sigma > 1e4 ||
         (distance - width) / sigma_x >= tail || width / sigma_x == 0 ||
         width / conditional_sigma == 0)
@@ -226,11 +233,12 @@ Result foster(Plane plane, double radius_m, FosterOptions options) noexcept {
     const double tolerance = options.relative_tolerance;
     if (!FosterOptions::valid_tolerance(tolerance))
         return std::unexpected(FosterError::invalid_input);
-    const auto c = condition(plane, options.minimum_variance_m2);
+    const auto c = condition(plane, radius_m, Conditioning::foster, options.covariance_policy,
+                             options.minimum_variance_m2);
     if (!c)
         return std::unexpected(c.error() == Error::invalid_input ? FosterError::invalid_input
                                                                  : FosterError::covariance);
-    auto result = geometry(c->plane, radius_m, options);
+    auto result = geometry(c->plane, radius_m, options, c->audit);
     if (!result) return result;
     const double w = result->half_width_m;
     const double sx = result->sigma_x_m, sy = result->conditional_sigma_m;
@@ -254,6 +262,7 @@ Result foster(Plane plane, double radius_m, FosterOptions options) noexcept {
             result->conditioned = c->plane;
             result->positive_definite = c->positive_definite;
             result->remediated = c->remediated;
+            result->audit = c->audit;
             const double area =
                 (mass * std::max(sx, sy)) * std::min(sx, sy) * (2 * std::numbers::pi);
             if (std::isnormal(area)) result->integral_m2 = area;

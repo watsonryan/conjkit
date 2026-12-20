@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "screen.hpp"
+#include "covariance_json.hpp"
 #include "viewer.hpp"
 #include <algorithm>
 #include <iostream>
@@ -168,11 +169,13 @@ std::string serialize(const Options& options, const Inputs& inputs,
         if (!options.pc_command) {
             row["pc"] = v.pc ? number(v.pc->value) : "null";
             row["pc_reason"] = v.pc ? "null" : q(v.pc_reason);
+            row["covariance"] = covariance_json(v.covariance);
         } else {
             json::List estimates;
             for (const auto& e : v.estimates)
                 estimates.push_back(obj({{"method", q(method_id(e.method))},
                                          {"pc", e.pc ? number(e.pc->value) : "null"},
+                                         {"covariance", covariance_json(e.covariance)},
                                          {"reason", e.pc ? "null" : q(e.reason)}}));
             row["estimates"] = json::list(estimates);
         }
@@ -228,6 +231,7 @@ std::string serialize(const Options& options, const Inputs& inputs,
         {"time_tolerance_s", number(req.refinement.tolerance_s)},
         {"visits", json::list(visits)},
         {"gaps", json::list(gaps)}};
+    data["covariance_policy"] = q(policy_name(req.covariance_policy));
     if (!options.pc_command) {
         data["pc_method"] = req.method ? q(method_id(*req.method)) : "null";
     } else {
@@ -283,6 +287,8 @@ std::string csv(const Options& o, const Inputs& inputs, const ps::Result& r,
            "m,vx_mps,vy_mps,vz_mps,"
            "speed_mps,radial_m,transverse_m,normal_m,pc_method,pc,pc_reason";
     if (sampled) out << ",hits,trials,seed,confidence,lower,upper";
+    out << ",covariance_policy,positive_definite,remediated,floor_m2,original_major_m2,"
+           "original_minor_m2,adjusted_major_m2,adjusted_minor_m2";
     out << '\n';
     const auto bounds = [&](const auto& w) {
         if (w)
@@ -323,18 +329,28 @@ std::string csv(const Options& o, const Inputs& inputs, const ps::Result& r,
         out << ',';
     };
     const auto write = [&](const ps::Visit& v, std::optional<ps::Method> method,
-                           const std::optional<CollisionProbability>& pc, std::string_view why) {
+                           const std::optional<CollisionProbability>& pc, std::string_view why,
+                           const std::optional<pc::CovarianceAudit>& audit) {
         geometry(v);
         if (method) out << method_id(*method);
         out << ',';
         if (pc) out << number(pc->value);
-        out << ',' << why << (sampled ? ",,,,,," : "") << '\n';
+        out << ',' << why << (sampled ? ",,,,,," : "");
+        if (audit) {
+            out << ',' << policy_name(audit->policy) << ',' << flag(audit->positive_definite) << ','
+                << flag(audit->remediated) << ',' << number(audit->floor_m2);
+            for (const auto& values : {audit->original_variances_m2, audit->adjusted_variances_m2})
+                out << ',' << number(values[0]) << ',' << number(values[1]);
+        } else
+            out << ",,,,,,,,";
+        out << '\n';
     };
     for (const auto& v : r.visits) {
         ++index;
-        if (v.estimates.empty() && !sampled) write(v, o.request.method, v.pc, v.pc_reason);
+        if (v.estimates.empty() && !sampled)
+            write(v, o.request.method, v.pc, v.pc_reason, v.covariance);
         for (const auto& e : v.estimates)
-            write(v, e.method, e.pc, e.reason);
+            write(v, e.method, e.pc, e.reason, e.covariance);
         if (sampled) {
             geometry(v);
             const auto& mc = extra["local"][index - 1]["monte_carlo"];
@@ -350,7 +366,7 @@ std::string csv(const Options& o, const Inputs& inputs, const ps::Result& r,
                 out << ',' << json::dump(mc["interval"][0]) << ',' << json::dump(mc["interval"][1]);
             else
                 out << ",,";
-            out << '\n';
+            out << ",,,,,,,,\n";
         }
     }
     return out.str();
@@ -408,17 +424,24 @@ void print(const Options& o, const Inputs& inputs, const ps::Result& r, bool com
         if (v.velocity_mps)
             out << "  Relative velocity " << vector_json(v.velocity_mps) << " m/s\n";
         const auto estimate = [&](ps::Method method, const std::optional<CollisionProbability>& pc,
-                                  std::string_view why) {
+                                  std::string_view why,
+                                  const std::optional<pc::CovarianceAudit>& audit) {
             out << "  Pc (" << method_id(method) << ") ";
             if (pc)
                 out << pc->value;
             else
                 out << "unavailable (" << why << ")";
+            if (audit && audit->remediated)
+                out << "   variance floor " << number(audit->floor_m2)
+                    << " m², principal variances [" << number(audit->original_variances_m2[0])
+                    << ", " << number(audit->original_variances_m2[1]) << "] to ["
+                    << number(audit->adjusted_variances_m2[0]) << ", "
+                    << number(audit->adjusted_variances_m2[1]) << "] m²";
             out << '\n';
         };
-        if (o.request.method) estimate(*o.request.method, v.pc, v.pc_reason);
+        if (o.request.method) estimate(*o.request.method, v.pc, v.pc_reason, v.covariance);
         for (const auto& e : v.estimates)
-            estimate(e.method, e.pc, e.reason);
+            estimate(e.method, e.pc, e.reason, e.covariance);
     }
 }
 } // namespace

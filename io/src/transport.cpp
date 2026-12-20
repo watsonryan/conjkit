@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/io/transport.hpp>
+#include "../../core/frozen_rotation.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -142,14 +143,21 @@ Prepared<void> orientation(const Rotation& t, OffsetTable table) noexcept {
 /**
  * @brief Check the dimensionless correlation Cholesky pivots.
  * @param p SI Cartesian or RTN covariance.
+ * @param allow_deterministic Accept zero velocity variance only with zero covariances.
  * @return Success or a shape, range or conditioning error.
  */
-Prepared<void> check_covariance(const Matrix6& p) noexcept {
+Prepared<void> check_covariance(const Matrix6& p, bool allow_deterministic = false) noexcept {
     Matrix6 l{};
     for (int i = 0; i < 6; ++i) {
+        if (allow_deterministic && i >= 3 && p[i][i] == 0.) {
+            for (int j = 0; j < 6; ++j)
+                if (p[i][j] != 0. || p[j][i] != 0.) return std::unexpected(E::invalid_covariance);
+            continue;
+        }
         if (!(p[i][i] > 0) || !std::isfinite(p[i][i]))
             return std::unexpected(E::invalid_covariance);
         for (int j = 0; j <= i; ++j) {
+            if (p[j][j] == 0.) continue;
             if (!std::isfinite(p[i][j]) || p[i][j] != p[j][i])
                 return std::unexpected(E::invalid_covariance);
             double x = i == j ? 1 : p[i][j] / std::sqrt(p[i][i]) / std::sqrt(p[j][j]);
@@ -196,22 +204,6 @@ Prepared<Matrix6> transform_covariance(const Matrix6& p, const Matrix3& r,
     return out;
 }
 
-/**
- * @brief Normalize without squaring the physical magnitude.
- * @param v Position, velocity or dimensionless direction.
- * @return Unit vector or a zero, nonfinite or degenerate state error.
- */
-Prepared<Vector> unit(Vector v) noexcept {
-    if (!finite(v)) return std::unexpected(E::invalid_state);
-    auto m = std::max({std::abs(v[0]), std::abs(v[1]), std::abs(v[2])});
-    if (m == 0) return std::unexpected(E::invalid_state);
-    for (auto& x : v)
-        x /= m;
-    auto length = std::sqrt(dot(v, v));
-    for (auto& x : v)
-        x /= length;
-    return v;
-}
 } // namespace
 
 Prepared<Instant> resolve(Utc utc, OffsetTable table,
@@ -257,22 +249,29 @@ Prepared<Cartesian> transport(const Cartesian& input, const Rotation& t,
     return output;
 }
 
-Prepared<Cartesian> inertial_cartesian(const CdmObject& object, Instant epoch) noexcept {
+Prepared<Cartesian> inertial_cartesian(const CdmObject& object, Instant epoch,
+                                       bool allow_deterministic) noexcept {
     if (!inertial(object.frame)) return std::unexpected(E::invalid_frame);
-    auto r = unit(object.state.position_m), v = unit(object.state.velocity_m_s);
-    if (!r || !v) return std::unexpected(E::invalid_state);
-    auto normal = cross(*r, *v);
-    if (dot(normal, normal) <= 1e-16) return std::unexpected(E::ill_conditioned);
-    auto n = *unit(normal);
-    auto along = cross(n, *r);
-    Matrix3 basis{};
-    for (int k = 0; k < 3; ++k)
-        basis[k] = {(*r)[k], along[k], n[k]};
+    const auto& [r, v] = object.state;
+    if (!finite(r) || !finite(v) || r == Vector{} || v == Vector{})
+        return std::unexpected(E::invalid_state);
+    using namespace encounter::detail;
+    const auto basis = frozen_rotation(r, v, FrozenFrame::rsw);
+    if (!basis) return std::unexpected(E::ill_conditioned);
     Cartesian result{object.frame, epoch, object.state, {}};
     if (object.covariance_si) {
-        auto matrix = transform_covariance(*object.covariance_si, basis, {});
-        if (!matrix) return std::unexpected(matrix.error());
-        result.covariance = *matrix;
+        const auto& source = *object.covariance_si;
+        if (auto ok = check_covariance(source, allow_deterministic); !ok)
+            return std::unexpected(ok.error());
+        result.covariance = frozen_covariance(source, *basis);
+        if (!result.covariance) return std::unexpected(E::range);
+        // An orthogonal rotation preserves rank. A source null axis can rotate away
+        // from a coordinate axis, so the result cannot pass a full-rank Cholesky check.
+        const bool singular = source[3][3] == 0. || source[4][4] == 0. || source[5][5] == 0.;
+        if (!singular) {
+            if (auto ok = check_covariance(*result.covariance); !ok)
+                return std::unexpected(ok.error());
+        }
     }
     return result;
 }
