@@ -6,9 +6,12 @@
 
 # conjkit
 
-Conjkit is a standalone C++23 library for satellite conjunction assessment.
-It screens trajectories for close approaches, estimates collision probability
-(Pc) and compares planned and reconstructed trajectories against the same catalog.
+Conjkit is a standalone C++23 library for satellite conjunction assessment
+with an optional command-line tool. It screens trajectories for close approaches,
+estimates collision probability (Pc) and compares planned and reconstructed
+trajectories against the same catalog.
+
+[Run the examples](#build-and-run) · [Read a CDM](#read-a-cdm) · [Run a YAML study](#run-a-yaml-study) · [Use Conjkit in C++](#use-the-installed-package)
 
 **Ground research only.** Each result applies to the supplied trajectories,
 uncertainty model and time window. Conjkit cannot authorize a maneuver.
@@ -17,45 +20,129 @@ NASA CARA and the [roadmap](docs/roadmap.md) for other limits.
 
 ## Build and run
 
-Use CMake 3.23 or newer, a C++23 compiler with `std::expected` and IEEE
-binary64. The default library builds offline without third-party packages
-or external datasets. The [optional CLI](docs/study.md#build-the-optional-application)
-can use installed parsers or download pinned sources.
+Use CMake 3.23 or newer and a C++23 toolchain with `std::expected` and
+IEEE binary64. These commands use a macOS or Linux shell and a
+single-configuration generator such as Unix Makefiles or Ninja.
+
+```sh
+git clone https://github.com/watsonryan/conjkit.git
+cd conjkit
+```
+
+Run the remaining commands from this directory. For the command-line tool
+alone, skip to [Run a YAML study](#run-a-yaml-study).
+
+### Run the C++ examples
+
+The default build produces libraries and tests. Install the libraries
+locally in `stage/` and build the example programs against them. This
+works offline with the included data.
 
 ```sh
 cmake --preset release
-cmake --build --preset release
-ctest --preset release
+cmake --build --preset release --parallel 3
 cmake --install build/presets/release --prefix "$PWD/stage"
-cmake -S examples/quickstart -B build/quickstart -DCMAKE_PREFIX_PATH="$PWD/stage"
-cmake --build build/quickstart
-build/quickstart/quickstart
+cmake -S examples -B build/examples -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$PWD/stage"
+cmake --build build/examples --parallel 3
+build/examples/bin/quickstart
 ```
 
-The [quickstart](examples/quickstart/quickstart.cpp) prints a zero miss
-distance and Pc = 0.393469340287. The two tracks cross at the input epoch.
-Each object has independent isotropic Gaussian position errors with
-variance 0.5 m² per axis. For a 1 m combined radius the exact disk
-probability is 1 − exp(−1/2).
+Expected [quickstart](examples/quickstart/quickstart.cpp) output
 
-Use [the installed examples](examples/README.md) to try a CDM, screen a
-catalog or compare trajectories with maneuvers already applied.
+```text
+Miss (m) = 0
+Pc = 0.393469340287
+```
 
-Use the same [preset](CMakePresets.json) for configure, build and test.
-Choose `debug`, `release`, `relwithdebinfo` or `minsizerel` for the library.
-`cli` and `validation` add the application or reference drivers to Release.
-`asan` and `ubsan` use Clang or GCC with debug symbols. `flight` builds
-only the restricted reporting profile.
+The tracks cross at the input epoch. Each object has independent isotropic
+Gaussian position errors with variance 0.5 m² per axis. For a 1 m combined
+radius the exact disk probability is 1 − exp(−1/2).
 
-Each preset uses `build/presets/<name>` and defaults to four build jobs
-and two test jobs. Override either limit with `--parallel N`. Set local
-compiler and package paths in the ignored `CMakeUserPresets.json`.
+| Try another [example](examples/README.md) | Command | What to check |
+| --- | --- | --- |
+| Assess a synthetic Conjunction Data Message (CDM) | `build/examples/bin/conjunction examples/synthetic.cdm` | Miss distance 137 m, reported Pc 10⁻⁴, disk Pc ≈ 7.34 × 10⁻⁵ |
+| Screen a catalog | `build/examples/bin/fleet_study` | Both alternatives introduce an encounter with object 3 at 8 s |
+| Compare supplied trajectories | `build/examples/bin/maneuver_comparison` | Two A–B visits disappear and one A–C visit appears |
+| Estimate Pc with Monte Carlo sampling | `build/examples/bin/monte_carlo` | The 95% interval contains the exact Pc |
+| Plot the inward crossing rate | `build/examples/bin/orbital_study --svg > build/crossings.svg` | Open `build/crossings.svg` in a browser |
+
+## Read a CDM
+
+The `conjunction` example checks results specific to the bundled message.
+For your own CDM, build the [JSON exporter](examples/encounter_view.cpp)
+against the [library installed in `stage/`](#run-the-c-examples). It
+reads one key-value notation (KVN) message from standard input.
+
+```sh
+cmake -S examples/encounter_view -B build/view -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$PWD/stage"
+cmake --build build/view --target encounter_view --parallel 2
+build/view/encounter_view --independent --tai-minus-utc 37 --radius-m 30 \
+  < examples/synthetic.cdm > build/encounter.json
+```
+
+In `build/encounter.json`, expect `status` to be `present`, `miss_m` to be
+137 and `pc` to be about 7.34 × 10⁻⁵. The sample assumes independent
+errors, TAI − UTC of 37 s at closest approach and a 30 m combined
+hard-body radius.
+
+When replacing the input file, set the error model, time offset and
+radius for that encounter. Omit `--radius-m` to use the message's radius
+if present. See the [viewer guide](examples/encounter_view/README.md) for
+input requirements, a 3D view and SciencePlots figures.
+
+## Run a YAML study
+
+From the [repository root](#build-and-run), build the `conjkit` executable
+with the `cli` preset. It requires Python 3.9 or newer for tests and
+sample generation. On the first run, CMake downloads
+[pinned yaml-cpp and RapidJSON sources](cmake/dependencies/fetch.cmake).
+For installed parsers, see [offline setup](docs/study.md#build-the-optional-application).
+
+```sh
+cmake --preset cli -DCONJKIT_DEPENDENCIES=FETCH
+cmake --build --preset cli --target conjkit_cli --parallel 2
+cli=build/presets/cli/conjkit
+"$cli" --help
+```
+
+Generate a synthetic catalog, compare two trajectories, check the saved
+results against the sample reference and render an offline HTML report.
+Run these commands in the same shell. Each run and report needs a new
+output directory.
+
+```sh
+work=$(mktemp -d)
+python3 -B tests/study/fixtures/build_cases.py --out "$work/cases"
+"$cli" validate "$work/cases/transfer.yaml" --json
+"$cli" run "$work/cases/transfer.yaml" --out "$work/run"
+"$cli" verify "$work/run" --reference "$work/cases/transfer.reference.json" --json
+"$cli" render "$work/run" --out "$work/report"
+echo "$work/report/index.html"
+```
+
+The sample run reports `"complete":true` and `"rows":7`. Verification
+reports `"passed":true`. Open the printed path in a browser. On macOS,
+run `open "$work/report/index.html"`.
+
+In the 4 ms window, `burn_A` removes two A–B visits and introduces one
+A–C visit within the 5 m screening radius. The [expected entry count](docs/study.md)
+counts each inward crossing of the 1 m hard-body sphere. Pc measures
+the probability of at least one collision.
+
+For your own study, start with `$work/cases/transfer.yaml` and its
+[input files](docs/study.md#native-clients-and-input-contract). Paths
+resolve relative to the YAML file. Supply trajectories with maneuvers
+already applied. Use your own reference for `verify`, or skip that step
+if you have none. The [v1 schema](schemas/study-v1.schema.json) defines
+the accepted fields.
 
 ## Choose a workflow
 
 | Task | Start here |
 | --- | --- |
-| Compare supplied trajectories and generate offline HTML or PDF | [YAML study CLI](docs/study.md) · the example removes two visits with B and introduces one with C |
+| Compare supplied trajectories and generate offline HTML or PDF | [YAML studies](docs/study.md) · [Study figures](examples/encounter_view/README.md#plot-a-saved-v1-study) |
 | Explore a CDM, encounter geometry or fleet history | [Interactive viewer and SciencePlots figures](examples/encounter_view/README.md) |
 | Compute circular Pc from two states | [Local disk API](examples/quickstart/quickstart.cpp) · [separate projection and quadrature](examples/collision_probability/encounter_pc.cpp) |
 | Choose a probability or entry-count method | [Method comparison](docs/methods.md) · [automatic selection](docs/multistep.md) · [adapter inventory](docs/method_inventory.md) |
@@ -64,14 +151,49 @@ compiler and package paths in the ignored `CMakeUserPresets.json`.
 
 ## Use the installed package
 
-Set `CMAKE_PREFIX_PATH` to the installation prefix. Request just the
-components your application uses. CMake resolves their dependencies
-and rejects missing required components.
+After [installing Conjkit](#run-the-c-examples), create `my_app/` in the
+repository root. This example uses the projected mean (m) and covariance
+(m²) from [the sample CDM](#read-a-cdm) and a 30 m combined radius.
+Save it as `my_app/main.cpp`.
+
+```cpp
+#include <conjkit/pc.hpp>
+#include <iostream>
+
+int main() {
+    const conjkit::pc::Plane plane{
+        .mean_m = {0, -137}, .xx_m2 = 961, .xy_m2 = 0, .yy_m2 = 900};
+    const auto result = conjkit::pc::disk(plane, 30.0);
+    if (!result) {
+        std::cerr << conjkit::pc::error_name(result.error()) << '\n';
+        return 1;
+    }
+    std::cout << result->probability << '\n';
+}
+```
+
+Save this as `my_app/CMakeLists.txt`.
 
 ```cmake
-find_package(conjkit 0.4 CONFIG REQUIRED COMPONENTS probability)
-target_link_libraries(my_app PRIVATE conjkit::probability)
+cmake_minimum_required(VERSION 3.23)
+project(my_app LANGUAGES CXX)
+find_package(conjkit 0.4 CONFIG REQUIRED COMPONENTS pc)
+add_executable(my_app main.cpp)
+target_link_libraries(my_app PRIVATE conjkit::pc)
 ```
+
+From the Conjkit root, build against `stage/` and check for `7.33833e-05`.
+
+```sh
+cmake -S my_app -B build/my_app -DCMAKE_PREFIX_PATH="$PWD/stage"
+cmake --build build/my_app
+build/my_app/my_app
+```
+
+If your inputs are two states and covariances, use
+[`conjkit::probability`](examples/quickstart/quickstart.cpp) to project
+them into the encounter plane. Request the components your application
+uses. CMake resolves their dependencies and rejects missing required components.
 
 | Component | Use |
 | --- | --- |
@@ -84,8 +206,8 @@ target_link_libraries(my_app PRIVATE conjkit::probability)
 | `io` | [CDM and OEM readers](io/README.md), time conversion and covariance transport |
 
 Each [domain](cmake/domains.cmake) also exposes individual libraries.
-For a disk integral alone, link `conjkit::pc`. To support both profiles,
-request `COMPONENTS core OPTIONAL_COMPONENTS pc` and check `conjkit_pc_FOUND`
+To support both the host and restricted builds, request
+`COMPONENTS core OPTIONAL_COMPONENTS pc` and check `conjkit_pc_FOUND`
 before linking `conjkit::pc`.
 
 The [study service](study/execution.cpp) accepts a prepared C++ study
@@ -122,10 +244,7 @@ after upgrading. Conjkit provides no binary compatibility guarantee.
 <summary>Component and example directory</summary>
 
 ```sh
-cmake -S examples -B build/examples -DCMAKE_PREFIX_PATH="$PWD/stage"
-cmake --build build/examples --parallel 2
 build/examples/bin/ground_replay examples/synthetic.cdm
-build/examples/bin/orbital_study --svg > build/crossings.svg
 build/examples/bin/rate_study --csv > build/rates.csv
 build/examples/bin/replay_study --stress
 ```
@@ -156,6 +275,23 @@ build/examples/bin/replay_study --stress
 </details>
 
 ## Verification
+
+After [building the library and examples](#build-and-run), run both test suites.
+
+```sh
+ctest --preset release
+ctest --test-dir build/examples --output-on-failure
+```
+
+Use the same [preset](CMakePresets.json) for configure, build and test.
+Choose `debug`, `release`, `relwithdebinfo` or `minsizerel` for the library.
+`cli` and `validation` add the application or reference drivers to Release.
+`asan` and `ubsan` use Clang or GCC with debug symbols. `flight` builds
+only the restricted reporting profile.
+
+Each preset uses `build/presets/<name>` and defaults to four build jobs
+and two test jobs. Override either limit with `--parallel N`. Set local
+compiler and package paths in the ignored `CMakeUserPresets.json`.
 
 Generate a [numerical report](validation/README.md#portable-numerical-report)
 with a C++23 compiler and Python 3.9 or later. No external data is needed.
