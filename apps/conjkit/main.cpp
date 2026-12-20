@@ -5,6 +5,7 @@
  */
 #include "reports.hpp"
 #include "publication.hpp"
+#include "screen.hpp"
 #include <iostream>
 
 namespace conjkit::case_io {
@@ -17,6 +18,7 @@ namespace st = study;
 /// @return Command exit code.
 int invoke(const std::vector<std::string>& args) {
     const auto size = args.size();
+    if (size && args.front() == "screen") return pair::run(std::span(args).subspan(1));
     if (size == 2 && args[0] == "methods" && (args[1] == "--help" || args[1] == "--markdown")) {
         std::cout << reports::method_help(args[1] == "--markdown");
         return 0;
@@ -72,6 +74,8 @@ int invoke(const std::vector<std::string>& args) {
     }
     if (size == 1 && (args[0] == "--help" || args[0] == "-h")) {
         std::cout
+            << "conjkit screen --help     Screen two trajectories from CSV, OEM or a YAML pair "
+               "file\n"
             << "conjkit methods --help    List " << methods::registry().size()
             << " native and reference methods\n"
                "conjkit methods --json\nconjkit methods --markdown\n"

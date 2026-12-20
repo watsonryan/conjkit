@@ -1,0 +1,6 @@
+# @file B_cov.csv
+# @brief Synthetic isotropic position covariance for object B in GCRF.
+# @author Watson
+t_s,xx_m2,xy_m2,xz_m2,yy_m2,yz_m2,zz_m2
+0,64,0,0,64,0,64
+10,64,0,0,64,0,64

@@ -1,0 +1,174 @@
+/**
+ * @file pair_screen.cpp
+ * @brief Check two-track crossing brackets, physical contact and probability against analytic
+ * paths.
+ * @author Watson
+ */
+#include "reporting/check.hpp"
+#include <conjkit/pair_screen.hpp>
+#include <cmath>
+#include <numeric>
+
+namespace {
+using namespace conjkit;
+using namespace std::chrono_literals;
+namespace ps = pair_screen;
+namespace tr = trajectory;
+
+/// @brief Offset the sample times to expose loss of nanoseconds in absolute binary64 timestamps.
+/// @param seconds Elapsed whole seconds.
+/// @return TAI epoch on the fixture's time grid.
+constexpr Instant at(int seconds) {
+    return {1'800'000'000'034'567'890LL + 1'000'000'000LL * seconds};
+}
+
+/// @brief Perturb the source coverage and sampling while retaining an analytic solution.
+struct Setup {
+    double center{5.};                       ///< Time of the unconstrained minimum in seconds.
+    double speed{100.};                      ///< Relative speed along Z in m/s.
+    std::chrono::seconds spacing{10};        ///< Maximum source sample spacing.
+    tr::Profile profile{tr::Profile::cubic}; ///< Interpolation rule for both tracks.
+    bool invalid{};                   ///< Corrupt the velocity block of the secondary's covariance.
+    std::array<int, 2> first{0, 10};  ///< Primary covariance epochs in seconds.
+    std::array<int, 2> second{0, 10}; ///< Secondary covariance epochs in seconds.
+};
+
+/// @brief Build two tracks with relative position (miss, 0, speed(t - center)) in meters.
+/// @param miss Fixed displacement along X in meters.
+/// @param setup Motion and source stencils.
+/// @return Normalized tracks with unequal source grids and separate covariance stencils.
+tr::Ledger tracks(double miss, Setup setup = {}) {
+    tr::NativeProduct a, b;
+    a.object_id = "A";
+    b.object_id = "B";
+    for (auto* body : {&a, &b}) {
+        const bool second = body == &b;
+        auto& arc = body->segments.emplace_back();
+        arc.frame = ReferenceFrame::gcrf;
+        arc.profile = setup.profile;
+        for (int t : second ? std::vector{0, 3, 7, 10} : std::vector{0, 4, 10}) {
+            const Vec3 p{7.e6 + (second ? miss : 0.), 7500. * t,
+                         second ? setup.speed * (t - setup.center) : 0.};
+            const Vec3 v{0., 7500., second ? setup.speed : 0.};
+            arc.samples.push_back({at(t), {p, arc.profile == tr::Profile::linear ? Vec3{} : v}});
+        }
+        for (int t : second ? setup.second : setup.first) {
+            Covariance6 cov{};
+            for (unsigned k = 0; k < 3; ++k)
+                cov[k][k] = 7.5 + t;
+            if (setup.invalid && second) cov[5][5] = -1.;
+            arc.covariances.push_back({at(t), arc.frame, cov});
+        }
+    }
+    const auto bounds = digest::sha256("exact straight tracks");
+    const std::array pair{tr::NativeSource{a, 1, 1, {}, MotionBounds{0., 0.}, bounds},
+                          tr::NativeSource{b, 2, 1, {}, MotionBounds{0., 0.}, bounds}};
+    return tr::normalize(pair, {at(0), at(10), ReferenceFrame::gcrf, setup.spacing}).value();
+}
+
+/// @brief Check outward rounding and time resolution against a known crossing or minimum.
+/// @param time Computed time bracket.
+/// @param expected Analytic elapsed time in seconds.
+void bracket(const std::optional<TcaWindow>& time, double expected) {
+    CHECK(time);
+    if (!time) return;
+    const auto lo = time->earliest().tai_ns - at(0).tai_ns;
+    const auto hi = time->latest().tai_ns - at(0).tai_ns;
+    CHECK(lo <= expected * 1.e9 && expected * 1.e9 <= hi && hi - lo <= 2001);
+}
+} // namespace
+
+/// @brief Check screening and physical contact independently, including clipped and missing spans.
+/// @return Nonzero if any analytic or availability check fails.
+int main() {
+    ps::Request request{{80.}, HardBodyRadius{2.}, HardBodyRadius{3.}, ps::Method::disk, true};
+    const auto run = [&](const tr::Ledger& ledger) {
+        return ps::evaluate(ledger, request).value();
+    };
+    const auto displaced = tracks(30.);
+    const auto hit = run(displaced);
+    CHECK(hit.complete && hit.decision == ps::Decision::inside &&
+          hit.contact == ps::Decision::outside);
+    CHECK(hit.visits.size() == 1 && hit.visits[0].confirmed && hit.gaps.empty());
+    const auto& visit = hit.visits.at(0);
+    const double half = std::sqrt(80. * 80. - 30. * 30.) / 100.;
+    bracket(visit.entry, 5. - half);
+    bracket(visit.tca, 5.);
+    bracket(visit.exit, 5. + half);
+    CHECK(std::abs(visit.miss_m.value() - 30.) < 1.e-10);
+    CHECK(std::abs(visit.clearance_m.value() - 25.) < 1.e-10);
+    CHECK(visit.speed_mps == 100. && visit.velocity_mps == Vec3{0., 0., 100.});
+    const auto norm = std::hypot(7.e6, 37500.);
+    CHECK(visit.rtn_m && std::abs((*visit.rtn_m)[0] - 30. * 7.e6 / norm) < 1.e-9 &&
+          std::abs((*visit.rtn_m)[1] + 30. * 37500. / norm) < 1.e-8 &&
+          std::abs((*visit.rtn_m)[2]) < 1.e-4);
+
+    // At 5 s each marginal is 12.5 I m². Relative variance is 25 m² and HBR is 5 m.
+    const auto central = tracks(0.);
+    for (auto m :
+         {ps::Method::disk, ps::Method::elrod, ps::Method::foster, ps::Method::principal_circle}) {
+        request.method = m;
+        const auto result = run(central);
+        CHECK(result.complete && result.contact == ps::Decision::inside);
+        const auto& v = result.visits.at(0);
+        CHECK(v.clearance_m.value() < 0. && v.pc && v.pc_reason.empty());
+        CHECK(v.pc && std::abs(v.pc->value / -std::expm1(-.5) - 1.) < 1.e-12);
+        // At 30 m the squared normalized range follows a noncentral chi-square law.
+        // Reference CDF at 1 with 2 degrees of freedom and noncentrality 36,
+        // evaluated as a Poisson(18) mixture of gamma CDFs in 110-digit decimal.
+        const auto pc = run(displaced).visits.at(0).pc;
+        CHECK(pc && std::abs(pc->value / 1.078640532611031e-7 - 1.) < 1.e-12);
+    }
+    // Each marginal may cover a different side of the same physical TCA.
+    for (const auto setup : {Setup{.first = {0, 5}}, Setup{.first = {5, 10}},
+                             Setup{.first = {0, 5}, .second = {5, 10}}}) {
+        const auto knot = run(tracks(30., setup)).visits.at(0);
+        CHECK(knot.pc && std::abs(knot.pc->value / 1.078640532611031e-7 - 1.) < 1.e-12);
+    }
+    const auto late = run(tracks(30., {.center = 5.000000001, .first = {0, 5}})).visits.at(0);
+    CHECK(!late.pc && late.pc_reason == "missing_covariance");
+    // Geometry must resolve a high-speed minimum even with Pc disabled. The
+    // unrefined midpoint would overstate the central miss by 1.785 mm.
+    const auto selected = request.method;
+    request.method.reset();
+    for (const auto center : {5., 5.00000000025}) {
+        const auto fast = run(tracks(0., {.center = center, .speed = 15000.})).visits.at(0);
+        CHECK(fast.miss_m && *fast.miss_m < 1.e-10);
+        CHECK(fast.rtn_m && std::abs((*fast.rtn_m)[2]) < 1.e-10 && !fast.pc);
+        CHECK(fast.tca && fast.tca_offset_ns);
+        if (fast.tca && fast.tca_offset_ns) {
+            const auto mid = std::midpoint(fast.tca->earliest().tai_ns, fast.tca->latest().tai_ns);
+            const double offset = double(mid - at(5).tai_ns) + *fast.tca_offset_ns;
+            CHECK(std::abs(offset - (center - 5.) * 1.e9) < 1.e-6);
+        }
+    }
+    request.method = selected;
+    const auto chord = run(tracks(30., {.profile = tr::Profile::linear})).visits.at(0);
+    CHECK(chord.speed_mps == 100. && !chord.pc && chord.pc_reason == "linear_interpolation");
+    const auto bad = run(tracks(30., {.invalid = true})).visits.at(0);
+    CHECK(bad.confirmed && !bad.pc && bad.pc_reason == "invalid_covariance");
+    const auto clipped = run(tracks(30., {.center = -0.1})).visits.at(0);
+    CHECK(!clipped.entry && clipped.exit && !clipped.pc && clipped.pc_reason == "window_boundary");
+    const auto gap = run(tracks(30., {.spacing = 5s}));
+    CHECK(!gap.complete && gap.decision == ps::Decision::indeterminate &&
+          gap.coverage.missing == 2);
+    CHECK(gap.gaps.size() == 2 && gap.gaps[0].reason == "spacing_limit");
+    const auto early =
+        run(tracks(30., {.center = 2., .spacing = 5s, .first = {0, 4}, .second = {0, 4}}));
+    CHECK(!early.complete && early.coverage.missing == 2 && early.decision == ps::Decision::inside);
+    const auto& first = early.visits.at(0);
+    bracket(first.tca, 2.);
+    CHECK(first.pc && first.entry && first.exit && first.miss_m == 30.);
+    CHECK(run(tracks(90.)).decision == ps::Decision::outside);
+    CHECK(run(tracks(80.)).decision == ps::Decision::indeterminate);
+    CHECK(run(tracks(5.)).contact == ps::Decision::indeterminate);
+    request.independent = false;
+    CHECK(run(central).visits.at(0).pc_reason == "missing_dependence");
+    request.secondary.reset();
+    const auto unknown = run(central);
+    CHECK(!unknown.combined && !unknown.contact && !unknown.visits.at(0).clearance_m);
+    request.secondary = HardBodyRadius{79.};
+    const auto rejection = ps::evaluate(central, request);
+    CHECK(!rejection && rejection.error() == ps::Error::invalid_radius);
+    return finish();
+}

@@ -11,7 +11,7 @@ with an optional command-line tool. It screens trajectories for close approaches
 estimates collision probability (Pc) and compares planned and reconstructed
 trajectories against the same catalog.
 
-[Run the examples](#build-and-run) · [Read a CDM](#read-a-cdm) · [Run a YAML study](#run-a-yaml-study) · [Use Conjkit in C++](#use-the-installed-package)
+[Screen two trajectories](#screen-two-trajectories) · [Run the examples](#run-the-c-examples) · [Read a CDM](#read-a-cdm) · [Run a YAML study](#run-a-yaml-study) · [Use Conjkit in C++](#use-the-installed-package)
 
 **Ground research only.** Each result applies to the supplied trajectories,
 uncertainty model and time window. Conjkit cannot authorize a maneuver.
@@ -29,10 +29,53 @@ git clone https://github.com/watsonryan/conjkit.git
 cd conjkit
 ```
 
-Run the remaining commands from this directory. For the command-line tool
-alone, skip to [Run a YAML study](#run-a-yaml-study).
+Run the remaining commands from this directory. The CLI and the
+[offline C++ examples](#run-the-c-examples) build independently.
 
-### Run the C++ examples
+## Screen two trajectories
+
+From the [repository root](#build-and-run), build the `conjkit` executable
+with the `cli` preset. It requires Python 3.9 or newer for tests and
+sample generation. On the first run, CMake downloads
+[pinned yaml-cpp and RapidJSON sources](cmake/dependencies/fetch.cmake).
+For installed parsers, see [offline setup](docs/study.md#build-the-optional-application).
+
+```sh
+cmake --preset cli -DCONJKIT_DEPENDENCIES=FETCH
+cmake --build --preset cli --target conjkit_cli --parallel 2
+cli=build/presets/cli/conjkit
+"$cli" --help
+```
+
+Screen two [OEM files](examples/screen) for approaches within 100 m.
+The objects have radii of 2 m and 3 m. This example uses their embedded
+covariances, assumes independent errors and selects the Elrod disk method.
+
+```sh
+"$cli" screen examples/screen/A.oem examples/screen/B.oem \
+  --primary-radius-m 2 --secondary-radius-m 3 --screen-radius-m 100 \
+  --independent --pc-method elrod
+```
+
+Closest approach occurs at 00:00:05 UTC on January 1, 2025. The centers
+pass 30 m apart at 100 m/s. That leaves 25 m between the nominal spherical
+surfaces. The local collision probability is approximately 0.00169977.
+
+For two position or state time series, the first command below screens
+geometry alone. The second reads [a pair configuration](examples/screen/encounter.yaml)
+and writes `screen.json`, `encounters.csv`, `range.svg` and checksums in a new directory.
+
+```sh
+"$cli" screen examples/screen/A.csv examples/screen/B.csv --screen-radius-m 100
+work=$(mktemp -d)
+"$cli" screen examples/screen/encounter.yaml --out "$work/encounter"
+echo "$work/encounter/range.svg"
+```
+
+The [pair screening guide](docs/pair_screen.md) covers file formats, separate
+covariance series, method selection, incomplete coverage and SP3/SPK conversion.
+
+## Run the C++ examples
 
 The default build produces libraries and tests. Install the libraries
 locally in `stage/` and build the example programs against them. This
@@ -94,19 +137,7 @@ input requirements, a 3D view and SciencePlots figures.
 
 ## Run a YAML study
 
-From the [repository root](#build-and-run), build the `conjkit` executable
-with the `cli` preset. It requires Python 3.9 or newer for tests and
-sample generation. On the first run, CMake downloads
-[pinned yaml-cpp and RapidJSON sources](cmake/dependencies/fetch.cmake).
-For installed parsers, see [offline setup](docs/study.md#build-the-optional-application).
-
-```sh
-cmake --preset cli -DCONJKIT_DEPENDENCIES=FETCH
-cmake --build --preset cli --target conjkit_cli --parallel 2
-cli=build/presets/cli/conjkit
-"$cli" --help
-```
-
+[Build the CLI](#screen-two-trajectories) and set `cli=build/presets/cli/conjkit`.
 Generate a synthetic catalog, compare two trajectories, check the saved
 results against the sample reference and render an offline HTML report.
 Run these commands in the same shell. Each run and report needs a new

@@ -142,7 +142,7 @@ std::expected<TcaWindow, MinimumIssue> diagnose_minimum(const Pair& pair,
         study.boundaries.size() != ledger.edges().size() ||
         !std::ranges::equal(study.boundaries, ledger.edges(), {}, &schedule::Boundary::time))
         return std::unexpected(stale);
-    if (study.unavailable) return std::unexpected(missing_coverage);
+    if (study.unavailable && !visit) return std::unexpected(missing_coverage);
     if (study.limited) return std::unexpected(work_limit);
     if (study.visits.empty()) return std::unexpected(no_visit);
     if (!visit && study.visits.size() != 1) return std::unexpected(multiple_visits);
@@ -153,6 +153,23 @@ std::expected<TcaWindow, MinimumIssue> diagnose_minimum(const Pair& pair,
         return std::unexpected(stale);
     const std::size_t lo = visit ? v.first_cell : 0, hi = visit ? v.end_cell : study.cells.size();
     const auto& cells = study.cells;
+    // A gap elsewhere does not affect a local minimum isolated on both sides
+    // by proved separation. Never treat the edge of missing support as an exit.
+    if (study.unavailable) {
+        if (!lo || hi == cells.size() || cells[lo - 1].occupancy != screen::Occupancy::outside ||
+            cells[hi].occupancy != screen::Occupancy::outside)
+            return std::unexpected(missing_coverage);
+        for (auto k = lo; k <= hi; ++k) {
+            const auto& left = cells[k - 1];
+            const auto& right = cells[k];
+            if (left.slab == right.slab) {
+                if (left.end_fraction != right.begin_fraction) return std::unexpected(stale);
+            } else if (right.slab != left.slab + 1 || left.end_fraction != 1. ||
+                       right.begin_fraction != 0.) {
+                return std::unexpected(missing_coverage);
+            }
+        }
+    }
     using Trend = screen::RangeTrend;
     std::optional<std::size_t> impulse;
     for (auto k = lo; k < hi; ++k) {

@@ -1,0 +1,10 @@
+## @file ephemerides.lock
+# @brief Pin optional SP3 and SPK conversion dependencies for CPython 3.9 through 3.12.
+# @author Watson
+astropy==6.0.1
+spiceypy==6.0.0
+astropy-iers-data==0.2026.3.16.0.53.33
+numpy==1.26.4
+packaging==25.0
+pyerfa==2.0.1.5
+PyYAML==6.0.3

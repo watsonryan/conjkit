@@ -87,6 +87,9 @@ absolute cubics, see [the fleet index](index.md).
 Call `orbital_fleet::diagnose_minimum` with the original pair and ledger.
 Pass a visit index for a local bracket. `orbital_fleet::minimum` returns
 only successful brackets. Neither establishes probability applicability.
+With a gap elsewhere in the request, a local bracket requires contiguous
+coverage through the visit and proved separation immediately before
+and after it. A global minimum still requires full coverage.
 
 A stationary band needs strict curvature and compatible joins. Strict
 trends can prove an endpoint minimum or, with opposite signs, a cusp

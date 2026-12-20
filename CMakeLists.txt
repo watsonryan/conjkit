@@ -199,6 +199,11 @@ if(NOT CONJKIT_FLIGHT)
     conjkit_configure_target(test_study_native)
     add_test(NAME study.native COMMAND test_study_native)
     set_tests_properties(study.native PROPERTIES LABELS "study")
+    add_executable(test_pair_screen tests/pair_screen.cpp)
+    target_link_libraries(test_pair_screen PRIVATE conjkit::study)
+    conjkit_configure_target(test_pair_screen)
+    add_test(NAME study.pair_screen COMMAND test_pair_screen)
+    set_tests_properties(study.pair_screen PROPERTIES LABELS "study;review_regression")
     add_executable(test_adapters tests/study/adapters.cpp)
     target_link_libraries(test_adapters PRIVATE conjkit::study)
     conjkit_configure_target(test_adapters)
@@ -283,8 +288,10 @@ if(CONJKIT_BUILD_CLI)
     PRIVATE CONJKIT_COMPILER="${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}")
   conjkit_configure_target(conjkit_archive)
 
-  add_executable(conjkit_cli apps/conjkit/main.cpp apps/conjkit/reports.cpp)
-  target_link_libraries(conjkit_cli PRIVATE conjkit::case_io conjkit_archive)
+  add_executable(conjkit_cli apps/conjkit/main.cpp apps/conjkit/reports.cpp
+                 apps/conjkit/screen.cpp apps/conjkit/screen_input.cpp apps/conjkit/screen_report.cpp
+                 apps/conjkit/screen_plot.cpp)
+  target_link_libraries(conjkit_cli PRIVATE conjkit::case_io conjkit_archive yaml-cpp::yaml-cpp)
   set_target_properties(conjkit_cli PROPERTIES OUTPUT_NAME conjkit)
   conjkit_configure_target(conjkit_cli)
   install(TARGETS conjkit_cli RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
@@ -296,7 +303,9 @@ if(CONJKIT_BUILD_CLI)
     add_test(NAME cli.study COMMAND "${Python3_EXECUTABLE}" -B
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/study/cli.py" $<TARGET_FILE:conjkit_cli>
              $<TARGET_FILE:test_roundtrip>)
-    set_tests_properties(cli.study PROPERTIES LABELS "cli;review_regression")
+    add_test(NAME cli.screen COMMAND "${Python3_EXECUTABLE}" -B
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/screen_cli.py" $<TARGET_FILE:conjkit_cli>)
+    set_tests_properties(cli.study cli.screen PROPERTIES LABELS "cli;review_regression")
   endif()
 endif()
 

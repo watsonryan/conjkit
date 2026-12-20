@@ -1,0 +1,18 @@
+# @file encounter.yaml
+# @brief Screen two synthetic OEMs and compute local disk Pc with independent errors.
+# @author Watson
+objects:
+  - id: SAT-A
+    ephemeris: A.oem
+    radius_m: 2.0
+  - id: SAT-B
+    ephemeris: B.oem
+    radius_m: 3.0
+screening:
+  shape: sphere
+  radius_m: 100.0
+  max_gap_s: 10.0
+assessment:
+  compute_pc: when_available
+  pc_method: disk
+  dependence: independent

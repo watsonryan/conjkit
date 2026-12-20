@@ -1,0 +1,92 @@
+/**
+ * @file pair_screen.hpp
+ * @brief Screen two normalized trajectories and characterize each retained close approach.
+ * @author Watson
+ */
+#pragma once
+#include <conjkit/orbital_fleet.hpp>
+#include <conjkit/units.hpp>
+
+#include <expected>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+/// @brief Nominal pair geometry and optional local collision probability.
+namespace conjkit::pair_screen {
+/// @brief Circular encounter-plane estimators supported by the pair screen.
+enum class Method {
+    disk,            ///< Gaussian disk in principal coordinates.
+    elrod,           ///< Elrod conditional Gaussian quadrature.
+    foster,          ///< Foster circle in miss-aligned coordinates.
+    principal_circle ///< Principal-axis circle with adaptive fallback.
+};
+/// @brief Decision on contact anywhere in the common interval.
+enum class Decision {
+    inside,       ///< At least one contact.
+    outside,      ///< Excluded throughout the window.
+    indeterminate ///< Unresolved with no established contact.
+};
+/// @brief Invalid pair, request or failed screening operation.
+enum class Error {
+    invalid_input,    ///< Invalid ledger, method or work limits.
+    invalid_radius,   ///< Invalid physical or screening radius.
+    screening_failure ///< No complete screening result could be assembled.
+};
+
+/// @brief Parameters for one screening sphere and two spherical objects.
+struct Request {
+    screen::Sphere sphere;                   ///< Center-to-center screening threshold in meters.
+    std::optional<HardBodyRadius> primary;   ///< Primary radius in meters.
+    std::optional<HardBodyRadius> secondary; ///< Secondary radius in meters.
+    std::optional<Method> method;            ///< Omit for geometry alone.
+    bool independent{};                      ///< Caller asserts independent Gaussian errors.
+    double minimum_speed_mps{1.};            ///< Minimum relative speed for a local plane estimate.
+    screen::RefinementOptions refinement{1.e-6, 40, 8191}; ///< Per-interval work limits.
+};
+
+/// @brief One connected candidate, possibly containing multiple local extrema.
+struct Visit {
+    bool confirmed{}; ///< Whether any contact with the screening sphere is established.
+    Instant begin{};  ///< First candidate time within the available samples.
+    Instant end{};    ///< Last candidate time within the available samples.
+    std::optional<TcaWindow> entry; ///< Inward crossing bracket when bounded on both sides.
+    std::optional<TcaWindow> exit;  ///< Outward crossing bracket when bounded on both sides.
+    std::optional<TcaWindow> tca;   ///< Unique local minimum, when established.
+    std::string_view tca_reason{};  ///< Reason for an unavailable TCA.
+    std::optional<double>
+        tca_offset_ns;            ///< Estimated offset from the integer midpoint of the bracket.
+    std::optional<double> miss_m; ///< Range at the refined time of closest approach.
+    std::optional<double> clearance_m; ///< Signed surface clearance at the same time.
+    std::optional<Vec3> velocity_mps;  ///< Secondary minus primary in the common inertial frame.
+    std::optional<double> speed_mps;   ///< Norm of the relative velocity.
+    std::optional<Vec3> rtn_m; ///< Separation in the primary radial, transverse and normal axes.
+    std::optional<CollisionProbability> pc; ///< Local disk probability at this visit.
+    std::string_view pc_reason{};           ///< Why probability was omitted or unavailable.
+};
+
+/// @brief Source or numerical issue affecting one interval.
+struct Gap {
+    Instant begin{};         ///< First instant lacking classification.
+    Instant end{};           ///< End of this interval.
+    std::string_view reason; ///< Stable reason for retaining the interval.
+};
+
+/// @brief Independent decisions about the screening and physical spheres.
+struct Result {
+    Decision decision{Decision::indeterminate}; ///< Any-time screening decision.
+    bool complete{}; ///< All screening intervals and candidate visits classified.
+    std::optional<HardBodyRadius> combined; ///< Sum of the supplied object radii.
+    std::optional<Decision> contact; ///< Nominal physical contact if both radii were supplied.
+    index::Coverage coverage{};      ///< Counts of classified and unclassified intervals.
+    std::vector<Gap> gaps;           ///< Unavailable or unresolved intervals.
+    std::vector<Visit> visits;       ///< Ordered screening visits and candidates.
+};
+
+/// @brief Screen a normalized track pair in ledger order.
+/// @param ledger Two tracks with explicit motion bounds on one common time grid.
+/// @param request Geometric threshold, physical model and optional probability assumptions.
+/// @return A geometric result even when optional statistical evidence is unavailable.
+[[nodiscard]] std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger,
+                                                    const Request& request);
+} // namespace conjkit::pair_screen

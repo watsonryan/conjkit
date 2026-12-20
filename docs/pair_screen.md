@@ -1,0 +1,195 @@
+<!--
+@file pair_screen.md
+@brief Screen supplied trajectories and interpret contact, covariance and local probability.
+@author Watson
+-->
+# Screen two trajectories
+
+[Build the CLI](../README.md#screen-two-trajectories). Run from the repository root.
+The example tracks use different sampling times. Neither has a state at the
+5 s closest approach.
+
+```sh
+cli=build/presets/cli/conjkit
+"$cli" screen examples/screen/A.csv examples/screen/B.csv \
+  --screen-radius-m 100 --primary-radius-m 2 --secondary-radius-m 3 \
+  --primary-covariance examples/screen/A_cov.csv \
+  --secondary-covariance examples/screen/B_cov.csv \
+  --independent --pc-method foster --compute-pc required --json
+```
+
+The 100 m **screening radius** selects candidate visits by center distance.
+For two spheres the **combined hard-body radius** is the sum of their
+radii, here 5 m. Conjkit tests both thresholds over the common interval.
+A 30 m miss enters the screen and leaves 25 m of nominal surface clearance.
+Increasing the screening radius changes which visits are retained.
+The Pc integration uses the physical radius.
+
+## Trajectories and covariance
+
+Use one Earth-centered inertial frame and one time origin. Both series
+must have strictly increasing epochs and a positive-duration overlap.
+The default maximum gap is 60 s. Set `--max-gap-s` to the longest original
+spacing you accept for these interpolants. It applies separately to each
+state and covariance series, before either grid is merged.
+
+- **OEM** accepts the [OEM 2.0 KVN and restricted XML subsets](../io/README.md#provider-oems).
+  Supply UTC states in km and km/s in GCRF or EME2000. Conjkit converts
+  them to SI and preserves segment gaps. The reader accepts more interpolation
+  declarations than the [screening model](ephemeris.md#interpolation-model)
+  can evaluate. Unsupported spans remain unclassified.
+- **CSV** uses GCRF unless you specify `--frame EME2000`. The first column
+  is `t_s` for elapsed SI seconds from a shared epoch, `tai_ns` for integer
+  nanoseconds since 1970-01-01 00:00:00 TAI, or `utc` for an ISO timestamp
+  such as `2025-01-01T00:00:05Z`. Use up to nine decimal places. Only
+  absolute CSV times can be paired with an OEM. UTC conversion uses the
+  [pinned offset history](../apps/conjkit/screen_input.cpp) from January 1,
+  1972 through June 27, 2027.
+- **Interpolation** uses cubic Hermite for position and velocity samples,
+  and straight chords for positions alone. Each CSV represents one continuous
+  arc. Split at discontinuities such as an impulsive burn. The input paths
+  must already include any maneuvers.
+
+Use one of these headers in a [state CSV](../examples/screen/A.csv).
+Lines beginning with `#` are comments.
+
+```text
+t_s,x_m,y_m,z_m
+t_s,x_m,y_m,z_m,vx_mps,vy_mps,vz_mps
+```
+
+For each object, choose one covariance source. Use embedded OEM covariance,
+append covariance columns after the CSV velocities, or supply a [separate
+file](../examples/screen/A_cov.csv) on its own time grid. Its time column
+follows the same convention as the trajectory. Both CSV layouts accept
+either set of covariance columns.
+
+```text
+t_s,xx_m2,xy_m2,xz_m2,yy_m2,yz_m2,zz_m2
+t_s,c11,c21,c22,c31,c32,c33,c41,c42,c43,c44,c51,c52,c53,c54,c55,c61,c62,c63,c64,c65,c66
+```
+
+The first layout gives six distinct entries of the symmetric position
+covariance in m². The second gives the lower triangle of a 6×6 Cartesian
+covariance in X, Y, Z, VX, VY, VZ order. Units are m², m²/s and m²/s²
+for position, cross and velocity blocks. Use covariances expressed in
+the same inertial axes as the states. An unsupported covariance frame
+cannot supply Pc. The screen never infers covariance from the sample spacing.
+
+## Choose a Pc method
+
+Use `--pc-method` on the command line or `assessment.pc_method` in
+[YAML](../examples/screen/encounter.yaml). The short names and their
+[registry identifiers](../probability/methods.cpp) select the same kernels.
+
+| Short name | Identifier | Calculation |
+| --- | --- | --- |
+| `disk` (default) | `conjkit.pc.disk` | [Adaptive Gaussian disk integral](pc.md) |
+| `elrod` | `conjkit.pc.elrod` | [Conditional Gaussian quadrature](elrod.md) |
+| `foster` | `conjkit.pc.foster.circle` | [Miss-aligned circular integral](foster.md) |
+| `principal_circle` | `conjkit.pc.principal_circle` | Fixed-order principal-axis integral with adaptive fallback |
+
+All four estimate **local 2D Pc per visit**. Use them when relative
+motion is nearly rectilinear and covariance changes negligibly during
+the encounter. The minimum relative speed defaults to 1 m/s
+(`--min-speed-mps`). Passing this limit alone does not establish those
+assumptions. The [full-window entry-rate methods](ephemeris_pc.md)
+have different inputs and output semantics. Do not sum local Pc values
+to estimate the probability of any collision across repeated visits.
+
+Pc needs a unique interior closest approach, velocity samples, both
+radii and valid bracketing covariances for both objects. Specify
+`--independent` only if independent Gaussian errors are appropriate.
+The service checks supplied covariance matrices, interpolates the inertial
+position blocks linearly at the corrected local closest approach and
+projects their sum into the encounter plane. Velocity covariance and
+cross blocks are checked but do not enter this local integral. The
+command has no model for inter-object correlation.
+
+| `--compute-pc` | Behavior |
+| --- | --- |
+| `when_available` (default) | Keep geometry and record the reason for each unavailable Pc. |
+| `required` | Require radii and independence. Return exit 4 if any retained visit lacks Pc. |
+| `never` | Skip the probability calculation. Omit `--pc-method`. |
+
+## Save a configuration
+
+```yaml
+objects:
+  - {id: A, ephemeris: A.csv, covariance: A_cov.csv, radius_m: 2}
+  - {id: B, ephemeris: B.csv, covariance: B_cov.csv, radius_m: 3}
+screening: {shape: sphere, radius_m: 100, max_gap_s: 10}
+assessment: {compute_pc: required, pc_method: elrod, dependence: independent}
+```
+
+Paths resolve relative to the YAML file. Run `conjkit screen pair.yaml --out results`.
+Use `frame` per CSV object for EME2000. To reuse physical properties,
+omit both `radius_m` fields on the objects and set `catalog: radii.yaml`
+at the top level. The catalog uses exact IDs, for example
+`objects: [{id: A, radius_m: 2}, {id: B, radius_m: 3}]`. Each request still
+selects two trajectories.
+
+## Read the results
+
+`conjunction` means a confirmed visit within the screen. `no_conjunction`
+requires exclusion over the entire overlap. `indeterminate` means remaining
+uncertainty prevents either conclusion. A known encounter can coexist with
+missing coverage elsewhere. Inspect `complete`, `gaps` and `nominal_contact`.
+These decisions concern the nominal interpolants. No physical motion error
+bounds or operational clearance are implied.
+
+`--out` requires a new directory. `screen.json` includes the settings,
+both object IDs, interval counts and diagnostics. `encounters.csv` contains
+one row per retained candidate. `range.svg` shows separation over the
+overlap and, when available, a closer view of the nearest resolved visit.
+`checksums.json` covers these three files. `--json` also prints the full
+result on standard output.
+
+- Times ending in `_ns` use integer nanoseconds from the shared origin
+  (`elapsed`) or the TAI epoch (`TAI_1970`). JSON stores them as strings.
+  Crossing and TCA brackets are inclusive. A missing entry or exit means
+  the crossing was not bracketed on both sides.
+- Miss distance, relative velocity and radial, transverse and normal (RTN)
+  separation use the estimated minimum inside the TCA bracket.
+  `tca_estimate_ns` rounds that estimate to the nearest nanosecond.
+  `tca_offset_ns` is its fractional offset from the bracket's integer
+  midpoint, rounded down before applying the offset. Vectors are secondary minus
+  primary. RTN uses the primary's axes. At a knot the right-hand derivative
+  is used, except at the final epoch. A negative clearance means nominal overlap.
+- Exit 0 means the requested classifications succeeded. Exit 4 indicates
+  incomplete work, including no overlap. Invalid options or data return 2,
+  missing files return 3 and output failures return 6.
+
+For native clients, link `conjkit::study` and call
+[`pair_screen::evaluate`](../study/include/conjkit/pair_screen.hpp) on a
+[two-track ledger](trajectory.md) with explicit motion bounds.
+
+## Convert SP3 or SPK
+
+The [optional converter](../apps/conjkit/screen_extra.py) writes GCRF
+state CSV with `tai_ns` timestamps. It does not generate covariance.
+Use Python 3.9–3.12 and new output paths.
+
+```sh
+python3 -m venv build/orbits
+build/orbits/bin/python -m pip install --only-binary=:all: --no-deps -r requirements/ephemerides.lock
+build/orbits/bin/python -m pip check
+build/orbits/bin/python apps/conjkit/screen_extra.py sp3 orbits.sp3 \
+  --satellite G01 --assume-itrs --out A.csv
+build/orbits/bin/python apps/conjkit/screen_extra.py spk orbit.bsp \
+  --target -123 --assume-gcrf --start-tai 2025-01-01T00:00:00 \
+  --stop-tai 2025-01-01T01:00:00 --step-s 10 --out B.csv
+```
+
+SP3-c/d support is limited to continuous observed GPS or TAI records in
+recognized terrestrial realizations. `--assume-itrs` accepts the stated
+realization as ITRS without realization corrections. Rotation uses the
+pinned measured IERS-B table with a one-second margin at each end.
+The last table epoch is February 6, 2026 at 00:00 UTC. Missing components,
+flagged maneuvers and predictions are rejected.
+
+SPK support requires a single Earth-centered J2000 segment spanning
+the requested TAI interval. Confirm the provider's
+[J2000 alignment](https://naif.jpl.nasa.gov/pub/naif/toolkit_docs/C/req/frames.html#ICRF%20vs%20J2000)
+before using `--assume-gcrf`. Choose the sample step to resolve the
+motion and check the interpolation error before interpreting a screen.
