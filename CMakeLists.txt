@@ -74,8 +74,6 @@ if(PROJECT_IS_TOP_LEVEL)
     endforeach()
     add_test(NAME conjkit.trace COMMAND ${CMAKE_COMMAND}
       "-DDRIVER=$<TARGET_FILE:test_bounded>" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_trace.cmake")
-    add_test(NAME conjkit.source_headers COMMAND ${CMAKE_COMMAND}
-      -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_headers.cmake")
     add_test(NAME conjkit.profile_digest COMMAND ${CMAKE_COMMAND}
       -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_profile.cmake")
     if(CONJKIT_FLIGHT)

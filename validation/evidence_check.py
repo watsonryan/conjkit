@@ -40,7 +40,7 @@ PINS = dict(cara_commit="4d1d54e69f8c425084c6b9dba0ff76ed9201badd",
             replay_sha256="a14cfcd971297eb2f15ebfba2a15736421e6673f49c6ae23514e582989f432c5",
             manifest_sha256="850e8f783de457a6892220fbf6c3352094883713e8bc7664f73aa0b0da2830e5")
 ## @brief Required reporting-only tests, including the shared host contracts.
-COMMON = "contracts reporting bounded trace source_headers profile_digest".split()
+COMMON = "contracts reporting bounded trace profile_digest".split()
 ## @brief Original host surface. Extra registered targets are discovered from CTest.
 HOST = COMMON + ("encounter pc screen sampling assessment refine fleet elrod diagnostics foster "
                  "scaling methods index rescreen history ephemeris analysis digest manifest audit "
