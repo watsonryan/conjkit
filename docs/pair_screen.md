@@ -5,7 +5,7 @@
 -->
 # Screen trajectories
 
-[Build the CLI](../README.md#screen-two-trajectories). Run from the repository root.
+[Build the CLI](../README.md#build-and-run). Run from the repository root.
 The example tracks use different sampling times. Neither has a state at the
 5 s closest approach.
 

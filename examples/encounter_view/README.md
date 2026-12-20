@@ -19,7 +19,7 @@ collision probability (Pc) of 10⁻⁴. At a miss distance of 137 m, the
 [C++23 driver](../encounter_view.cpp) estimates disk Pc ≈ 7.34 × 10⁻⁵
 with independent errors and a 30 m combined hard-body radius.
 
-[Build and install Conjkit](../../README.md#build-and-run), then run
+[Build and install Conjkit](../../README.md#use-the-installed-package), then run
 these commands from the repository root. Use a fresh report directory.
 Only the viewer needs the plotting packages. The tested environment used Python
 3.9, Matplotlib 3.9.4, NumPy 1.26.4 and SciencePlots 2.2.1.

@@ -22,7 +22,7 @@ complete samples.
 
 ## Reproduction
 
-Start with the [offline build and quickstart](../README.md#build-and-run).
+Start with the [offline C++ build](../README.md#use-the-installed-package).
 The [CI workflow](../.github/workflows/ci.yml) gives the compiler flags
 and exact test commands for Linux, macOS, sanitizers and the restricted
 build. Use a fresh build directory per configuration. Match the compiler,

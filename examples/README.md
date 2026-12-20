@@ -3,7 +3,7 @@
 @author Watson -->
 # Installed C++ examples
 
-[Install Conjkit](../README.md#build-and-run) into `stage`. Each directory
+[Install Conjkit](../README.md#use-the-installed-package) into `stage`. Each directory
 in the table is a standalone CMake project. To build one, replace
 `examples` in the configure command with its directory, for example
 `examples/monte_carlo`. The combined build places executables in
