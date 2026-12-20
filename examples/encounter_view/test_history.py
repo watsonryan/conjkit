@@ -225,10 +225,14 @@ class Native(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("CONJKIT_VIEW"), "set CONJKIT_VIEW to the built example")
     def test_all_revisions(self):
         queue = history.load(DEMO / "history.json", os.environ["CONJKIT_VIEW"])
+        # All five latest CDMs have zero position–velocity cross blocks. Deadlines break ties.
         self.assertEqual([e["id"] for e in queue["events"]],
-                         ["TEST-1A", "TEST-3A", "TEST-5A", "TEST-7A", "TEST-9A"])
-        self.assertEqual([e["priority"] for e in queue["events"]],
-                         ["Escalate", "Escalate", "Review", "Review", "Review"])
+                         ["TEST-5A", "TEST-7A", "TEST-1A", "TEST-3A", "TEST-9A"])
+        for event in queue["events"]:
+            self.assertEqual(event["priority"], "Escalate")
+            self.assertIn("covariance", event["latest"]["issues"])
+        self.assertEqual([e["id"] for e in queue["events"] if "Pc at or above cut" in e["reasons"]],
+                         ["TEST-1A", "TEST-3A"])
         nodes, weights = np.polynomial.legendre.leggauss(96)
         rows = [row for event in queue["events"] for row in event["revisions"]]
         self.assertEqual(len(rows), 16)

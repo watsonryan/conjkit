@@ -100,9 +100,28 @@ class Viewer(unittest.TestCase):
                 self.assertIn("slow_encounter", (dest/"review.html").read_text())
                 self.assertEqual(fleet, json.loads((dest/"review.json").read_text())["fleet"])
 
+    ## @brief A zero cross block keeps the plane under review and prevents orbital work.
+    def test_velocity_review(self):
+        raw = (DEMO/"cdms"/"TEST-1A-06.cdm").read_bytes()
+        selected = view.snapshot(raw, self.driver, 37, False, 30.)
+        requested = view.snapshot(raw, self.driver, 37, False, 30., rate_samples=8193)
+        self.assertEqual(requested["selected_sha256"], selected["selected_sha256"])
+        self.assertTrue(requested["review"])
+        self.assertIn("covariance", view.issues(requested))
+        self.assertEqual(requested["method"], 10)
+        self.assertIsNotNone(requested["pc"])
+        series = requested["diagnostic"]
+        self.assertEqual(series["status"], "failed")
+        self.assertIsNone(series["rate_work"])
+        self.assertEqual(series["rates"], [])
+        review.verify_rates(series, requested["selected_record"])
+
     ## @brief A requested diagnostic, even a failed one, leaves the selected record intact.
     def test_selection(self):
         raw = (DEMO/"cdms"/"TEST-1A-06.cdm").read_bytes()
+        # Give both synthetic objects a radial position–velocity covariance of 1 m²/s.
+        raw = raw.replace(b"CRDOT_R = 0 ", b"CRDOT_R = 1 ")
+        self.assertEqual(raw.count(b"CRDOT_R = 1 "), 2)
         records = [view.snapshot(raw, self.driver, 37, False, 30., rate_samples=n)
                    for n in (None, 8193, 1)]
         self.assertEqual([r["diagnostic"]["status"] for r in records], ["disabled", "present", "failed"])
