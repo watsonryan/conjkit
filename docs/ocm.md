@@ -30,12 +30,11 @@ radius. Use the radii and error model appropriate for your objects.
   are km, km/s and km/s². Conjkit uses cubic Hermite interpolation of position
   and velocity. It checks acceleration fields but does not use them. An explicit
   interpolation declaration must agree with this model.
-- The usable interval defaults to each segment's state span. Set
-  `USEABLE_START_TIME` and `USEABLE_STOP_TIME` to exclude padding. Conjkit
-  discards redundant padding at overlapping segment boundaries. Touching
-  segments need a sample on both sides at the shared epoch. Each side retains
-  its own state and covariance. Gaps remain uncovered. States must already
-  include any maneuvers.
+- State epochs must increase strictly across all `TRAJ` sections, including
+  padding and samples outside the screening window. A repeated epoch is
+  invalid even when both states agree. States must already include any maneuvers.
+- Each segment's full state span is usable by default. Set `USEABLE_START_TIME`
+  and `USEABLE_STOP_TIME` to exclude padding. Gaps remain uncovered.
 - If supplied, pair one `COV` section per `TRAJ` section in order with identical
   epochs. Each row holds the epoch and the lower triangle (`LTM`) in row order.
   Use six values for `CARTP` or 21 for `CARTPV`. Conjkit multiplies all entries

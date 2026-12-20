@@ -655,15 +655,9 @@ Segment segment(Reader& r, Oem& product) {
                 degree.error("invalid interpolation degree");
         }
     }
-    // An extended product can carry distinct left and right limits at
-    // the same instant. Preserve both blocks and never infer continuity.
     if (s.stop < s.start) start.error("reversed segment");
-    if (!product.segments.empty()) {
-        const auto& prior = product.segments.back();
-        const bool allow_touch = r.extended && prior.start < prior.stop && s.start < s.stop;
-        if (s.start < prior.stop || (s.start == prior.stop && !allow_touch))
-            start.error("unordered or overlapping segment");
-    }
+    if (!product.segments.empty() && s.start <= product.segments.back().stop)
+        start.error("OEM state epochs must increase strictly across segments");
     r.marker("META_STOP");
     while (!r.done() && r.current.value != "META_START") {
         if (r.extended && r.current.value == "COVARIANCE_START") {
@@ -672,8 +666,9 @@ Segment segment(Reader& r, Oem& product) {
         }
         auto row = r.current;
         Sample sample{row.next().utc(r.extended), {}};
-        if (sample.epoch > s.stop ||
-            (s.samples.empty() ? sample.epoch != s.start : sample.epoch <= s.samples.back().epoch))
+        if (!s.samples.empty() && sample.epoch <= s.samples.back().epoch)
+            r.current.error("OEM state epochs must increase strictly");
+        if (sample.epoch > s.stop || (s.samples.empty() && sample.epoch != s.start))
             r.current.error("inconsistent sample epoch");
         for (auto& x : sample.state.position_m)
             x = row.next().real(3);

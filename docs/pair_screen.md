@@ -31,8 +31,11 @@ For a minimum distance without choosing a screen, use [closest](geometry_cli.md)
 
 ## Trajectories and covariance
 
-Use one Earth-centered inertial frame and one time origin. Both series
-must have strictly increasing epochs and a positive-duration overlap.
+Use one Earth-centered inertial frame and one time origin. The two trajectories
+must overlap for a positive duration. Within each file, state epochs must
+increase strictly across all segments, including padding. Repeated or
+decreasing epochs cause exit 2 even outside the requested window.
+Different objects and their covariance series can share epochs.
 The default maximum gap is 60 s. Set `--max-gap-s` to the longest original
 spacing you accept for these interpolants. It applies separately to each
 state and covariance series, before either grid is merged.

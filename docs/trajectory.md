@@ -114,7 +114,9 @@ without a partial ledger.
 
 For interval `i` use `edges()[i]` through `edges()[i+1]`, with the same
 index into each `tracks()[j].arcs`. Intervals have disjoint interiors
-and independent closed endpoint values. Source blocks must have disjoint
+and independent closed endpoint values. File readers require strictly
+increasing state epochs across segments. In-memory C++ products can also
+represent explicit one-sided limits. Their blocks must have disjoint
 interiors. Adjacent blocks touching at a common epoch require a matching
 entry in the ordered TAI `Source::boundaries` list. Use `Source::impulses`
 instead for compatibility with products that declare only impulse epochs.

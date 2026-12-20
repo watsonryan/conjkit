@@ -216,12 +216,9 @@ instructions without interpolating or trimming samples. Three acceleration
 columns in km/s² are optional as a group and must be consistent within a
 segment. Returned accelerations are in m/s².
 
-The extended reader preserves two nonempty blocks touching at a single
-endpoint. Both blocks must have positive duration and keep their separate
-samples at that instant. The [shared trajectory adapter](../docs/trajectory.md)
-requires a matching boundary declaration for touching blocks. Declare
-an impulse only when the products represent a velocity jump.
-The strict reader still requires a gap between blocks. See the supported
+Both OEM readers require strictly increasing state epochs throughout the
+file. Each segment must start after the preceding segment ends, including
+any interpolation padding. Gaps remain explicit. See the supported
 [interpolation profiles](../docs/ephemeris.md#interpolation-model) before
 using provider data for screening.
 

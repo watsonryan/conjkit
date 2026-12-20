@@ -104,16 +104,6 @@ def check(directory):
     a.write_text(pva.replace(" 7.5 0\n", " 7.5 0 -0.008 0 0\n"))
     assert run("inspect", a)["samples"] == 3
 
-    # At +4 s each half has a distinct endpoint, with redundant samples on the other side.
-    first = PRIMARY.split("COV_START")[0]
-    second = "TRAJ_START" + first.split("TRAJ_START")[1].replace("TRAJ_ID = 1", "TRAJ_ID = 2")
-    a.write_text(first.replace("2025-01-01T00:00:09.000000001", "4") + second.replace("+1", "4"))
-    joined = run("inspect", a)
-    assert joined["segments"] == 2 and joined["available_intervals"] == 2
-    assert joined["od_epoch_ns"] is None and joined["covariances"] == 0
-    a.write_text(a.read_text().replace("USEABLE_START_TIME = 4", "USEABLE_START_TIME = 5"))
-    assert not run("inspect", a, code=4)["full_coverage"]
-
     for field, replacement, reason in [
         ("TIME_SYSTEM = UTC", "TIME_SYSTEM = TAI", "UTC"),
         ("TIME_SYSTEM = UTC", "TIME_SYSTEM = UTC\nTIME_SYSTEM = UTC", "duplicate"),
@@ -137,6 +127,55 @@ def check(directory):
     ]:
         a.write_text(PRIMARY.replace(field, replacement))
         assert reason in run("inspect", a, code=2), field
+
+
+## @brief Reject repeated or reversed epochs across histories, even in unused padding.
+# @param root Scratch directory for a two-object catalog.
+def segments(root):
+    folder = root / "segments"
+    folder.mkdir()
+    a, b = folder / "a.ocm", folder / "b.ocm"
+    a.write_text(PRIMARY)
+    header = SECONDARY.split("\n0 7000.03")[0] + "\n"
+    left = header.replace("2025-01-01T00:00:09.000000001", "4")
+    right = "TRAJ_START" + header.split("TRAJ_START")[1].replace("TRAJ_ID = 1", "TRAJ_ID = 2")
+    start = "0 7000.03 0 -.4 0 7.5 .1\n"
+    knot = "4 7000.03 30 0 0 7.5 .1\n"
+    end = "10 7000.03 75 .6 0 7.5 .1\nTRAJ_STOP\n"
+    # The left arc reaches a 30 m minimum at +4 s. The new estimate jumps 1 km in Z.
+    b.write_text(left + start + knot + end + right.replace("+1", "4") +
+                 "0 7000.03 0 .6 0 7.5 .1\n4 7000.03 30 1 0 7.5 .1\n"
+                 "10 7000.03 75 1.6 0 7.5 .1\nTRAJ_STOP\n")
+    fleet_args = ("fleet", folder, "--screen-radius-m", 100)
+    for args in [fleet_args, (*fleet_args, "--stop", "2025-01-01T00:00:04.000000001Z"),
+                 (*fleet_args, "--stop", "2025-01-01T00:00:04.000000002Z"),
+                 ("closest", a, b), ("screen", a, b, *OPTIONS), ("inspect", b)]:
+        assert "increase strictly" in run(*args, code=2)
+
+    # A single sample at the same knot on a continuous path gives exactly one minimum.
+    b.write_text(header + start + knot + end)
+    event, = run(*fleet_args)["sample"]
+    assert event["miss_m"] == 30 and event["tca"] == "2025-01-01T00:00:04.000000001Z"
+
+    # Equal states at the same epoch also fail, even with a different time representation.
+    ordered = left + start + knot + "TRAJ_STOP\n"
+    b.write_text(ordered + right.replace("+1", "4") +
+                 "2025-01-01T00:00:04.000000001 7000.03 30 0 0 7.5 .1\n" + end)
+    assert "increase strictly" in run("inspect", b, code=2)
+
+    # A redundant +10 s state in the first segment still makes the file out of order.
+    later = (right.replace("+1", "4.000000001") +
+             "4.000000001 7000.03 30.0000000075 1e-10 0 7.5 .1\n" + end)
+    b.write_text(left + start + knot + end + later)
+    assert "increase strictly" in run("inspect", b, code=2)
+
+    # One nanosecond later is a valid new epoch. The unsupported interval stays visible.
+    b.write_text(ordered + later)
+    joined = run("inspect", b, code=4)
+    assert joined["segments"] == 2 and joined["available_intervals"] == 2
+    assert joined["od_epoch_ns"] is None and joined["covariances"] == 0
+    gap, = joined["gaps"]
+    assert not joined["full_coverage"] and int(gap["end_ns"]) - int(gap["begin_ns"]) == 1
 
 
 ## @brief Compare the bundled pair, then add same-object alternatives and an expired product.
@@ -175,4 +214,5 @@ def fleet(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         check(Path(tmp))
+        segments(Path(tmp))
         fleet(Path(tmp))

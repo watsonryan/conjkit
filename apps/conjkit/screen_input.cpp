@@ -230,7 +230,7 @@ tr::Input source(const Product& input, std::uint64_t id) {
     return std::visit(
         [&](const auto& product) -> tr::Input {
             return tr::ProductSource<std::remove_cvref_t<decltype(product)>>{
-                product, id, 1, {}, MotionBounds{0., 0.}, input.provenance, {}, input.boundaries};
+                product, id, 1, {}, MotionBounds{0., 0.}, input.provenance};
         },
         input.data);
 }

@@ -6,11 +6,11 @@
 #include "ocm.hpp"
 #include "json.hpp"
 
-#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <map>
+#include <optional>
 
 namespace conjkit::case_io::pair {
 namespace {
@@ -130,6 +130,7 @@ struct Reader {
     std::optional<Instant> zero{};  ///< Time origin set once by META.
     std::optional<Instant> first{}; ///< Optional earliest epoch declared by META.
     std::optional<Instant> last{};  ///< Optional latest epoch declared by META.
+    std::optional<Instant> prior{}; ///< Last raw state epoch across all TRAJ sections.
     std::size_t covariance_count{}; ///< Index of the next trajectory awaiting covariance.
 
     /// @brief Read a section keyword with optional fallback for absent fields.
@@ -178,8 +179,9 @@ struct Reader {
         for (auto row : records) {
             line = row.line;
             const auto t = ocm_epoch(*zero, row.take());
-            if (!segment.samples.empty() && t <= segment.samples.back().epoch)
-                fail(2, "OCM state epochs must increase strictly");
+            if (prior && t <= *prior)
+                fail(2, "OCM state epochs must increase strictly, including across TRAJ sections");
+            prior = t;
             CartesianState state{};
             for (auto& x : state.position_m)
                 x = row.number(3);
@@ -201,9 +203,8 @@ struct Reader {
                                   ? ocm_epoch(*zero, field("USEABLE_STOP_TIME"))
                                   : stop;
         if (*segment.usable_start < start || *segment.usable_stop > stop ||
-            *segment.usable_start >= *segment.usable_stop ||
-            (native.segments.size() > 1 && *segment.usable_start < product.last))
-            fail(2, "invalid or overlapping OCM usable limits");
+            *segment.usable_start >= *segment.usable_stop)
+            fail(2, "invalid OCM usable limits");
         if (native.segments.size() == 1) product.first = *segment.usable_start;
         product.last = *segment.usable_stop;
     }
@@ -236,33 +237,6 @@ struct Reader {
             if (!row.rest.empty()) fail(2, "surplus OCM covariance columns");
             if (local) matrix = inertial(matrix, sample.state, axes == "TNW_INERTIAL");
             segment.covariances.push_back({t, segment.frame, matrix});
-        }
-    }
-
-    /// @brief Drop only redundant padding that overlaps the next block.
-    /// @details The original samples bracketing each usable interval must survive. A shared
-    /// epoch keeps both one-sided limits without presuming continuous estimation history.
-    void joins() {
-        for (std::size_t i = 1; i < native.segments.size(); ++i) {
-            auto& left = native.segments[i - 1];
-            auto& right = native.segments[i];
-            if (left.samples.back().epoch < right.samples.front().epoch) continue;
-            while (left.samples[left.samples.size() - 2].epoch >= *left.usable_stop) {
-                left.samples.pop_back();
-                if (!left.covariances.empty()) left.covariances.pop_back();
-            }
-            const auto next = std::ranges::upper_bound(right.samples, *right.usable_start, {},
-                                                       &tr::NativeSample::epoch);
-            const auto excess = next - right.samples.begin() - 1;
-            right.samples.erase(right.samples.begin(), right.samples.begin() + excess);
-            if (!right.covariances.empty())
-                right.covariances.erase(right.covariances.begin(),
-                                        right.covariances.begin() + excess);
-            const auto join = right.samples.front().epoch;
-            if (left.samples.back().epoch > join) fail(2, "overlapping OCM interpolation supports");
-            if (left.samples.back().epoch == join)
-                product.boundaries.push_back(
-                    {join, tr::BoundaryKind::estimate_reset, product.frame});
         }
     }
 
@@ -344,7 +318,6 @@ struct Reader {
         if (native.segments.empty()) fail(2, "missing OCM TRAJ");
         if (covariance_count && covariance_count != native.segments.size())
             fail(2, "OCM requires one COV for each TRAJ when covariance is supplied");
-        joins();
     }
 };
 } // namespace

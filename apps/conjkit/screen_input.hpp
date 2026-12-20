@@ -47,10 +47,9 @@ struct Product {
     bool oem{};                        ///< True when the provider supplies an OEM object ID.
     bool ocm{};                        ///< True for an OCM decoded into the native representation.
     std::optional<Instant> od_epoch{}; ///< Orbit determination epoch reported by the provider.
-    std::vector<trajectory::Boundary> boundaries{}; ///< Explicit joins between touching segments.
-    bool relative{};           ///< Shared elapsed seconds instead of an absolute epoch.
-    Instant first{};           ///< First usable epoch.
-    Instant last{};            ///< Last usable epoch. Interior gaps are retained.
+    bool relative{};                   ///< Shared elapsed seconds instead of an absolute epoch.
+    Instant first{};                   ///< First usable epoch.
+    Instant last{};                    ///< Last usable epoch. Interior gaps are retained.
     digest::Hash provenance{}; ///< Identity of the exact input files and nominal motion assumption.
 };
 

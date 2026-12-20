@@ -179,19 +179,22 @@ void oem_tests() {
     CHECK(o->segments[0].samples[0].state.velocity_m_s[0] == -4000);
     CHECK(o->segments[1].samples[1].state.position_m[2] == 4000);
     CHECK(!parse_oem_kvn(bytes + block));
-    // Preserve independent endpoint samples at a possible maneuver. The
-    // shared normalizer still requires an explicit burn at a touching edge.
+    // Different velocity samples at the same epoch cannot form one time series.
     auto touching = block;
     for (int row = 0; row < 2; ++row)
         touching = change(touching, "00:00:02", "00:00:03");
     for (int row = 0; row < 2; ++row)
         touching = change(touching, "00:00:01", "00:00:02");
     CHECK(!parse_oem_kvn(bytes + touching));
-    const auto joined = parse_provider_oem_kvn(bytes + touching);
-    CHECK(joined && joined->segments.size() == 2 &&
-          joined->segments[0].stop == joined->segments[1].start);
-    CHECK(joined->segments[0].samples.back().state.velocity_m_s[0] == 5000);
-    CHECK(joined->segments[1].samples.front().state.velocity_m_s[0] == -4000);
+    CHECK(!parse_provider_oem_kvn(bytes + touching));
+    // Even a one-nanosecond gap distinguishes the samples. Keep both velocities.
+    auto gap = change(touching, "00:00:02\n", "00:00:02.000000001\n");
+    gap = change(gap, "00:00:02 1", "00:00:02.000000001 1");
+    const auto separated = parse_provider_oem_kvn(bytes + gap);
+    CHECK(separated && separated->segments.size() == 2 &&
+          separated->segments[0].stop < separated->segments[1].start);
+    CHECK(separated->segments[0].samples.back().state.velocity_m_s[0] == 5000);
+    CHECK(separated->segments[1].samples.front().state.velocity_m_s[0] == -4000);
     CHECK(!parse_provider_oem_kvn(bytes + block));
     CHECK(!parse_oem_kvn(bytes + change(later, "001A", "001B")));
     CHECK(!parse_oem_kvn(change(bytes, "UTC", "TAI")));
