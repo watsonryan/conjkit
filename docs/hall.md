@@ -66,7 +66,7 @@ For combined radius \(R\) in meters, the [overlap calculation](https://github.co
 uses a floor of \((10^{-4}R)^2\) m² on each independent object's position
 eigenvalues. The sum of the two inverse position covariances has a separate
 floor of \(10^{-12}(10^{-4}R)^2\) m⁻² after conversion from CARA's kilometer
-units. Correlated objects retain the joint overlap calculation.
+units. Correlated objects retain the [joint overlap calculation](../probability/orbital/hall_overlap.cpp).
 Flooring cannot guarantee convergence. In the [overlap regression](../tests/hall.cpp),
 a 10 km combined radius and position variances of 10¹³ m² on all axes
 of both objects give `Error::overlap`.
@@ -145,8 +145,8 @@ curvature fail explicitly.
 
 ## 3D-Nc and convergence
 
-`three_dimensional` integrates [inward flux](rates.md#instantaneous-flux)
-with the full conditional velocity distribution.
+[`three_dimensional`](../probability/orbital/hall_integration.cpp) integrates
+[inward flux](rates.md#instantaneous-flux) with the full conditional velocity distribution.
 
 * **Default.** Survey between adjacent nominal separation maxima around
   the epoch and rectilinear overlap estimate, with half-period fallback.

@@ -6,7 +6,8 @@
 
 # Entry rates from two ephemerides
 
-`ephemeris_pc::evaluate` integrates the expected rate of inward crossings
+[`ephemeris_pc::evaluate`](../probability/orbital/ephemeris_pc.cpp)
+integrates the expected rate of inward crossings
 between two inertial trajectories. Supply both sets of states, epochs and
 covariances. Inspect `total` for whole-window results and `omitted` for
 gaps or screened tails. For contact times without a Gaussian error model,
@@ -80,8 +81,8 @@ gives about 0.22258568 expected inward entries. By default `pc` is empty.
 Set `Options::transport = Transport::position_only`. Supply
 `Sample::position_m2` and leave `Sample::velocity` absent on direct
 tracks. On a ledger, supply `Covariance3` at every used covariance knot.
-Both objects still need nominal trajectories. The evaluator subtracts the
-primary mean from the secondary mean using the interpolation profile of
+Both objects still need nominal trajectories. The [sampled model](../probability/orbital/ephemeris_sampled.cpp)
+subtracts the primary mean from the secondary mean using the interpolation profile of
 each state bracket. It interpolates each inertial position covariance
 linearly on its own time grid and adds the independent marginals to
 obtain the relative covariance \(A(t)\).
@@ -294,7 +295,7 @@ omitted subinterval must pass at least one separation check.
   covariance and radius padding.
 
 Inconclusive boxes subdivide to depth 24 with at most 256 splits per
-omission. Any remaining uncertainty sends the entire segment to integration
+omission. Any remaining uncertainty sends the entire segment to [orbital integration](../probability/orbital/ephemeris_orbital.cpp)
 with original work limits. Endpoint distance alone can miss a [quartic
 return](../tests/ephemeris_pc.cpp) from 200 m to zero and back with zero
 endpoint radial speed. Even a 4 m transverse shift past a 3 m body
@@ -324,8 +325,9 @@ and Monte Carlo confidence limits.
 ## Interpreting the report
 
 A pair already overlapping at the start can stay inside the sphere for
-the whole window with zero entries. For full coverage, `curve` gives
-rate nodes, cumulative counts and clipped upper estimates. Simpson
+the whole window with zero entries. For full coverage, the
+[report](../probability/orbital/ephemeris_report.cpp) gives rate nodes,
+cumulative counts and clipped upper estimates in `curve`. Simpson
 panel totals are preserved. Intermediate partial integrals are clipped
 within each panel for monotonicity.
 

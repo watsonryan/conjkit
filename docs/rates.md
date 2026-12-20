@@ -69,7 +69,8 @@ when \(s>0\), and \(\max(0,-\mu)\) when \(s=0\). The sphere flux is
   \dot N_c(t)=R^2\int_{\mathbb S^2} f_X(Rn,t)\,g(n,t)\,d\Omega .
 \]
 
-`condition` uses triangular solves and checks the conditional covariance.
+[`condition`](../probability/orbital/rates_field.cpp) uses triangular solves
+and checks the conditional covariance.
 `Flow` accepts the residual block directly for an externally defined process.
 Position covariance must be symmetric positive definite. Exact zero pivots
 with zero remaining column are accepted for the residual block. Positive
@@ -122,8 +123,8 @@ process. In particular the position covariance derivative must equal
 
 ### Analytical time reduction
 
-`hall_2d` freezes \(g(n)\) at the epoch and expands \(-2\log f_X(Rn,t)\)
-through second order in time. Write \(W\) for the inverse
+[`hall_2d`](../probability/orbital/rates.cpp) freezes \(g(n)\) at the epoch
+and expands \(-2\log f_X(Rn,t)\) through second order in time. Write \(W\) for the inverse
 lower Cholesky factor of \(A\), \(z=W(Rn-r)\), \(w=Wv\), \(h=Wa\),
 \(D=W(B+B^T)W^T\) and \(E=WCW^T\). Omitting the epoch normalization, the
 exponent in \(\exp[-(q_0+q_1t+q_2t^2)/2]\) uses
@@ -148,8 +149,9 @@ establish either condition.
 
 ### Finite windows and numerical work
 
-`integrate` evaluates the varying sphere flux directly on a uniform mesh,
-then halves the step and reuses old samples in composite Simpson integration.
+[`integrate`](../probability/orbital/rates_time.cpp) evaluates the varying
+sphere flux on a uniform mesh, then halves the step and reuses old samples
+in composite Simpson integration.
 Set `max_step_s` to resolve the fastest relevant input variation. The solver
 requires two successive changes within the sum of the absolute and relative
 allowances. It also requires the final step times the largest sampled
@@ -167,7 +169,7 @@ zero. For deterministic velocity with a sufficiently small gradient the
 inward part of each meridian ends at a unique sign change, found by
 bisection. For small nonzero velocity dispersion the integration adds
 two narrow polar intervals beside this sign change to resolve the smooth
-transition. The [quadrature](../probability/orbital/rates.cpp) omits the outward tail beyond
+transition. The [quadrature](../probability/orbital/rates_quadrature.cpp) omits the outward tail beyond
 this band. Other cases use the entire sphere. The number of angular nodes counts every
 polar interval. Two successive changes must agree and the final order
 must be at least \(2R\|W\|_F\). Sharp anisotropy,

@@ -14,9 +14,16 @@ conjkit_ground_component(foster probability/planar/foster.cpp conjkit::pc)
 conjkit_ground_component(scaling probability/planar/scaling.cpp conjkit::pc)
 conjkit_ground_component(methods probability/methods.cpp conjkit::pc conjkit::elrod conjkit::foster conjkit::sampling conjkit::scaling)
 conjkit_ground_component(rates probability/orbital/rates.cpp)
+target_sources(conjkit_rates PRIVATE
+  probability/orbital/rates_field.cpp
+  probability/orbital/rates_quadrature.cpp
+  probability/orbital/rates_time.cpp)
 conjkit_ground_component(credibility probability/uncertainty/credibility.cpp conjkit::rates)
 conjkit_ground_component(orbital_sampling probability/monte_carlo/orbital_sampling.cpp conjkit::sampling)
 conjkit_ground_component(hall probability/orbital/hall.cpp conjkit::rates conjkit::pc)
+target_sources(conjkit_hall PRIVATE
+  probability/orbital/hall_overlap.cpp
+  probability/orbital/hall_integration.cpp)
 conjkit_ground_component(sdmc probability/monte_carlo/sdmc.cpp conjkit::orbital_sampling)
 conjkit_ground_component(simulation probability/monte_carlo/simulation.cpp conjkit::sdmc)
 
@@ -77,6 +84,10 @@ conjkit_ground_component(orbital_rescreen screening/fleet/orbital_rescreen.cpp c
 conjkit_ground_component(analysis study/analysis.cpp conjkit::io conjkit::encounter conjkit::pc conjkit::reporting)
 conjkit_ground_component(ephemeris_pc probability/orbital/ephemeris_pc.cpp conjkit::rates conjkit::encounter conjkit::uncertainty
                          conjkit::bfmc conjkit::hall conjkit::oem_trajectory)
+target_sources(conjkit_ephemeris_pc PRIVATE
+  probability/orbital/ephemeris_sampled.cpp
+  probability/orbital/ephemeris_orbital.cpp
+  probability/orbital/ephemeris_report.cpp)
 conjkit_ground_component(multistep probability/multistep.cpp conjkit::hall conjkit::simulation conjkit::encounter
                          conjkit::bfmc conjkit::io conjkit::uncertainty)
 

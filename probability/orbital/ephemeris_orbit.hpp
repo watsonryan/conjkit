@@ -4,28 +4,15 @@
  * @author Watson
  */
 #pragma once
+#include "ephemeris_support.hpp"
 #include "hall_orbit.hpp"
 #include "../../core/symmetric_eigen.hpp"
 #include <numeric>
-#include <conjkit/ephemeris_pc.hpp>
 
 /// @brief Internal orbital model for the complete ephemeris evaluator.
 namespace conjkit::ephemeris_pc::orbit {
 /// @brief Inertial Cartesian matrix in position, velocity order.
 using Matrix = hall::Matrix6;
-/// @brief Recover the original full state covariance in Cartesian block order.
-/// @param p Source sample with both blocks present.
-/// @return Symmetric matrix when the original marginals are symmetric.
-inline Matrix source_matrix(const Sample& p) noexcept {
-    Matrix result{};
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j) {
-            result[i][j] = (*p.position_m2)[i][j];
-            result[i + 3][j] = result[j][i + 3] = p.velocity->cross_m2ps[i][j];
-            result[i + 3][j + 3] = p.velocity->marginal_m2ps2[i][j];
-        }
-    return result;
-}
 
 /// @brief Matrix multiplication with an optional transposed second argument.
 /// @param a Left matrix.
@@ -40,15 +27,7 @@ inline Matrix product(const Matrix& a, const Matrix& b, bool transpose = false) 
                 result[i][j] = std::fma(a[i][k], transpose ? b[j][k] : b[k][j], result[i][j]);
     return result;
 }
-/// @brief Small signed time from a nearby origin without subtracting signed absolute epochs.
-/// @param t Requested epoch.
-/// @param origin Local time origin.
-/// @return Offset in seconds.
-inline double offset(Instant t, Instant origin) noexcept {
-    if (t < origin) return -offset(origin, t);
-    return (static_cast<std::uint64_t>(t.tai_ns) - static_cast<std::uint64_t>(origin.tai_ns)) *
-           1.e-9;
-}
+
 /// @brief One state estimate at a requested time.
 struct Estimate {
     CartesianState state{};       ///< Interpolated Cartesian position and velocity.
