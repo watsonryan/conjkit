@@ -7,6 +7,7 @@
 #include <conjkit/pair_screen.hpp>
 #include <cmath>
 #include <filesystem>
+#include <map>
 #include <numeric>
 #include <string>
 
@@ -75,8 +76,41 @@ std::string plot(const Options& options, const Inputs& inputs, const pair_screen
 void report(const Options& options, const Inputs& inputs, const pair_screen::Result& result,
             bool complete);
 
-/// @brief Run the screen subcommand with the supplied argument tokens.
-/// @param args Arguments after the screen subcommand.
+/// @brief Directory of secondary tracks and an optional replacement for the primary.
+struct Catalog {
+    std::filesystem::path directory; ///< Nonrecursive directory of ephemerides.
+    std::optional<Object> proposed;  ///< Supplied alternative for the same primary.
+    std::optional<std::map<std::string, double>> radii; ///< Secondary radii by object ID.
+};
+
+/// @brief Bind the two physical radii and check any required statistical assumptions.
+void bind_radii(Options& options);
+
+/// @brief Evaluate geometry and any requested methods on a normalized pair.
+pair_screen::Result evaluate(const Options& options, const Inputs& inputs);
+
+/// @brief Check geometry, nominal contact and all required probability estimates.
+bool complete(const Options& options, const pair_screen::Result& result);
+
+/// @brief Write the machine-readable pair result, including coverage and provenance.
+std::string serialize(const Options& options, const Inputs& inputs,
+                      const pair_screen::Result& result, bool finished);
+
+/// @brief Format one epoch for a human-readable report.
+std::string timestamp(Instant t, bool relative);
+
+/// @brief Name the screening decision independently of physical contact.
+std::string_view decision(pair_screen::Decision value);
+
+/// @brief Name the nominal physical contact decision for two spherical objects.
+std::string_view contact(const pair_screen::Result& result);
+
+/// @brief Screen each secondary, optionally comparing two versions of the primary.
+int run_catalog(Options options, Catalog catalog);
+
+/// @brief Run a trajectory command with the supplied argument tokens.
+/// @param command Selected trajectory subcommand.
+/// @param args Arguments following the subcommand.
 /// @return Exit code indicating complete or partial classification.
-int run(std::span<const std::string> args);
+int run(std::string_view command, std::span<const std::string> args);
 } // namespace conjkit::case_io::pair

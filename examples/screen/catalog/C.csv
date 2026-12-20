@@ -1,0 +1,6 @@
+# @file C.csv
+# @brief Synthetic crossing 30 m from the proposed track, with GCRF position covariance.
+# @author Watson
+t_s,x_m,y_m,z_m,vx_mps,vy_mps,vz_mps,xx_m2,xy_m2,xz_m2,yy_m2,yz_m2,zz_m2
+0,7002030,0,-500,0,7500,100,64,0,0,64,0,64
+10,7002030,75000,500,0,7500,100,64,0,0,64,0,64

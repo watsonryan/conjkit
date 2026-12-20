@@ -15,6 +15,10 @@ using namespace std::chrono_literals;
 namespace ps = pair_screen;
 namespace tr = trajectory;
 
+/// @brief Noncentral chi-square CDF at 1 with 2 degrees of freedom and noncentrality 36.
+/// @details Evaluated as a Poisson(18) mixture of gamma CDFs in 110-digit decimal.
+constexpr double displaced_pc = 1.078640532611031e-7;
+
 /// @brief Offset the sample times to expose loss of nanoseconds in absolute binary64 timestamps.
 /// @param seconds Elapsed whole seconds.
 /// @return TAI epoch on the fixture's time grid.
@@ -76,6 +80,53 @@ void bracket(const std::optional<TcaWindow>& time, double expected) {
     const auto hi = time->latest().tai_ns - at(0).tai_ns;
     CHECK(lo <= expected * 1.e9 && expected * 1.e9 <= hi && hi - lo <= 2001);
 }
+
+/// @brief Retain every method in caller order, including visits without usable covariance or TCA.
+/// @param ledger Analytic 30 m miss, relative variance 25 m² and 5 m combined radius.
+/// @param request Single-method settings to extend to an ordered comparison.
+void compare(const tr::Ledger& ledger, ps::Request request) {
+    using enum ps::Method;
+    request.methods = {foster, disk, principal_circle, elrod};
+    const auto invalid = [&] {
+        const auto result = ps::evaluate(ledger, request);
+        CHECK(!result && result.error() == ps::Error::invalid_input);
+    };
+    invalid(); // Both selectors were supplied.
+    request.method.reset();
+    const auto check_rows = [&](const tr::Ledger& source, std::string_view reason) {
+        const auto result = ps::evaluate(source, request).value();
+        const auto& visit = result.visits.at(0);
+        CHECK(!visit.pc && visit.estimates.size() == request.methods.size());
+        for (std::size_t i = 0; i < visit.estimates.size(); ++i) {
+            const auto& row = visit.estimates[i];
+            CHECK(row.method == request.methods.at(i) && row.reason == reason);
+            if (reason.empty())
+                CHECK(row.pc && std::abs(row.pc->value / displaced_pc - 1.) < 1.e-12);
+            else
+                CHECK(!row.pc);
+        }
+    };
+    check_rows(ledger, {});
+    check_rows(tracks(30., {.invalid = true}), "invalid_covariance");
+    check_rows(tracks(30., {.speed = 0.}), "unresolved_tca");
+    request.secondary.reset();
+    check_rows(ledger, "missing_radius");
+    request.methods = {disk, elrod, disk};
+    invalid();
+    request.methods = {static_cast<ps::Method>(-1)};
+    invalid();
+
+    // At 100 standard deviations, Foster rejects saturation. The centered disk has
+    // analytic mass 1 - exp(-5000), which rounds to 1 in binary64.
+    request.methods = {foster, disk};
+    request.sphere.radius_m = 800.;
+    request.secondary = HardBodyRadius{498.};
+    const auto fast = tracks(0., {.speed = 1000.});
+    const auto result = ps::evaluate(fast, request).value();
+    const auto& rows = result.visits.at(0).estimates;
+    CHECK(rows.size() == 2 && !rows[0].pc && rows[0].reason == "numerical_range");
+    CHECK(rows.size() == 2 && rows[1].pc && rows[1].pc->value == 1. && rows[1].reason.empty());
+}
 } // namespace
 
 /// @brief Check screening and physical contact independently, including clipped and missing spans.
@@ -86,6 +137,7 @@ int main() {
         return ps::evaluate(ledger, request).value();
     };
     const auto displaced = tracks(30.);
+    compare(displaced, request);
     const auto hit = run(displaced);
     CHECK(hit.complete && hit.decision == ps::Decision::inside &&
           hit.contact == ps::Decision::outside);
@@ -97,6 +149,7 @@ int main() {
     bracket(visit.exit, 5. + half);
     CHECK(std::abs(visit.miss_m.value() - 30.) < 1.e-10);
     CHECK(std::abs(visit.clearance_m.value() - 25.) < 1.e-10);
+    CHECK(visit.estimates.empty() && visit.pc);
     CHECK(visit.speed_mps == 100. && visit.velocity_mps == Vec3{0., 0., 100.});
     const auto norm = std::hypot(7.e6, 37500.);
     CHECK(visit.rtn_m && std::abs((*visit.rtn_m)[0] - 30. * 7.e6 / norm) < 1.e-9 &&
@@ -113,17 +166,14 @@ int main() {
         const auto& v = result.visits.at(0);
         CHECK(v.clearance_m.value() < 0. && v.pc && v.pc_reason.empty());
         CHECK(v.pc && std::abs(v.pc->value / -std::expm1(-.5) - 1.) < 1.e-12);
-        // At 30 m the squared normalized range follows a noncentral chi-square law.
-        // Reference CDF at 1 with 2 degrees of freedom and noncentrality 36,
-        // evaluated as a Poisson(18) mixture of gamma CDFs in 110-digit decimal.
         const auto pc = run(displaced).visits.at(0).pc;
-        CHECK(pc && std::abs(pc->value / 1.078640532611031e-7 - 1.) < 1.e-12);
+        CHECK(pc && std::abs(pc->value / displaced_pc - 1.) < 1.e-12);
     }
     // Each marginal may cover a different side of the same physical TCA.
     for (const auto setup : {Setup{.first = {0, 5}}, Setup{.first = {5, 10}},
                              Setup{.first = {0, 5}, .second = {5, 10}}}) {
         const auto knot = run(tracks(30., setup)).visits.at(0);
-        CHECK(knot.pc && std::abs(knot.pc->value / 1.078640532611031e-7 - 1.) < 1.e-12);
+        CHECK(knot.pc && std::abs(knot.pc->value / displaced_pc - 1.) < 1.e-12);
     }
     const auto late = run(tracks(30., {.center = 5.000000001, .first = {0, 5}})).visits.at(0);
     CHECK(!late.pc && late.pc_reason == "missing_covariance");

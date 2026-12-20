@@ -3,7 +3,7 @@
 @brief Screen supplied trajectories and interpret contact, covariance and local probability.
 @author Watson
 -->
-# Screen two trajectories
+# Screen trajectories
 
 [Build the CLI](../README.md#screen-two-trajectories). Run from the repository root.
 The example tracks use different sampling times. Neither has a state at the
@@ -78,7 +78,7 @@ cannot supply Pc. The screen never infers covariance from the sample spacing.
 
 ## Choose a Pc method
 
-Use `--pc-method` on the command line or `assessment.pc_method` in
+Use `--pc-method` with `screen`, `catalog` or `compare-trajectories`, or `assessment.pc_method` in
 [YAML](../examples/screen/encounter.yaml). The short names and their
 [registry identifiers](../probability/methods.cpp) select the same kernels.
 
@@ -111,6 +111,84 @@ command has no model for inter-object correlation.
 | `when_available` (default) | Keep geometry and record the reason for each unavailable Pc. |
 | `required` | Require radii and independence. Return exit 4 if any retained visit lacks Pc. |
 | `never` | Skip the probability calculation. Omit `--pc-method`. |
+
+## Compare local Pc methods
+
+```sh
+"$cli" pc examples/screen/A.oem examples/screen/B.oem \
+  --primary-radius-m 2 --secondary-radius-m 3 --independent \
+  --screen-radius-m 100 --methods foster,elrod,disk
+```
+
+`pc` screens once and projects the covariance once per eligible visit.
+Each method receives the same plane and combined radius. The default
+order is `foster,elrod,disk,principal_circle`. With a [pair YAML](#save-a-configuration),
+the list replaces the single `pc_method` for this invocation. The YAML
+must allow Pc. Each requested estimate is required.
+
+`--out NEW_DIR` writes `pc.json` with ordered `estimates` per visit,
+`encounters.csv` with one row per visit and method, `range.svg` and
+checksums. Exit 4 preserves available results if an estimator fails or
+no comparison can be made. With no visits, `no_screening_visit` means
+the trajectories stayed outside the screen. `incomplete_screen` means
+coverage was insufficient. Neither supplies a zero Pc.
+
+## Screen a directory
+
+```sh
+tracks=examples/screen
+"$cli" catalog "$tracks/A.csv" --against "$tracks/catalog" --screen-radius-m 100
+"$cli" compare-trajectories "$tracks/A.csv" "$tracks/proposed.csv" \
+  --against "$tracks/catalog" --screen-radius-m 100 --json
+```
+
+Keep primary files outside the secondary directory. Both commands read
+direct children with `.oem`, `.xml`, `.kvn` or `.csv` extensions in filename
+order. Extensions are case insensitive. The text and JSON reports
+list ignored entries. Completeness covers the selected tracks only.
+Each secondary needs a unique
+file stem and object ID. The ID comes from the OEM or the CSV file stem.
+The primary and proposed OEMs must identify the same object. For CSV
+the caller identifies the two paths as versions of one object.
+
+Use `--primary-radius-m` for both versions. Set `--secondary-radius-m`
+for a uniform radius or `--radii FILE` for individual radii. The file
+must cover every secondary ID, for example
+`objects: [{id: B, radius_m: 3}, {id: C, radius_m: 4}]`.
+For separate covariance series, pass `--primary-covariance FILE` and,
+when applicable, `--proposed-covariance FILE`. A secondary file named
+`B_cov.csv` supplies covariance for `B.csv` or `B.oem`. An unmatched
+series or a second source of covariance is an input error.
+
+For direct file arguments, `pc`, `catalog` and `compare-trajectories`
+use a 1,000 m screening radius unless you specify `--screen-radius-m`.
+Choose the threshold for your application. `screen` still requires an
+explicit threshold. Pair YAML supplies its own threshold.
+
+Each secondary has its own overlap. A comparison clips both paths to
+the intersection of the nominal, proposed and secondary tracks. Check
+the reported time bounds before interpreting a change. The label
+compares whether the pair had **any** visit within the screening radius.
+
+| Change | Nominal | Proposed |
+| --- | --- | --- |
+| `removed` | At least one visit | None |
+| `introduced` | None | At least one visit |
+| `inside_both` | At least one visit | At least one visit |
+| `outside_both` | None | None |
+
+Insufficient common coverage or unresolved screening on either path
+gives `indeterminate`. Visit times and counts can differ under `inside_both`. Check each
+visit for physical clearance and local Pc. A missing required Pc makes
+the run incomplete even when the geometry determines the change.
+
+`--out NEW_DIR` saves `catalog.json` or `comparison.json`, `summary.csv`
+and checksums. Each JSON result contains the full pair screen for each
+available path. The CSV reports resolved miss distances and computed
+probabilities as separate counts and extrema. The closest approach and
+largest local Pc can occur on different visits. Exit 4 retains the
+other members if one lacks coverage. Invalid or ambiguous inputs stop
+the command before publication.
 
 ## Save a configuration
 

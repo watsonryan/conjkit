@@ -290,7 +290,7 @@ if(CONJKIT_BUILD_CLI)
 
   add_executable(conjkit_cli apps/conjkit/main.cpp apps/conjkit/reports.cpp
                  apps/conjkit/screen.cpp apps/conjkit/screen_input.cpp apps/conjkit/screen_report.cpp
-                 apps/conjkit/screen_plot.cpp)
+                 apps/conjkit/screen_plot.cpp apps/conjkit/catalog.cpp)
   target_link_libraries(conjkit_cli PRIVATE conjkit::case_io conjkit_archive yaml-cpp::yaml-cpp)
   set_target_properties(conjkit_cli PROPERTIES OUTPUT_NAME conjkit)
   conjkit_configure_target(conjkit_cli)
@@ -305,7 +305,9 @@ if(CONJKIT_BUILD_CLI)
              $<TARGET_FILE:test_roundtrip>)
     add_test(NAME cli.screen COMMAND "${Python3_EXECUTABLE}" -B
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/screen_cli.py" $<TARGET_FILE:conjkit_cli>)
-    set_tests_properties(cli.study cli.screen PROPERTIES LABELS "cli;review_regression")
+    add_test(NAME cli.trajectories COMMAND "${Python3_EXECUTABLE}" -B
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/trajectory_commands.py" $<TARGET_FILE:conjkit_cli>)
+    set_tests_properties(cli.study cli.screen cli.trajectories PROPERTIES LABELS "cli;review_regression")
   endif()
 endif()
 

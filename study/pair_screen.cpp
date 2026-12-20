@@ -11,9 +11,11 @@
 #include "../screening/fleet/visit_support.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <span>
 
 namespace conjkit::pair_screen {
 namespace {
@@ -255,21 +257,17 @@ std::string_view covariance(const trajectory::Track& track, std::size_t i, doubl
     return {};
 }
 
-/// @brief Invoke the registered circular estimator with its default convergence contract.
-/// @param method Selected circular probability method.
-/// @param plane Projected relative position moments.
-/// @param radius Combined spherical radius in meters.
-/// @param[out] visit Destination for a successful probability.
+/// @brief Match each pair-screen selector to the corresponding circular estimator.
+constexpr std::array keys{methods::Method::disk, methods::Method::elrod,
+                          methods::Method::foster_circle, methods::Method::principal_circle};
+static_assert(keys.size() == unsigned(Method::principal_circle) + 1);
+
+/// @brief Preserve each estimator's outcome independently of the other results.
+/// @param row One record from the ordered comparison.
+/// @param[out] pc_value Destination for a successful probability.
 /// @return An empty string or the reason the calculation did not produce an estimate.
-std::string_view integrate(Method method, pc::Plane plane, HardBodyRadius radius, Visit& visit) {
-    static constexpr methods::Method keys[]{methods::Method::disk, methods::Method::elrod,
-                                            methods::Method::foster_circle,
-                                            methods::Method::principal_circle};
-    static_assert(std::size(keys) == unsigned(Method::principal_circle) + 1);
-    const methods::Request request{keys[unsigned(method)]};
-    methods::Record row;
-    if (!methods::evaluate(plane, radius.meters, {&request, 1}, {1, 0}, {&row, 1}))
-        return "invalid_method";
+std::string_view extract(const methods::Record& row,
+                         std::optional<CollisionProbability>& pc_value) {
     if (!row.outcome) {
         const auto& error = row.outcome.error();
         if (const auto* e = std::get_if<pc::Error>(&error))
@@ -286,25 +284,27 @@ std::string_view integrate(Method method, pc::Plane plane, HardBodyRadius radius
     std::visit(
         [&](const auto& value) {
             if constexpr (requires { value.probability; })
-                visit.pc = CollisionProbability{value.probability};
+                pc_value = CollisionProbability{value.probability};
             else if constexpr (requires { value.estimate.probability; })
-                visit.pc = CollisionProbability{value.estimate.probability};
+                pc_value = CollisionProbability{value.estimate.probability};
         },
         *row.outcome);
-    return visit.pc ? "" : "invalid_method";
+    return pc_value ? "" : "invalid_method";
 }
 
-/// @brief Compute one local probability without substituting a different estimator or a radius.
+/// @brief Project once and evaluate the selected estimators on that encounter plane.
 /// @param ledger Frozen pair on the common time grid.
-/// @param request Caller-selected method, minimum speed and independence assumption.
-/// @param radius Combined hard-body radius.
+/// @param request Selected estimators, minimum speed and independence assumption.
+/// @param radius Combined hard-body radius if both physical radii are known.
 /// @param time Integer midpoint of the nominal time bracket.
 /// @param point Nominal TCA estimate and corresponding relative state.
 /// @param[in,out] visit Visit with a certified TCA bracket.
-/// @return Empty on success or the diagnostic for the uncomputed probability.
+/// @return The single-method diagnostic or a failure shared by the whole comparison.
 std::string_view probability(const trajectory::Ledger& ledger, const Request& request,
-                             HardBodyRadius radius, Instant time, const Point& point,
+                             std::optional<HardBodyRadius> radius, Instant time, const Point& point,
                              Visit& visit) {
+    if (!radius) return "missing_radius";
+    if (!visit.miss_m || !visit.speed_mps) return "numerical_range";
     if (!request.independent) return "missing_dependence";
     const auto grid = ledger.edges();
     const auto& bracket = *visit.tca;
@@ -343,7 +343,21 @@ std::string_view probability(const trajectory::Ledger& ledger, const Request& re
                                       {request.minimum_speed_mps, std::max(left, right)});
     if (!p) return encounter::error_name(p.error()).substr(std::string_view{"encounter."}.size());
     if (p->offset_s < -left || p->offset_s > right) return "outside_window";
-    return integrate(*request.method, p->plane, radius, visit);
+    const std::span<const Method> selected =
+        request.method ? std::span{&*request.method, 1} : std::span{request.methods};
+    std::array<methods::Request, keys.size()> plan{};
+    std::array<methods::Record, keys.size()> rows{};
+    for (std::size_t i = 0; i < selected.size(); ++i)
+        plan[i].method = keys[unsigned(selected[i])];
+    if (!methods::evaluate(p->plane, radius->meters, std::span{plan}.first(selected.size()),
+                           {selected.size(), 0}, rows))
+        return "invalid_method";
+    if (request.method) return extract(rows[0], visit.pc);
+    for (std::size_t i = 0; i < selected.size(); ++i) {
+        auto& estimate = visit.estimates[i];
+        estimate.reason = extract(rows[i], estimate.pc);
+    }
+    return {};
 }
 
 /// @brief Preserve candidate support and separate clipped endpoints from proved crossings.
@@ -374,6 +388,9 @@ Visit characterize(const trajectory::Ledger& ledger, const orbital_fleet::Pair& 
             visit.exit = *TcaWindow::between(endpoint(grid, core->end, false), visit.end);
     }
     visit.pc_reason = request.method ? "unresolved_tca" : "not_requested";
+    visit.estimates.reserve(request.methods.size());
+    for (const auto method : request.methods)
+        visit.estimates.push_back({method, {}, "unresolved_tca"});
     const auto minimum = orbital_fleet::diagnose_minimum(pair, ledger, j);
     if (!minimum) {
         visit.tca_reason = reason(minimum.error());
@@ -400,13 +417,13 @@ Visit characterize(const trajectory::Ledger& ledger, const orbital_fleet::Pair& 
         visit.velocity_mps = relative.velocity_mps;
         visit.speed_mps = speed;
     }
-    if (request.method) {
-        if (!radius)
-            visit.pc_reason = "missing_radius";
-        else if (!visit.miss_m || !visit.speed_mps)
-            visit.pc_reason = "numerical_range";
-        else
-            visit.pc_reason = probability(ledger, request, *radius, t, *point, visit);
+    if (request.method || !visit.estimates.empty()) {
+        const auto why = probability(ledger, request, radius, t, *point, visit);
+        if (request.method)
+            visit.pc_reason = why;
+        else if (!why.empty())
+            for (auto& row : visit.estimates)
+                row.reason = why;
     }
     return visit;
 }
@@ -451,8 +468,14 @@ std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger, const Re
         !positive(request.refinement.tolerance_s) || !request.refinement.max_nodes ||
         request.refinement.max_depth > screen::max_refinement_depth ||
         !positive(request.minimum_speed_mps) ||
-        (request.method && unsigned(*request.method) > unsigned(Method::principal_circle)))
+        (request.method && (unsigned(*request.method) >= keys.size() || !request.methods.empty())))
         return std::unexpected(Error::invalid_input);
+    std::array<bool, keys.size()> seen{};
+    for (const auto method : request.methods) {
+        const auto index = unsigned(method);
+        if (index >= seen.size() || seen[index]) return std::unexpected(Error::invalid_input);
+        seen[index] = true;
+    }
     if (!positive(request.sphere.radius_m)) return std::unexpected(Error::invalid_radius);
     for (const auto r : {request.primary, request.secondary})
         if (r && (!positive(r->meters) || r->meters > request.sphere.radius_m))

@@ -11,7 +11,7 @@ with an optional command-line tool. It screens trajectories for close approaches
 estimates collision probability (Pc) and compares planned and reconstructed
 trajectories against the same catalog.
 
-[Screen two trajectories](#screen-two-trajectories) · [Run the examples](#run-the-c-examples) · [Read a CDM](#read-a-cdm) · [Run a YAML study](#run-a-yaml-study) · [Use Conjkit in C++](#use-the-installed-package)
+[Screen two trajectories](#screen-two-trajectories) · [Compare Pc methods](#compare-pc-methods) · [Screen a catalog](#screen-a-catalog) · [Run the examples](#run-the-c-examples) · [Read a CDM](#read-a-cdm) · [Run a YAML study](#run-a-yaml-study) · [Use Conjkit in C++](#use-the-installed-package)
 
 **Ground research only.** Each result applies to the supplied trajectories,
 uncertainty model and time window. Conjkit cannot authorize a maneuver.
@@ -74,6 +74,46 @@ echo "$work/encounter/range.svg"
 
 The [pair screening guide](docs/pair_screen.md) covers file formats, separate
 covariance series, method selection, incomplete coverage and SP3/SPK conversion.
+
+## Compare Pc methods
+
+Use `pc` to run several local 2D methods on the same encounter plane.
+This [pair file](examples/screen/encounter.yaml) supplies the radii,
+screening distance, OEM paths and independent-error assumption.
+
+```sh
+"$cli" pc examples/screen/encounter.yaml --methods foster,elrod,disk
+```
+
+For this encounter, all three methods give Pc ≈ 0.00169977. With two
+trajectory files, supply the physical radii and confirm independence
+explicitly. See [Pc inputs and results](docs/pair_screen.md#compare-local-pc-methods).
+
+## Screen a catalog
+
+Put the secondary trajectories in one directory. Run `catalog` for a
+single primary or `compare-trajectories` for two versions of the same
+primary with any maneuvers already applied.
+
+```sh
+tracks=examples/screen
+"$cli" catalog "$tracks/A.csv" --against "$tracks/catalog"
+"$cli" compare-trajectories "$tracks/A.csv" "$tracks/proposed.csv" \
+  --against "$tracks/catalog" --screen-radius-m 100 \
+  --primary-radius-m 2 --secondary-radius-m 3 --independent \
+  --primary-covariance "$tracks/A_cov.csv" --proposed-covariance "$tracks/A_cov.csv"
+```
+
+The synthetic proposed path shifts A by 2 km. The 30 m approach to B
+disappears and a 30 m approach to C appears. Both occur at 5 s in
+their respective scenarios. This example uses the same position
+covariance for both versions of A.
+
+The direct commands `catalog`, `compare-trajectories` and `pc` default
+to a 1,000 m screening radius for file arguments. Use `--screen-radius-m`
+to set your own threshold. Add `--json` for machine-readable results
+or `--out NEW_DIR` to save reports. See [catalog files, individual
+radii and coverage](docs/pair_screen.md#screen-a-directory).
 
 ## Run the C++ examples
 
@@ -162,12 +202,10 @@ A–C visit within the 5 m screening radius. The [expected entry count](docs/stu
 counts each inward crossing of the 1 m hard-body sphere. Pc measures
 the probability of at least one collision.
 
-For your own study, start with `$work/cases/transfer.yaml` and its
-[input files](docs/study.md#native-clients-and-input-contract). Paths
-resolve relative to the YAML file. Supply trajectories with maneuvers
-already applied. Use your own reference for `verify`, or skip that step
-if you have none. The [v1 schema](schemas/study-v1.schema.json) defines
-the accepted fields.
+The [v1 study schema](schemas/study-v1.schema.json) supports fixed
+encounter planes and synthetic campaigns. Use [the trajectory commands](#screen-a-catalog)
+for your own CSV or OEM files. Only directories written by `run` are
+inputs to `compare`, `assess`, `verify` and `render`.
 
 ## Choose a workflow
 

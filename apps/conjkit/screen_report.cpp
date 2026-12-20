@@ -11,7 +11,6 @@
 #include <iomanip>
 
 namespace conjkit::case_io::pair {
-namespace {
 namespace ps = pair_screen;
 using json::flag;
 using json::integer;
@@ -51,6 +50,7 @@ std::string timestamp(Instant t, bool relative) {
     return digits + " s";
 }
 
+namespace {
 /// @brief Serialize a missing quantity as an explicit JSON null.
 /// @param value Finite value if available.
 /// @return JSON scalar.
@@ -73,6 +73,8 @@ std::string interval(const std::optional<TcaWindow>& time) {
     if (!time) return "null";
     return json::list({integer(time->earliest().tai_ns), integer(time->latest().tai_ns)});
 }
+
+} // namespace
 
 /// @brief Write a complete machine-readable pair result.
 /// @param o Parsed settings.
@@ -111,9 +113,18 @@ std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& 
             {"surface_clearance_m", scalar(v.clearance_m)},
             {"relative_velocity_mps", vector_json(v.velocity_mps)},
             {"relative_speed_mps", scalar(v.speed_mps)},
-            {"rtn_m", vector_json(v.rtn_m)},
-            {"pc", v.pc ? number(v.pc->value) : "null"},
-            {"pc_reason", v.pc ? "null" : q(v.pc_reason)}};
+            {"rtn_m", vector_json(v.rtn_m)}};
+        if (req.methods.empty()) {
+            row["pc"] = v.pc ? number(v.pc->value) : "null";
+            row["pc_reason"] = v.pc ? "null" : q(v.pc_reason);
+        } else {
+            json::List estimates;
+            for (const auto& e : v.estimates)
+                estimates.push_back(obj({{"method", q(method_id(e.method))},
+                                         {"pc", e.pc ? number(e.pc->value) : "null"},
+                                         {"reason", e.pc ? "null" : q(e.reason)}}));
+            row["estimates"] = json::list(estimates);
+        }
         if (!inputs.relative && v.tca) {
             const auto first = utc_label(v.tca->earliest()), last = utc_label(v.tca->latest());
             if (first && last) row["tca_utc"] = json::list({q(*first), q(*last)});
@@ -129,40 +140,53 @@ std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& 
                             {"end_ns", integer(g.end.tai_ns)},
                             {"reason", q(g.reason)}}));
     const auto& c = r.coverage;
-    return obj({{"schema", q("conjkit.screen/v1")},
-                {"version", q(CONJKIT_VERSION)},
-                {"objects", json::list(objects)},
-                {"ledger_sha256", q(digest::hex(ledger.identity()))},
-                {"frame", q(ledger.request().frame == ReferenceFrame::gcrf ? "GCRF" : "EME2000")},
-                {"time_basis", q(inputs.relative ? "elapsed" : "TAI_1970")},
-                {"begin_ns", integer(grid.front().tai_ns)},
-                {"end_ns", integer(grid.back().tai_ns)},
-                {"screen_radius_m", number(req.sphere.radius_m)},
-                {"max_gap_ns", integer(o.max_gap.count())},
-                {"combined_radius_m", r.combined ? number(r.combined->meters) : "null"},
-                {"decision", q(decision(r.decision))},
-                {"nominal_contact", q(contact(r))},
-                {"complete", flag(complete)},
-                {"screen_complete", flag(r.complete)},
-                {"coverage", obj({{"intervals", std::to_string(c.total)},
-                                  {"outside", std::to_string(c.outside)},
-                                  {"hits", std::to_string(c.hits)},
-                                  {"missing", std::to_string(c.missing)},
-                                  {"faults", std::to_string(c.faults)},
-                                  {"unresolved", std::to_string(c.unresolved)}})},
-                {"pc_method", req.method ? q(method_id(*req.method)) : "null"},
-                {"compute_pc", q(!req.method    ? "never"
-                                 : o.require_pc ? "required"
-                                                : "when_available")},
-                {"dependence", req.independent ? q("independent") : "null"},
-                {"min_speed_mps", number(req.minimum_speed_mps)},
-                {"time_tolerance_s", number(req.refinement.tolerance_s)},
-                {"visits", json::list(visits)},
-                {"gaps", json::list(gaps)}}) +
-           "\n";
+    json::Object data{
+        {"schema", q(req.methods.empty() ? "conjkit.screen/v1" : "conjkit.pc/v1")},
+        {"version", q(CONJKIT_VERSION)},
+        {"objects", json::list(objects)},
+        {"ledger_sha256", q(digest::hex(ledger.identity()))},
+        {"frame", q(ledger.request().frame == ReferenceFrame::gcrf ? "GCRF" : "EME2000")},
+        {"time_basis", q(inputs.relative ? "elapsed" : "TAI_1970")},
+        {"begin_ns", integer(grid.front().tai_ns)},
+        {"end_ns", integer(grid.back().tai_ns)},
+        {"screen_radius_m", number(req.sphere.radius_m)},
+        {"max_gap_ns", integer(o.max_gap.count())},
+        {"combined_radius_m", r.combined ? number(r.combined->meters) : "null"},
+        {"decision", q(decision(r.decision))},
+        {"nominal_contact", q(contact(r))},
+        {"complete", flag(complete)},
+        {"screen_complete", flag(r.complete)},
+        {"coverage", obj({{"intervals", std::to_string(c.total)},
+                          {"outside", std::to_string(c.outside)},
+                          {"hits", std::to_string(c.hits)},
+                          {"missing", std::to_string(c.missing)},
+                          {"faults", std::to_string(c.faults)},
+                          {"unresolved", std::to_string(c.unresolved)}})},
+        {"compute_pc", q(o.require_pc ? "required"
+                         : req.method ? "when_available"
+                                      : "never")},
+        {"dependence", req.independent ? q("independent") : "null"},
+        {"min_speed_mps", number(req.minimum_speed_mps)},
+        {"time_tolerance_s", number(req.refinement.tolerance_s)},
+        {"visits", json::list(visits)},
+        {"gaps", json::list(gaps)}};
+    if (req.methods.empty()) {
+        data["pc_method"] = req.method ? q(method_id(*req.method)) : "null";
+    } else {
+        json::List names;
+        for (auto method : req.methods)
+            names.push_back(q(method_id(method)));
+        data["methods"] = json::list(names);
+        if (r.visits.empty())
+            data["pc_reason"] =
+                q(r.complete && r.decision == ps::Decision::outside ? "no_screening_visit"
+                                                                    : "incomplete_screen");
+    }
+    return obj(data) + "\n";
 }
 
-/// @brief One row per visit, with blanks for unavailable evidence.
+namespace {
+/// @brief One row per visit and requested method, with blanks for unavailable evidence.
 /// @param o Requested method.
 /// @param inputs Time basis.
 /// @param r All retained visits.
@@ -190,8 +214,9 @@ std::string csv(const Options& o, const Inputs& inputs, const ps::Result& r) {
         }
     };
     unsigned index{};
-    for (const auto& v : r.visits) {
-        out << ++index << ',' << (inputs.relative ? "elapsed" : "TAI_1970") << ','
+    const auto write = [&](const ps::Visit& v, std::optional<ps::Method> method,
+                           const std::optional<CollisionProbability>& pc, std::string_view why) {
+        out << index << ',' << (inputs.relative ? "elapsed" : "TAI_1970") << ','
             << flag(v.confirmed) << ',' << v.begin.tai_ns << ',' << v.end.tai_ns << ',';
         bounds(v.entry);
         out << ',';
@@ -211,10 +236,16 @@ std::string csv(const Options& o, const Inputs& inputs, const ps::Result& r) {
         value(v.speed_mps);
         vec(v.rtn_m);
         out << ',';
-        if (o.request.method) out << method_id(*o.request.method);
+        if (method) out << method_id(*method);
         out << ',';
-        if (v.pc) out << number(v.pc->value);
-        out << ',' << v.pc_reason << '\n';
+        if (pc) out << number(pc->value);
+        out << ',' << why << '\n';
+    };
+    for (const auto& v : r.visits) {
+        ++index;
+        if (v.estimates.empty()) write(v, o.request.method, v.pc, v.pc_reason);
+        for (const auto& e : v.estimates)
+            write(v, e.method, e.pc, e.reason);
     }
     return out.str();
 }
@@ -237,6 +268,8 @@ void print(const Options& o, const Inputs& inputs, const ps::Result& r, bool com
         << "   unresolved " << r.coverage.unresolved << "   faults " << r.coverage.faults << '\n';
     for (const auto& g : r.gaps)
         out << "  " << g.reason << " [" << time(g.begin) << ", " << time(g.end) << "]\n";
+    if (!o.request.methods.empty() && r.visits.empty())
+        out << "No screening visit available for a local Pc comparison.\n";
     unsigned i{};
     for (const auto& v : r.visits) {
         out << "\nVisit " << ++i << (v.confirmed ? " confirmed" : " possible") << " ["
@@ -263,14 +296,18 @@ void print(const Options& o, const Inputs& inputs, const ps::Result& r, bool com
         if (v.rtn_m) out << "  RTN " << vector_json(v.rtn_m) << " m\n";
         if (v.velocity_mps)
             out << "  Relative velocity " << vector_json(v.velocity_mps) << " m/s\n";
-        if (o.request.method) {
-            out << "  Pc (" << method_id(*o.request.method) << ") ";
-            if (v.pc)
-                out << v.pc->value;
+        const auto estimate = [&](ps::Method method, const std::optional<CollisionProbability>& pc,
+                                  std::string_view why) {
+            out << "  Pc (" << method_id(method) << ") ";
+            if (pc)
+                out << pc->value;
             else
-                out << "unavailable (" << v.pc_reason << ")";
+                out << "unavailable (" << why << ")";
             out << '\n';
-        }
+        };
+        if (o.request.method) estimate(*o.request.method, v.pc, v.pc_reason);
+        for (const auto& e : v.estimates)
+            estimate(e.method, e.pc, e.reason);
     }
 }
 } // namespace
@@ -280,7 +317,7 @@ void report(const Options& options, const Inputs& inputs, const pair_screen::Res
     const auto data = serialize(options, inputs, result, complete);
     if (options.output) {
         Publication(*options.output)
-            .commit({{"screen.json", data},
+            .commit({{options.request.methods.empty() ? "screen.json" : "pc.json", data},
                      {"encounters.csv", csv(options, inputs, result)},
                      {"range.svg", plot(options, inputs, result)}});
     }

@@ -3,9 +3,8 @@
  * @brief Read OEM and CSV trajectories and align their state and covariance samples.
  * @author Watson
  */
-#include "screen.hpp"
+#include "screen_input.hpp"
 #include "json.hpp"
-#include <conjkit/io/trajectory.hpp>
 
 #include <algorithm>
 #include <array>
@@ -16,7 +15,6 @@
 #include <locale>
 #include <sstream>
 #include <type_traits>
-#include <variant>
 
 namespace conjkit::case_io::pair {
 namespace {
@@ -231,39 +229,32 @@ tr::NativeSegment csv(const std::filesystem::path& path, Text data, ReferenceFra
     return segment;
 }
 
-/// @brief One source with its original grid and the bounds of its usable time range.
-struct Product {
-    std::variant<tr::NativeProduct, io::Oem>
-        data;                  ///< Retain provider segments through normalization.
-    bool relative{};           ///< Shared elapsed seconds instead of an absolute epoch.
-    Instant first{};           ///< First usable epoch.
-    Instant last{};            ///< Last usable epoch. Interior gaps are retained.
-    digest::Hash provenance{}; ///< Identity of the exact input files and nominal motion assumption.
+/// @brief Borrow the original source with no physical position or velocity error allowance.
+/// @param input Decoded trajectory kept alive during normalization.
+/// @param id Distinct positive identifier in primary then secondary order.
+/// @return Input borrowing this product until normalization finishes.
+tr::Input source(const Product& input, std::uint64_t id) {
+    return std::visit(
+        [&](const auto& product) -> tr::Input {
+            return tr::ProductSource<std::remove_cvref_t<decltype(product)>>{
+                product, id, 1, {}, MotionBounds{0., 0.}, input.provenance};
+        },
+        input.data);
+}
 
-    /// @brief Borrow the original source with no physical position or velocity error allowance.
-    /// @param id Distinct positive identifier in primary then secondary order.
-    /// @return Input borrowing this product until normalization finishes.
-    tr::Input source(std::uint64_t id) const {
-        return std::visit(
-            [&](const auto& product) -> tr::Input {
-                return tr::ProductSource<std::remove_cvref_t<decltype(product)>>{
-                    product, id, 1, {}, MotionBounds{0., 0.}, provenance};
-            },
-            data);
-    }
-
-    /// @return Upper bound on distinct knots before common-window clipping.
-    std::size_t knots() const {
-        return std::visit(
-            [](const auto& product) {
-                std::size_t n{};
-                for (const auto& s : product.segments)
-                    n += s.samples.size() + s.covariances.size() + 2;
-                return n;
-            },
-            data);
-    }
-};
+/// @brief Count source epochs and segment boundaries for the normalization work limit.
+/// @param input Decoded trajectory.
+/// @return Upper bound on distinct knots before common-window clipping.
+std::size_t knots(const Product& input) {
+    return std::visit(
+        [](const auto& product) {
+            std::size_t n{};
+            for (const auto& s : product.segments)
+                n += s.samples.size() + s.covariances.size() + 2;
+            return n;
+        },
+        input.data);
+}
 
 /// @brief Require a single source of covariance and preserve gaps between OEM segments.
 /// @param[in,out] product Ephemeris to augment with separate covariance samples.
@@ -299,11 +290,9 @@ void attach(Product& product, const Object& object, const std::string& contents)
     }
 }
 
-/// @brief Preserve declared axes and attach optional covariance on its own time grid.
-/// @param[in,out] object Source specification with frame and display ID filled on return.
-/// @param fallback Default label for a CSV without an explicit ID.
-/// @return Source ready to normalize with its companion trajectory.
-Product read(Object& object, std::string fallback) {
+} // namespace
+
+Product read_product(Object& object, std::string fallback) {
     const auto raw = json::bytes(object.ephemeris);
     auto identity = "nominal-interpolant/v1:" + digest::hex(digest::sha256(raw));
     const auto start = raw.find_first_not_of(" \r\n\t");
@@ -326,6 +315,7 @@ Product read(Object& object, std::string fallback) {
         auto& b = decoded->segments.back();
         product.first = tai(a.usable_start.value_or(a.start));
         product.last = tai(b.usable_stop.value_or(b.stop));
+        product.oem = true;
         product.data = std::move(*decoded);
     } else {
         if (object.id.empty()) object.id = std::move(fallback);
@@ -344,10 +334,11 @@ Product read(Object& object, std::string fallback) {
         attach(product, object, extra);
         identity += ":" + digest::hex(digest::sha256(extra));
     }
+    product.id = object.id;
+    product.frame = *object.frame;
     product.provenance = digest::sha256(identity);
     return product;
 }
-} // namespace
 
 std::optional<std::string> utc_label(Instant t) {
     const auto label = utc(t);
@@ -370,14 +361,25 @@ Inputs load_inputs(std::array<Object, 2>& objects, std::chrono::nanoseconds max_
     std::error_code ec;
     if (std::filesystem::equivalent(objects[0].ephemeris, objects[1].ephemeris, ec))
         fail(2, "two distinct ephemeris files are required");
-    const auto a = read(objects[0], "A"), b = read(objects[1], "B");
-    if (a.relative != b.relative) fail(2, "cannot pair elapsed t_s with absolute epochs");
-    if (objects[0].frame != objects[1].frame) fail(2, "both trajectories must use the same frame");
-    if (objects[0].id == objects[1].id) fail(2, "object IDs must be distinct");
-    const auto first = std::max(a.first, b.first), last = std::min(a.last, b.last);
+    const auto a = read_product(objects[0], "A"), b = read_product(objects[1], "B");
+    return normalize_pair(a, b, max_gap);
+}
+
+Inputs normalize_pair(const Product& a, const Product& b, std::chrono::nanoseconds max_gap,
+                      const Product* other_primary) {
+    auto first = b.first, last = b.last;
+    const auto intersect = [&](const Product& primary) {
+        if (primary.relative != b.relative) fail(2, "cannot pair elapsed t_s with absolute epochs");
+        if (primary.frame != b.frame) fail(2, "both trajectories must use the same frame");
+        if (primary.id == b.id) fail(2, "object IDs must be distinct");
+        first = std::max(first, primary.first);
+        last = std::min(last, primary.last);
+    };
+    intersect(a);
+    if (other_primary) intersect(*other_primary);
     if (first >= last) fail(4, "no positive-duration overlap between usable trajectories");
-    const std::array sources{a.source(1), b.source(2)};
-    const tr::Request request{first, last, *objects[0].frame, max_gap, a.knots() + b.knots()};
+    const std::array sources{source(a, 1), source(b, 2)};
+    const tr::Request request{first, last, a.frame, max_gap, knots(a) + knots(b)};
     auto ledger = tr::normalize_mixed(sources, offsets, request);
     if (!ledger) {
         if (ledger.error() == tr::Error::invalid_identity)

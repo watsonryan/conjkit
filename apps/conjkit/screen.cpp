@@ -14,23 +14,60 @@ using json::fail;
 using pair_screen::Method;
 using yaml::Field;
 
-/// @brief Command syntax shared by direct and file-based invocations.
-constexpr std::string_view usage = R"(conjkit screen A.oem B.oem --screen-radius-m M [options]
+/// @brief Print only the switches applicable to the selected command.
+void usage(std::string_view command) {
+    const bool batch = command == "catalog" || command == "compare-trajectories";
+    if (command == "screen")
+        std::cout << R"(conjkit screen A.oem B.oem --screen-radius-m M [options]
 conjkit screen A.csv B.csv --screen-radius-m M [options]
 conjkit screen encounter.yaml [--json] [--out NEW_DIR]
+)";
+    if (command == "pc")
+        std::cout
+            << R"(conjkit pc A.oem B.oem --primary-radius-m M --secondary-radius-m M --independent [options]
+conjkit pc encounter.yaml [--methods LIST] [--json] [--out NEW_DIR]
 
+  --methods LIST               Ordered list (default foster,elrod,disk,principal_circle)
+                               All methods share one encounter plane per visit.
+)";
+    if (command == "catalog") std::cout << "conjkit catalog A.oem --against DIR [options]\n";
+    if (command == "compare-trajectories")
+        std::cout
+            << R"(conjkit compare-trajectories nominal.oem proposed.oem --against DIR [options]
+
+  --proposed-covariance FILE   Separate covariance CSV for the proposed trajectory
+Both paths must represent the same object. Each comparison uses the three-way overlap.
+)";
+    if (batch)
+        std::cout << R"(
+  --against DIR                Read CSV, OEM, XML and KVN files directly in DIR
+  --radii FILE                 YAML secondary radii keyed by OEM ID or CSV stem
+                               Use instead of a uniform --secondary-radius-m.
+  A member named B.csv or B.oem may have a B_cov.csv covariance file.
+)";
+    if (command != "screen")
+        std::cout << "\n  --screen-radius-m M          Screening radius in meters (default 1000)\n";
+    std::cout << R"(
   --primary-radius-m M         Physical radius of A
-  --secondary-radius-m M       Physical radius of B
+  --secondary-radius-m M       Physical radius of each secondary
   --primary-covariance FILE    Separate covariance CSV for A
-  --secondary-covariance FILE  Separate covariance CSV for B
-  --max-gap-s S                Maximum original sample spacing in seconds (default 60)
+)";
+    if (!batch) std::cout << "  --secondary-covariance FILE  Separate covariance CSV for B\n";
+    std::cout
+        << R"(  --max-gap-s S                Maximum original sample spacing in seconds (default 60)
   --frame GCRF|EME2000         CSV frame or required OEM frame (CSV default GCRF)
-  --pc-method METHOD           disk (default), elrod, foster, principal_circle
   --independent                Assert independent Gaussian errors for local plane Pc
+)";
+    if (command != "pc")
+        std::cout
+            << R"(  --pc-method METHOD           disk (default), elrod, foster, principal_circle
   --compute-pc MODE            when_available (default), required, never
-  --min-speed-mps SPEED        Minimum speed for local Pc (default 1)
+)";
+    std::cout << R"(  --min-speed-mps SPEED        Minimum speed for local Pc (default 1)
   --json                       Write the full result to standard output
-  --out NEW_DIR                Publish JSON, encounter CSV, range SVG and checksums
+  --out NEW_DIR                Publish JSON, CSV and checksums)";
+    if (!batch) std::cout << " plus a range SVG";
+    std::cout << R"(
 
 Input: OEM 2.0 KVN/XML subset or CSV t_s,x_m,y_m,z_m[,vx_mps,vy_mps,vz_mps].
 Use a shared elapsed origin or replace t_s with tai_ns or utc for absolute time.
@@ -38,6 +75,7 @@ To mix CSV and OEM, use absolute epochs and matching inertial axes.
 Local 2D Pc needs both radii, velocities, covariance support and --independent.
 Only the overlap is screened. Exit 4 indicates missing or unresolved required work.
 )";
+}
 
 /// @brief Short command names paired with persistent method identifiers.
 constexpr std::array names{"disk", "elrod", "foster", "principal_circle"};
@@ -91,7 +129,7 @@ void policy(Options& o, std::string_view policy, std::string_view selected) {
 /// @brief Load a separate object-radius catalog keyed by unique object ID.
 /// @param path Catalog location resolved relative to the case.
 /// @return Physical radius in meters for each named object.
-std::map<std::string, double> catalog(const std::filesystem::path& path) {
+std::map<std::string, double> read_radii(const std::filesystem::path& path) {
     const yaml::Document doc(path.string(), json::bytes(path));
     doc.root.object({"objects"});
     std::map<std::string, double> radii;
@@ -113,7 +151,7 @@ void configure(const std::filesystem::path& path, Options& o) {
     const auto base = path.parent_path();
     const auto& objects = root["objects"].list(2);
     std::map<std::string, double> radii;
-    if (root.keys.contains("catalog")) radii = catalog(base / root["catalog"].text());
+    if (root.keys.contains("catalog")) radii = read_radii(base / root["catalog"].text());
     for (std::size_t i = 0; i < 2; ++i) {
         const auto& src = objects[i];
         src.object({"id", "ephemeris", "radius_m", "frame", "covariance"});
@@ -147,102 +185,183 @@ void configure(const std::filesystem::path& path, Options& o) {
            a.keys.contains("pc_method") ? a["pc_method"].text() : "");
 }
 
-/// @brief Parse named options once and keep scientific inputs separate from output overrides.
-/// @param args Command arguments without the subcommand.
-/// @return Fully checked parameters and input paths.
-Options parse_options(std::span<const std::string> args) {
-    Options o;
-    std::vector<std::string> files;
-    std::map<std::string, std::string> flags;
-    for (std::size_t i = 0; i < args.size(); ++i) {
-        const auto& key = args[i];
-        if (!key.starts_with("--")) {
-            files.push_back(key);
-            continue;
-        }
-        std::string value = "true";
-        if (key != "--json" && key != "--independent") {
-            if (++i == args.size() || args[i].empty() || args[i].starts_with("--"))
-                fail(2, "missing value for " + key);
-            value = args[i];
-        }
-        if (!flags.emplace(key, value).second) fail(2, "duplicate option " + key);
+/// @brief Parse an ordered set of estimators. Aliases count as the same method.
+std::vector<Method> methods(std::string_view list) {
+    std::vector<Method> selected;
+    while (true) {
+        const auto end = list.find(',');
+        const auto next = method(list.substr(0, end));
+        if (std::ranges::find(selected, next) != selected.end())
+            fail(2, "duplicate probability method");
+        selected.push_back(next);
+        if (end == list.npos) return selected;
+        list.remove_prefix(end + 1);
     }
-    o.json = flags.erase("--json") != 0;
-    if (auto node = flags.extract("--out"); node) o.output = node.mapped();
-    if (files.size() == 1) {
-        if (!flags.empty())
-            fail(2, "put screening options in YAML, unexpected " + flags.begin()->first);
-        configure(files.front(), o);
-    } else if (files.size() == 2) {
-        o.objects[0].ephemeris = files[0];
-        o.objects[1].ephemeris = files[1];
-        std::string compute = "when_available", selected;
-        for (const auto& [key, v] : flags) {
-            const auto positive = [&] {
-                Field f;
-                f.value = v;
-                f.path = key;
-                return f.real(true);
-            };
-            if (key == "--screen-radius-m")
-                o.request.sphere.radius_m = positive();
-            else if (key == "--primary-radius-m")
-                o.objects[0].radius_m = positive();
-            else if (key == "--secondary-radius-m")
-                o.objects[1].radius_m = positive();
-            else if (key == "--primary-covariance")
-                o.objects[0].covariance = v;
-            else if (key == "--secondary-covariance")
-                o.objects[1].covariance = v;
-            else if (key == "--max-gap-s")
-                o.max_gap = gap(positive());
-            else if (key == "--frame")
-                o.objects[0].frame = o.objects[1].frame = frame(v);
-            else if (key == "--min-speed-mps")
-                o.request.minimum_speed_mps = positive();
-            else if (key == "--pc-method")
-                selected = v;
-            else if (key == "--compute-pc")
-                compute = v;
-            else if (key == "--independent")
-                o.request.independent = true;
-            else
-                fail(2, "unknown option " + key);
+}
+
+/// @brief Split positional files from options, rejecting repeated or missing arguments.
+struct Arguments {
+    std::vector<std::string> files;           ///< Positional input paths, in order.
+    std::map<std::string, std::string> flags; ///< Named options, consumed once.
+
+    /// @brief Parse the command tokens before interpreting any paths.
+    explicit Arguments(std::span<const std::string> args) {
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const auto& key = args[i];
+            if (!key.starts_with("--")) {
+                files.push_back(key);
+                continue;
+            }
+            std::string value = "true";
+            if (key != "--json" && key != "--independent") {
+                if (++i == args.size() || args[i].empty() || args[i].starts_with("--"))
+                    fail(2, "missing value for " + key);
+                value = args[i];
+            }
+            if (!flags.emplace(key, value).second) fail(2, "duplicate option " + key);
         }
-        if (!flags.contains("--screen-radius-m")) fail(2, "missing --screen-radius-m");
-        policy(o, compute, selected);
-    } else
-        fail(2, "supply two trajectory files or one pair YAML, see conjkit screen --help");
+    }
+};
+
+/// @brief Consume directory options, leaving the common input and screening settings.
+Catalog directory(Arguments& args, bool compare) {
+    Catalog targets;
+    auto path = args.flags.extract("--against");
+    if (!path) fail(2, "missing --against DIR");
+    targets.directory = path.mapped();
+    if (args.files.size() != (compare ? 2u : 1u))
+        fail(2, compare ? "supply nominal and proposed trajectories"
+                        : "supply one primary trajectory");
+    if (compare) {
+        auto& replacement = targets.proposed.emplace();
+        replacement.ephemeris = args.files[1];
+        if (auto node = args.flags.extract("--proposed-covariance"); node)
+            replacement.covariance = node.mapped();
+    }
+    if (auto node = args.flags.extract("--radii"); node) {
+        if (args.flags.contains("--secondary-radius-m"))
+            fail(2, "choose --radii or --secondary-radius-m");
+        targets.radii = read_radii(node.mapped());
+        if (targets.radii->empty()) fail(2, "empty secondary radius catalog");
+    }
+    return targets;
+}
+
+/// @brief Apply direct trajectory options shared by all four commands.
+void direct(Options& o, const Arguments& args, std::string_view command, bool batch) {
+    o.objects[0].ephemeris = args.files[0];
+    if (!batch) o.objects[1].ephemeris = args.files[1];
+    std::string compute = "when_available", selected;
+    for (const auto& [key, v] : args.flags) {
+        const auto positive = [&] {
+            Field f;
+            f.value = v;
+            f.path = key;
+            return f.real(true);
+        };
+        if (key == "--screen-radius-m")
+            o.request.sphere.radius_m = positive();
+        else if (key == "--primary-radius-m")
+            o.objects[0].radius_m = positive();
+        else if (key == "--secondary-radius-m")
+            o.objects[1].radius_m = positive();
+        else if (key == "--primary-covariance")
+            o.objects[0].covariance = v;
+        else if (!batch && key == "--secondary-covariance")
+            o.objects[1].covariance = v;
+        else if (key == "--max-gap-s")
+            o.max_gap = gap(positive());
+        else if (key == "--frame")
+            o.objects[0].frame = o.objects[1].frame = frame(v);
+        else if (key == "--min-speed-mps")
+            o.request.minimum_speed_mps = positive();
+        else if (key == "--pc-method" && command != "pc")
+            selected = v;
+        else if (key == "--compute-pc" && command != "pc")
+            compute = v;
+        else if (key == "--independent")
+            o.request.independent = true;
+        else
+            fail(2, "unknown option " + key + " for " + std::string(command));
+    }
+    if (!args.flags.contains("--screen-radius-m")) {
+        if (command == "screen") fail(2, "missing --screen-radius-m");
+        o.request.sphere.radius_m = 1000.;
+    }
+    policy(o, compute, selected);
+}
+} // namespace
+
+void bind_radii(Options& o) {
     const auto a = o.objects[0].radius_m, b = o.objects[1].radius_m;
     if (a) o.request.primary = HardBodyRadius{*a};
     if (b) o.request.secondary = HardBodyRadius{*b};
-    if (a && b && *a + *b > o.request.sphere.radius_m)
+    if (a.value_or(0.) + b.value_or(0.) > o.request.sphere.radius_m)
         fail(2, "screening radius must cover the combined hard-body radius");
     if (o.require_pc && !(a && b && o.request.independent))
-        fail(2, "required Pc needs both object radii and an explicit independent error model");
-    return o;
+        fail(2, "required Pc needs --primary-radius-m, --secondary-radius-m and --independent "
+                "or equivalent input settings");
 }
-} // namespace
 
 std::string_view method_id(pair_screen::Method method) {
     return ids.at(static_cast<std::size_t>(method));
 }
 
-int run(std::span<const std::string> args) {
-    if (args.size() == 1 && (args.front() == "--help" || args.front() == "-h")) {
-        std::cout << usage;
+pair_screen::Result evaluate(const Options& options, const Inputs& inputs) {
+    auto result = pair_screen::evaluate(inputs.ledger, options.request);
+    if (!result) fail(2, "invalid pair, physical model or screening parameters");
+    return std::move(*result);
+}
+
+bool complete(const Options& o, const pair_screen::Result& r) {
+    if (!r.complete || r.contact == pair_screen::Decision::indeterminate) return false;
+    if (!o.require_pc) return true;
+    if (!o.request.methods.empty()) {
+        return !r.visits.empty() && std::ranges::all_of(r.visits, [&](const auto& v) {
+            return v.estimates.size() == o.request.methods.size() &&
+                   std::ranges::all_of(v.estimates, [](const auto& e) { return e.pc.has_value(); });
+        });
+    }
+    return std::ranges::all_of(r.visits, [](const auto& v) { return v.pc.has_value(); });
+}
+
+int run(std::string_view command, std::span<const std::string> tokens) {
+    if (tokens.size() == 1 && (tokens.front() == "--help" || tokens.front() == "-h")) {
+        usage(command);
         return 0;
     }
-    auto options = parse_options(args);
-    const auto inputs = load_inputs(options.objects, options.max_gap);
-    const auto result = pair_screen::evaluate(inputs.ledger, options.request);
-    if (!result) fail(2, "invalid pair, physical model or screening parameters");
-    const bool complete =
-        result->complete && result->contact != pair_screen::Decision::indeterminate &&
-        (!options.require_pc ||
-         std::ranges::all_of(result->visits, [](const auto& v) { return v.pc.has_value(); }));
-    report(options, inputs, *result, complete);
-    return complete ? 0 : 4;
+    Arguments args(tokens);
+    Options o;
+    o.json = args.flags.erase("--json") != 0;
+    if (auto node = args.flags.extract("--out"); node) o.output = node.mapped();
+    if (command == "catalog" || command == "compare-trajectories") {
+        auto targets = directory(args, command == "compare-trajectories");
+        direct(o, args, command, true);
+        return run_catalog(std::move(o), std::move(targets));
+    }
+    std::string selection = "foster,elrod,disk,principal_circle";
+    if (command == "pc") {
+        if (auto node = args.flags.extract("--methods"); node) selection = node.mapped();
+    }
+    if (args.files.size() == 1) {
+        if (!args.flags.empty())
+            fail(2, "put screening options in YAML, unexpected " + args.flags.begin()->first);
+        configure(args.files.front(), o);
+    } else if (args.files.size() == 2)
+        direct(o, args, command, false);
+    else
+        fail(2, "supply two trajectory files or one pair YAML");
+    if (command == "pc") {
+        if (!o.request.method) fail(2, "pc conflicts with compute_pc=never");
+        o.request.method.reset();
+        o.request.methods = methods(selection);
+        o.require_pc = true;
+    }
+    bind_radii(o);
+    const auto inputs = load_inputs(o.objects, o.max_gap);
+    const auto result = evaluate(o, inputs);
+    const bool finished = complete(o, result);
+    report(o, inputs, result, finished);
+    return finished ? 0 : 4;
 }
 } // namespace conjkit::case_io::pair

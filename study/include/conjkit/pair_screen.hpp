@@ -39,10 +39,18 @@ struct Request {
     screen::Sphere sphere;                   ///< Center-to-center screening threshold in meters.
     std::optional<HardBodyRadius> primary;   ///< Primary radius in meters.
     std::optional<HardBodyRadius> secondary; ///< Secondary radius in meters.
-    std::optional<Method> method;            ///< Omit for geometry alone.
+    std::optional<Method> method;            ///< Single estimator for Visit::pc.
     bool independent{};                      ///< Caller asserts independent Gaussian errors.
     double minimum_speed_mps{1.};            ///< Minimum relative speed for a local plane estimate.
     screen::RefinementOptions refinement{1.e-6, 40, 8191}; ///< Per-interval work limits.
+    std::vector<Method> methods{}; ///< Distinct ordered estimators, mutually exclusive with method.
+};
+
+/// @brief One comparison result at the same projected encounter as the other estimates.
+struct Estimate {
+    Method method;                          ///< Requested estimator.
+    std::optional<CollisionProbability> pc; ///< Local probability when available.
+    std::string_view reason{};              ///< Empty on success, otherwise the failure reason.
 };
 
 /// @brief One connected candidate, possibly containing multiple local extrema.
@@ -61,8 +69,9 @@ struct Visit {
     std::optional<Vec3> velocity_mps;  ///< Secondary minus primary in the common inertial frame.
     std::optional<double> speed_mps;   ///< Norm of the relative velocity.
     std::optional<Vec3> rtn_m; ///< Separation in the primary radial, transverse and normal axes.
-    std::optional<CollisionProbability> pc; ///< Local disk probability at this visit.
-    std::string_view pc_reason{};           ///< Why probability was omitted or unavailable.
+    std::optional<CollisionProbability> pc; ///< Local probability for Request::method.
+    std::string_view pc_reason{};           ///< Why the single estimate was omitted or unavailable.
+    std::vector<Estimate> estimates{};      ///< One row for each entry in Request::methods.
 };
 
 /// @brief Source or numerical issue affecting one interval.
@@ -85,7 +94,8 @@ struct Result {
 
 /// @brief Screen a normalized track pair in ledger order.
 /// @param ledger Two tracks with explicit motion bounds on one common time grid.
-/// @param request Geometric threshold, physical model and optional probability assumptions.
+/// @param request Leave both method selectors empty for geometry alone. A comparison shares one
+/// encounter plane for all methods at each visit.
 /// @return A geometric result even when optional statistical evidence is unavailable.
 [[nodiscard]] std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger,
                                                     const Request& request);

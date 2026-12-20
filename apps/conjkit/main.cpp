@@ -18,7 +18,9 @@ namespace st = study;
 /// @return Command exit code.
 int invoke(const std::vector<std::string>& args) {
     const auto size = args.size();
-    if (size && args.front() == "screen") return pair::run(std::span(args).subspan(1));
+    if (size && (args[0] == "screen" || args[0] == "pc" || args[0] == "catalog" ||
+                 args[0] == "compare-trajectories"))
+        return pair::run(args.front(), std::span(args).subspan(1));
     if (size == 2 && args[0] == "methods" && (args[1] == "--help" || args[1] == "--markdown")) {
         std::cout << reports::method_help(args[1] == "--markdown");
         return 0;
@@ -76,6 +78,9 @@ int invoke(const std::vector<std::string>& args) {
         std::cout
             << "conjkit screen --help     Screen two trajectories from CSV, OEM or a YAML pair "
                "file\n"
+               "conjkit catalog --help    Screen a trajectory against a directory of tracks\n"
+               "conjkit compare-trajectories --help    Compare two paths against the same tracks\n"
+               "conjkit pc --help         Compare local 2D Pc methods at each encounter\n"
             << "conjkit methods --help    List " << methods::registry().size()
             << " native and reference methods\n"
                "conjkit methods --json\nconjkit methods --markdown\n"
