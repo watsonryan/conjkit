@@ -63,8 +63,18 @@ only when the object errors can be treated as independent. Use
 `fleet.json` reports coverage, costs and the first 100 events. Each line of
 `results.jsonl` holds a full event with source files, both directional flags,
 TCA in TAI or elapsed nanoseconds, miss distance in meters, relative speed
-in m/s, Cartesian states and lower triangular covariances in SI. Missing
-estimates are null. `--jobs` limits concurrent search workers. The CLI stores
+in m/s and Cartesian states in SI. Missing estimates are null.
+
+`covariance_dimensions` and `covariances` follow the order of `ids`.
+Each matrix stores the lower triangle by row. Dimension 3 gives six entries
+for X, Y, Z in m². Dimension 6 gives 21 entries for X, Y, Z, VX, VY, VZ
+in m², m²/s and m²/s². Both fields use null for an object without covariance.
+Between samples, velocity terms require a full matrix at both endpoints.
+At an exact sample epoch the report retains that sample's dimension.
+Older rows without dimensions can contain 15 padding zeros after the six
+position entries. Conjkit treats those rows as position only.
+
+`--jobs` limits concurrent search workers. The CLI stores
 compressed trajectory slices in a temporary file and loads one time tile at
 a time. Reduce `--tile-s` from 600 to reduce the number of simultaneous arcs
 at the cost of duplicating more boundary samples.

@@ -20,11 +20,21 @@ namespace st = study;
 /// @param value Typed result.
 /// @return Stable JSON name.
 std::string status(study::Status value) {
-    static constexpr std::array names{
-        "computed",           "reference_only",      "unsupported_method", "unsupported_dependence",
-        "outside_validity",   "invalid_trajectory",  "missing_state",      "missing_covariance",
-        "invalid_transition", "unresolved_geometry", "unresolved_minimum", "rate_failure",
-        "unavailable_plane",  "calculation_failure"};
+    static constexpr std::array names{"computed",
+                                      "reference_only",
+                                      "unsupported_method",
+                                      "unsupported_dependence",
+                                      "outside_validity",
+                                      "invalid_trajectory",
+                                      "missing_state",
+                                      "missing_covariance",
+                                      "invalid_transition",
+                                      "unresolved_geometry",
+                                      "unresolved_minimum",
+                                      "rate_failure",
+                                      "unavailable_plane",
+                                      "calculation_failure",
+                                      "missing_velocity_covariance"};
     return names.at(static_cast<unsigned>(value));
 }
 
@@ -212,9 +222,17 @@ void check_intervals(const Value& row, bool count) {
         const auto code = index(cell, "status_code");
         const auto& nc = field(cell, "count");
         if (time != ns(cell, "begin_ns") || time >= ns(cell, "end_ns") ||
-            code > unsigned(ephemeris_pc::Status::inconsistent_transport) ||
+            code > unsigned(ephemeris_pc::Status::unexpected_velocity_covariance) ||
             (code == unsigned(ephemeris_pc::Status::integrated)) != nc.IsNumber())
             fail(3, "incompatible segment");
+        if (cell.HasMember("covariance_mismatch") ||
+            code == unsigned(ephemeris_pc::Status::missing_velocity_covariance) ||
+            code == unsigned(ephemeris_pc::Status::unexpected_velocity_covariance)) {
+            const auto sides = array(cell, "covariance_mismatch");
+            if (!nc.IsNull() || sides.Size() != 2 || !sides[0].IsBool() || !sides[1].IsBool() ||
+                !(sides[0].GetBool() || sides[1].GetBool()))
+                fail(3, "invalid covariance mismatch");
+        }
         time = ns(cell, "end_ns");
         if (nc.IsNull()) {
             ++gaps;
@@ -357,7 +375,8 @@ void reconcile(const Saved& saved, const Value& inventory) {
                         if (str(row, name) != str(d, name)) fail(3, "substituted source identity");
                 const auto state = str(row, "status");
                 bool recognized = false;
-                for (unsigned code = 0; code <= unsigned(st::Status::calculation_failure); ++code)
+                for (unsigned code = 0; code <= unsigned(st::Status::missing_velocity_covariance);
+                     ++code)
                     recognized |= state == status(static_cast<st::Status>(code));
                 if (!recognized) fail(3, "unknown row status");
                 const bool valid = state == "computed";

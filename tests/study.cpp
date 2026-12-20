@@ -52,9 +52,10 @@ st::Product product(char id, bool shifted = false) {
         const double vx = id == 'B' ? 24000. * (u - 2) : id == 'C' ? 6000. : 0.;
         const double y = id == 'C' || shifted ? 10. : 0.;
         s.samples.push_back({epoch, {{7000000. + x, 7.5 * u + y, 0.}, {vx, 7500., 0.}}});
-        auto& cov = s.covariances.emplace_back(io::OemCovariance{epoch, s.frame, {}});
+        Covariance6 cov{};
         for (unsigned k = 0; k < 3; ++k)
-            cov.matrix_si[k][k] = .5;
+            cov[k][k] = .5;
+        s.covariances.push_back({epoch, s.frame, cov});
     }
     return st::Product::from_oem(std::move(p), std::move(oem)).value();
 }

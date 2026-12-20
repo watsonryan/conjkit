@@ -394,7 +394,9 @@ def figures(run):
                 pos += 46 + 16*len(extra)
             if gap:
                 codes = {r["status"] for r in missing}
-                reason = "Missing covariance" if codes=={"missing_covariance"} else "Incomplete support"
+                reason = ("Missing velocity covariance" if codes == {"missing_velocity_covariance"}
+                          else "Missing covariance" if codes == {"missing_covariance"}
+                          else "Incomplete support")
                 page.text(8,pos+5,reason+"   /   Hatched strips under the visits mark missing support."+
                           ("   ×  No count." if bars else ""),color=GAP,weight="bold")
                 pos += 17

@@ -257,8 +257,12 @@ def verify_intervals(row):
         cursor = timestamp(segment["end_ns"])
         value, code = segment["count"], segment["status_code"]
         # ephemeris_pc::Status::integrated is the only v1 code with a count.
-        require(type(code) is int and 0 <= code <= 14 and
+        require(type(code) is int and 0 <= code <= 16 and
                 (code == 9) == (value is not None), "segment status contradicts count")
+        if code in (15, 16) or "covariance_mismatch" in segment:
+            sides = segment.get("covariance_mismatch")
+            require(value is None and isinstance(sides, list) and len(sides) == 2 and
+                    all(type(s) is bool for s in sides) and any(sides), "invalid covariance mismatch")
         if value is None:
             gaps += 1
             continue
@@ -366,7 +370,7 @@ def reconcile(run):
     statuses = {"computed", "reference_only", "unsupported_method", "unsupported_dependence",
                 "outside_validity", "invalid_trajectory", "missing_state", "missing_covariance",
                 "invalid_transition", "unresolved_geometry", "unresolved_minimum", "rate_failure",
-                "unavailable_plane", "calculation_failure"}
+                "unavailable_plane", "calculation_failure", "missing_velocity_covariance"}
     quantities = {"conjkit.ephemeris_pc.evaluate": "expected_inward_entries",
                   "conjkit.scaling.global_bound": "upper_bound", "conjkit.sampling.disk": "sample_fraction"}
     keys = {r["key"] for r in rows}
@@ -520,6 +524,13 @@ def finding(run):
                 "The table shows each estimate at its recorded precision. "
                 "Only comparable disk calculations share a numerical reference.")
     faults = [r for r in rows if r["required"] and r["status"] != "computed"]
+    if faults and all(r["status"] == "missing_velocity_covariance" for r in faults):
+        objects = {r[role] for r in faults for s in r.get("segments", [])
+                   for role, affected in zip(("primary", "secondary"), s.get("covariance_mismatch", []))
+                   if affected}
+        return ("Missing velocity covariance for " + ", ".join(sorted(objects)),
+                "Full-window counts require velocity covariance and position–velocity "
+                "cross-covariance. Local Pc uses the position block.")
     if faults and all(r["status"] == "missing_covariance" for r in faults):
         axis = campaign_figure.scale_for(coverage["geometry"])
         pairs = {g["pair_digest"]:g["primary"]+" / "+g["secondary"] for g in coverage["geometry"]}

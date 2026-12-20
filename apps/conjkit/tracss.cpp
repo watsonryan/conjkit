@@ -260,9 +260,7 @@ Event decode(const Csv& csv, const Columns& col, std::optional<double> scale,
                 {state, result.tca, encounter::Frame::eme2000, encounter::Basis::rtn, uvw});
             // The key can contain invalid covariances. Preserve the event with no score.
             if (!inertial) continue;
-            auto& matrix = result.covariances[n].emplace();
-            for (unsigned i = 0; i < 3; ++i)
-                std::copy_n((*inertial)[i].begin(), 3, matrix[i].begin());
+            result.covariances[n] = *inertial;
         }
     }
     if (!result.criteria[0] && !result.criteria[1]) csv.invalid("neither primary met its criteria");
@@ -489,12 +487,14 @@ void score(Row& row) {
         row.position_error_m[n] = difference(a.states[n].position_m, r.states[n].position_m);
         row.velocity_error_mps[n] = difference(a.states[n].velocity_mps, r.states[n].velocity_mps);
         if (!a.covariances[n] || !r.covariances[n]) continue;
+        const auto actual = position_block(*a.covariances[n]);
+        const auto& reference = std::get<Covariance3>(*r.covariances[n]);
         double error{}, norm{};
         for (unsigned i = 0; i < 3; ++i)
             for (unsigned j = 0; j < 3; ++j) {
-                const auto value = (*r.covariances[n])[i][j];
+                const auto value = reference[i][j];
                 norm = std::hypot(norm, value);
-                error = std::hypot(error, (*a.covariances[n])[i][j] - value);
+                error = std::hypot(error, actual[i][j] - value);
             }
         row.covariance_error_m2[n] = error;
         if (norm > 0 && std::isfinite(error / norm))

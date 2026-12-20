@@ -135,9 +135,9 @@ struct Sample {
 };
 /// @brief One Cartesian covariance block in an OEM segment.
 struct OemCovariance {
-    Utc epoch;             ///< UTC covariance epoch.
-    Frame frame;           ///< Cartesian covariance frame.
-    Covariance6 matrix_si; ///< XYZ and rates in m², m²/s, m²/s².
+    Utc epoch;                     ///< UTC covariance epoch.
+    Frame frame;                   ///< Cartesian covariance frame.
+    CartesianCovariance matrix_si; ///< Full OEM state covariance or a supplied SI sidecar.
     /// @brief Compare all stored fields for equality.
     friend bool operator==(const OemCovariance&, const OemCovariance&) = default;
 };

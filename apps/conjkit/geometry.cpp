@@ -212,8 +212,9 @@ void inspection(const Product& product, const tr::Track& track, json::Object& ro
     const auto shortest = static_cast<double>(counts.shortest) / 1.e9;
     const auto longest = static_cast<double>(counts.longest) / 1.e9;
     if (counts.longest) text << "   original step " << shortest << " to " << longest << " s";
-    text << "\nCovariance samples " << counts.covariances << "   supported intervals " << covariance
-         << '/' << track.arcs.size() << '\n';
+    text << "\nCovariance samples " << counts.covariances << "   3x3 " << track.position_covariances
+         << "   6x6 " << track.state_covariances << "   supported intervals " << covariance << '/'
+         << track.arcs.size() << '\n';
     row["id"] = q(product.id);
     row["format"] = q(format);
     const auto keys = identity.keys();
@@ -243,6 +244,9 @@ void inspection(const Product& product, const tr::Track& track, json::Object& ro
     row["segments"] = std::to_string(counts.segments);
     row["samples"] = std::to_string(counts.samples);
     row["covariances"] = std::to_string(counts.covariances);
+    row["covariance_dimensions"] = covariance_dimensions(track);
+    row["position_covariances"] = std::to_string(track.position_covariances);
+    row["state_covariances"] = std::to_string(track.state_covariances);
     row["covariance_intervals"] = std::to_string(covariance);
     row["min_step_s"] = counts.longest ? number(shortest) : "null";
     row["max_step_s"] = counts.longest ? number(longest) : "null";

@@ -282,8 +282,8 @@ COVARIANCE_STOP
     CHECK(s.degree == 1 && s.interpolation == "LINEAR" && s.usable_start->since_midnight == 1500ms);
     CHECK(s.samples[1].acceleration_m_s2->at(1) == 5000);
     CHECK(s.covariances.size() == 1 && s.covariances[0].frame == Frame::gcrf);
-    CHECK(s.covariances[0].matrix_si[0][1] == 500000 &&
-          s.covariances[0].matrix_si[5][5] == 6000000);
+    CHECK(std::get<conjkit::Covariance6>(s.covariances[0].matrix_si)[0][1] == 500000 &&
+          std::get<conjkit::Covariance6>(s.covariances[0].matrix_si)[5][5] == 6000000);
     CHECK(!parse_provider_oem_kvn(change(oem, "0.5 2", "2 2")));
     CHECK(!parse_provider_oem_kvn(change(oem, "0.5 2", "2")));
     CHECK(!parse_provider_oem_kvn(change(oem, "00:00:01.5", "00:00:03.5")));
@@ -427,7 +427,8 @@ void xml_tests() {
                "</stateVector><covarianceMatrix><COMMENT>empty</COMMENT></covarianceMatrix>")));
     auto extended_oem = parse_provider_oem_xml(accel);
     CHECK(extended_oem && extended_oem->segments[0].samples[0].acceleration_m_s2->at(2) == 3000);
-    CHECK(extended_oem->segments[0].covariances.at(0).matrix_si[5][5] == 1e6);
+    CHECK(std::get<conjkit::Covariance6>(
+              extended_oem->segments[0].covariances.at(0).matrix_si)[5][5] == 1e6);
     CHECK(!parse_provider_oem_xml(change(accel, "km**2/s", "m**2/s")));
     CHECK(!parse_provider_oem_xml(change(accel, "</CX_X>", "</CY_Y>")));
     auto c = parse_cdm_xml(input);

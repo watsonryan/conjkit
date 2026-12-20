@@ -39,9 +39,19 @@ int main() {
 ```
 
 Use nanoseconds since 1970-01-01 00:00:00 TAI, meters and m/s. Supply
-`NativeSegment::covariances` on its own ordered grid with each 6×6
-matrix in Cartesian position then velocity order. Keep each epoch
-inside the segment and declare the frame of each matrix.
+`NativeSegment::covariances` on its own ordered grid. Keep each epoch
+inside the segment and declare the frame of each matrix. Use `Covariance3`
+for position in m² or `Covariance6` for Cartesian position then velocity
+in m², m²/s and m²/s². The ledger identity distinguishes omitted blocks
+from explicit zeros.
+
+The `matrix_si` field of native and OEM covariance knots and the samples
+in `Arc::covariance` now hold `CartesianCovariance`, a variant of those
+two matrix types. Replace direct indexing with `position_block(matrix)`
+to read either position marginal. Use `std::get_if<Covariance6>(&matrix)`
+when the calculation needs a full state. A null pointer means velocity
+uncertainty is unknown.
+
 The [core geometry types](../core/include/conjkit/geometry.hpp) include
 `ReferenceFrame`, `CartesianState` and `Covariance6`. A normalized
 `Arc::state` now uses `CartesianState`. Read `velocity_mps` on these
@@ -133,8 +143,9 @@ tests are independent. Clipping, inserting splits or aligning another
 track cannot repair excessive original spacing. `covariance_status` reports
 availability, frame, finiteness and symmetry independently of geometry.
 A probability calculation additionally needs a valid covariance transport
-model across that bracket. A geometric hit can remain meaningful with no
-covariance at all.
+model across that bracket. A transition between one-sided limits requires
+6×6 matrices on both sides to check state covariance continuity. A geometric
+hit can remain meaningful with no covariance at all.
 
 The default for an undeclared state model is cubic Hermite. A request can
 select linear interpolation for those blocks. A declared model always

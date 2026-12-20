@@ -21,7 +21,7 @@ struct Event {
     std::optional<double> pc; ///< Local probability where eligible, including computed zero.
     std::string pc_reason;    ///< Diagnostic for absent estimates.
     std::array<CartesianState, 2> states{}; ///< Inertial states in SI at closest approach.
-    std::array<std::optional<Covariance6>, 2> covariances; ///< Cartesian SI covariances.
+    std::array<std::optional<CartesianCovariance>, 2> covariances; ///< Position or state in SI.
     std::optional<double> combined_radius_m{}; ///< Sum of physical radii when both are known.
 };
 } // namespace conjkit::case_io::tracss

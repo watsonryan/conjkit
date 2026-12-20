@@ -38,12 +38,13 @@ radius. Use the radii and error model appropriate for your objects.
 - If supplied, pair one `COV` section per `TRAJ` section in order with identical
   epochs. Each row holds the epoch and the lower triangle (`LTM`) in row order.
   Use six values for `CARTP` or 21 for `CARTPV`. Conjkit multiplies all entries
-  by 10⁶ to obtain m², m²/s and m²/s². A position covariance alone cannot
-  initialize the [orbital sampling method](advanced_pc.md).
+  by 10⁶ to obtain m², m²/s and m²/s². `CARTP` supplies only the position
+  covariance. Either layout supports local Pc. The default [ephemeris
+  entry count](advanced_pc.md#expected-inward-entries) requires `CARTPV`.
 - Use the state frame or frozen `RSW_INERTIAL` or `TNW_INERTIAL` covariance axes.
   At each sample, the first axis follows position (RSW) or velocity (TNW).
-  The third follows position crossed with velocity. Conjkit rotates position
-  and velocity blocks, including their cross-covariance, before interpolation.
+  The third follows position crossed with velocity. Conjkit rotates all
+  supplied covariance blocks before interpolation.
 
 The reader implements this subset of [CCSDS 502.0-B-3, section 6](https://ccsds.org/Pubs/502x0b3e1.pdf)
 and the paired histories in the [TraCSS OCM specification, sections 5 and 7](https://space.commerce.gov/wp-content/uploads/2026/01/TraCSS_SE_SPEC_002_v2.1.pdf).

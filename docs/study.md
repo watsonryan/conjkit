@@ -246,11 +246,18 @@ roles and uncertainty ownership. Unknown fields, duplicate keys, YAML
 merges, aliases and implicit type changes fail. Optional reference-only
 methods remain visible as unavailable.
 
-Use meters, m/s, Cartesian position then velocity covariance order,
-nanoseconds for spacing, and seconds for screen refinement and maximum
-integration step. The fixture uses TAI − UTC = 37 s. Keep screening and
+Use meters, m/s, nanoseconds for spacing and seconds for screen refinement
+and maximum integration step. The fixture uses TAI − UTC = 37 s. Keep screening and
 hard-body radii distinct. The rate model requires independent errors.
 Request a full-window count even for pairs with no geometric visits.
+
+Each synthetic product sample can supply a symmetric `covariance_si`
+matrix with either three position coordinates or six state coordinates
+in Cartesian position then velocity order. Both support local Pc.
+The study's sampled entry model needs 6×6 at both ends of each bracket.
+A 3×3 input leaves the count null with status `missing_velocity_covariance`.
+The affected segments record `covariance_mismatch` as two flags in primary,
+secondary order. Missing covariance altogether gives `missing_covariance`.
 
 ## Inspect a published directory
 

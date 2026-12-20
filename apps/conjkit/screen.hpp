@@ -67,8 +67,17 @@ struct Options {
     std::vector<std::string_view> analysis_methods{}; ///< Ordered stable method IDs.
     std::size_t trials{8192};                         ///< Fixed number of sampled trials.
     std::uint64_t seed{1};                            ///< Reproducible simulation seed.
-    bool sampling_controls{};                         ///< Caller specified trials or seed.
+    std::string ephemeris_model{}; ///< Explicit full-state or position-only entry model.
+    bool sampling_controls{};      ///< Caller specified trials or seed.
 };
+
+/// @brief List the dimensions of the original covariance samples.
+/// @param track One normalized trajectory including all source records.
+/// @return JSON array of supplied dimensions, empty if covariance is absent.
+inline std::string_view covariance_dimensions(const trajectory::Track& track) {
+    if (track.position_covariances) return track.state_covariances ? "[3,6]" : "[3]";
+    return track.state_covariances ? "[6]" : "[]";
+}
 
 /// @brief Resolve a circular method by CLI name or stable registry ID.
 pair_screen::Method parse_method(std::string_view text);

@@ -61,11 +61,10 @@ io::Oem product(bool secondary) {
     }
     for (auto t : {secondary ? 3s : 0s, 5s, secondary ? 7s : 10s}) {
         if (secondary && t == 5s) continue;
-        auto& q = s.covariances.emplace_back();
-        q.epoch = label(t);
-        q.frame = s.frame;
+        Covariance6 q{};
         for (unsigned i = 0; i < 6; ++i)
-            q.matrix_si[i][i] = .5;
+            q[i][i] = .5;
+        s.covariances.push_back({label(t), s.frame, q});
     }
     return out;
 }

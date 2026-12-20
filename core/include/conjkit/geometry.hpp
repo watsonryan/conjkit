@@ -6,6 +6,7 @@
 #pragma once
 
 #include <array>
+#include <variant>
 
 namespace conjkit {
 
@@ -34,6 +35,23 @@ using Covariance3 = Matrix3;
 
 /// @brief State covariance in position then velocity order, with blocks in m², m²/s and m²/s².
 using Covariance6 = Matrix6;
+
+/// @brief The supplied Cartesian covariance, with no implied position-rate or rate blocks.
+/// @details A six-state matrix with explicit zero blocks remains distinct from a position matrix.
+using CartesianCovariance = std::variant<Covariance3, Covariance6>;
+
+/// @brief Extract the three-dimensional marginal for local encounter geometry.
+/// @param covariance Supplied position or full-state covariance.
+/// @return The position block in square meters.
+[[nodiscard]] constexpr Covariance3 position_block(const CartesianCovariance& covariance) noexcept {
+    if (const auto* position = std::get_if<Covariance3>(&covariance)) return *position;
+    const auto& state = std::get<Covariance6>(covariance);
+    Covariance3 position{};
+    for (unsigned i = 0; i < 3; ++i)
+        for (unsigned j = 0; j < 3; ++j)
+            position[i][j] = state[i][j];
+    return position;
+}
 
 /// @brief Position and velocity in a single frame at a common instant.
 struct CartesianState {

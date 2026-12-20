@@ -129,9 +129,11 @@ void external_scope() {
             (*x.position_m2)[i][i] = .5;
     }
     constexpr auto frame = encounter::Frame::gcrf;
-    auto report = ephemeris_pc::evaluate(
-        {1, frame, knots}, {2, frame, knots}, 5., encounter::Independent{},
-        {.max_spacing = std::chrono::seconds(1), .integration = {.max_step_s = 1.e-8}});
+    auto report =
+        ephemeris_pc::evaluate({1, frame, knots}, {2, frame, knots}, 5., encounter::Independent{},
+                               {.max_spacing = std::chrono::seconds(1),
+                                .integration = {.max_step_s = 1.e-8},
+                                .transport = ephemeris_pc::Transport::position_only});
     CHECK(report && report->total);
     const auto products = [](std::uint64_t event, digest::Hash manifest) {
         const std::string bytes =

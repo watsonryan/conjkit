@@ -32,9 +32,9 @@ struct NativeSample {
 
 /// @brief A Cartesian covariance knot on its own TAI grid.
 struct NativeCovariance {
-    Instant epoch{};         ///< Nanoseconds since 1970-01-01 TAI.
-    Frame frame{};           ///< Axes of all six components.
-    Covariance6 matrix_si{}; ///< XYZ and rates, with blocks in m², m²/s and m²/s².
+    Instant epoch{};                 ///< Nanoseconds since 1970-01-01 TAI.
+    Frame frame{};                   ///< Common axes of all supplied components.
+    CartesianCovariance matrix_si{}; ///< Position in m² or full state in m², m²/s and m²/s².
 };
 
 /// @brief One continuous arc, bounded by its first and last state samples.

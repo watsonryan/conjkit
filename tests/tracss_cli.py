@@ -151,6 +151,27 @@ def check(tmp):
     write(dict(row, y1=""))
     run(*args, code=2)
     write(row)
+    # Older inventories used 21 values even for a position-only measurement.
+    # Keep the digest valid so the reader has to check each matrix's shape.
+    records = results / "results.jsonl"
+    event = json.loads(records.read_text())
+    event.pop("covariance_dimensions", None)
+    event["covariances"] = [values[:6] + [0] * 15 for values in event["covariances"]]
+    event["covariances"][1][-1] = 1e-4
+    inventory = results / "checksums.json"
+    checksums = json.loads(inventory.read_text())
+    for dims in (None, [3, 6], [6, 6]):
+        if dims:
+            event["covariance_dimensions"] = dims
+        records.write_text(json.dumps(event) + "\n")
+        checksums[records.name] = hashlib.sha256(records.read_bytes()).hexdigest()
+        inventory.write_text(json.dumps(checksums))
+        if dims == [3, 6]:
+            run(*args, code=3)
+        else:
+            metrics = run(*args, "--covariance-units", "m2")["metrics"]
+            for n in (1, 2):
+                assert metrics[f"covariance_error_{n}_m2"]["max_abs"] < 1e-10
     key.write_bytes(key.read_bytes()[:-3])
     run(*args, code=3)
 

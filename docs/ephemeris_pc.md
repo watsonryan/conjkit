@@ -12,6 +12,12 @@ covariances. Inspect `total` for whole-window results and `omitted` for
 gaps or screened tails. For contact times without a Gaussian error model,
 use [geometric analysis](ephemeris.md).
 
+The default `Transport::sampled` model requires a full 6×6 Cartesian
+covariance at both ends of each object's source bracket. Use
+`Transport::position_only` for 3×3 position covariances only when the
+deterministic velocity model below fits the study. A supplied 6×6
+matrix with zero velocity blocks still declares a full state.
+
 Link `conjkit::ephemeris_pc` and include
 [ephemeris_pc.hpp](../probability/include/conjkit/ephemeris_pc.hpp).
 
@@ -34,7 +40,8 @@ const auto window = conjkit::TcaWindow::between(start, end);
 const auto result = ep::evaluate(
     {1, axes, first}, {2, axes, second}, *window, 1.,
     conjkit::encounter::Independent{},
-    {.max_spacing=2s, .integration={.max_step_s=.25}});
+    {.max_spacing=2s, .integration={.max_step_s=.25},
+     .transport=ep::Transport::position_only});
 ```
 
 Check the outer `std::expected` and `result->total`. Here one interval
@@ -55,27 +62,40 @@ gives about 0.22258568 expected inward entries. By default `pc` is empty.
   `covered_nc` sums successful counts. Any unavailable segment or
   incompatible ledger transition leaves `total` empty. The segment count
   times the [per-segment limits](rates.md) bounds total integration work.
+* `Status::missing_covariance` identifies a missing position marginal.
+  `Status::missing_velocity_covariance` identifies a 3×3 input to a
+  full-state model. `Status::unexpected_velocity_covariance` identifies a
+  6×6 input to the position-only model. `Segment::covariance_mismatch`
+  flags which objects conflict with the requested model, primary first.
 
 ## Position-only error model
 
-Cubic Hermite interpolation matches endpoint positions and velocities.
-Differentiate for mean velocity. Subtract primary from secondary.
-Independent position errors give relative covariance \(A(t)\), the sum
-of linearly interpolated inertial covariances.
+Set `Options::transport = Transport::position_only`. Supply
+`Sample::position_m2` and leave `Sample::velocity` absent on direct
+tracks. On a ledger, supply `Covariance3` at every used covariance knot.
+Both objects still need nominal trajectories. The evaluator subtracts the
+primary mean from the secondary mean using the interpolation profile of
+each state bracket. It interpolates each inertial position covariance
+linearly on its own time grid and adds the independent marginals to
+obtain the relative covariance \(A(t)\).
 
-The assumed cross-time model
+For the relative position error \(e\), the assumed model
 \(\dot e=\tfrac12\dot A A^{-1}e\) gives covariance derivative \(\dot A\),
-velocity-position cross covariance \(B=\dot A/2\) and zero conditional
-velocity dispersion. Each segment takes its own one-sided knot derivative.
+velocity-position cross covariance \(B=\dot A/2\) and zero dispersion
+of relative velocity given relative position. The slope uses the full duration of each original
+covariance bracket, even on a clipped window. Both endpoint marginals must
+be positive definite. Each segment takes its own one-sided knot derivative.
 Other processes with the same sampled covariance can give different rates.
+Combining this model with `Options::orbital` returns `Error::invalid_options`.
 
 ## Full-state covariance
 
-Supply `Sample::velocity` at **every** knot on both tracks. The cross
-block uses velocity rows and position columns. Any velocity covariance
-on either track enables full-state mode globally. Missing blocks then
-make affected intervals unavailable, even if absent on both tracks.
-Both models assume independent objects in one inertial frame.
+Sampled, ballistic and orbital calculations require `Sample::velocity`
+at both endpoints of each used covariance bracket on both tracks. For
+ledger inputs supply `Covariance6`. The cross block uses velocity rows
+and position columns. Missing blocks make affected intervals unavailable,
+even if absent on both tracks. All models assume independent objects
+in one inertial frame.
 
 For the default full-state model write \(A=\operatorname{Cov}(x,x)\),
 \(B=\operatorname{Cov}(v,x)\) and \(C=\operatorname{Cov}(v,v)\) for each
@@ -155,6 +175,15 @@ check that inward minus time-reversed entries equals occupancy change.
 For centered isotropic contraction from 2 m to 1 m deviation, every
 entrant stays inside. Entry probability equals the Maxwell radial CDF
 increase at the hard-body radius.
+
+The [slow-pass regression](../tests/advanced_pc_cli.py) uses a 5 m radius,
+30 m miss, 1 m/s relative speed and 10 m relative position standard
+deviation per axis. Over the 10 s centered window, the expected count is
+0.00061705108 with explicit zero velocity error and 0.00161558615 with
+independent 1 m/s velocity errors per axis on each object. The test integrates
+time and azimuth analytically and checks the remaining latitude integral
+against the CLI at 10⁻⁹ relative tolerance. With velocity blocks omitted,
+the default model reports no count.
 
 ## OEM input
 

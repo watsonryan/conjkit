@@ -44,6 +44,8 @@ def examples(tmp):
     assert event["ids"] == ["A", "B"] and event["tca_ns"] == "5000000000"
     assert event["criteria"] == [True, True] and event["miss_m"] == 30
     assert math.isclose(event["pc"], .001699767294460626, rel_tol=1e-12)
+    assert event["covariances"] == [[v, 0, v, 0, 0, v] for v in (36, 64)]
+    assert event["covariance_dimensions"] == [3, 3]
     serial = tmp / "serial"
     run(*base, "--out", serial, "--tile-s", 2)
     assert (serial / "results.jsonl").read_bytes() == (saved / "results.jsonl").read_bytes()
@@ -72,6 +74,17 @@ def examples(tmp):
     one = json.loads(run("fleet", src, "--volumes", mapping, "--independent", "--json").stdout)
     assert one["directional_events"] == one["pc_available"] == one["events"] == 1
     assert json.loads(run(*base, "--compute-pc", "never").stdout)["pc_available"] == 0
+
+    # Supply position and velocity errors only for B. Its position block stays unchanged.
+    full = [64, 0, 64, 0, 0, 64, .125, 0, 0, .25, 0, 0, 0, 0, .25, 0, 0, 0, 0, 0, .25]
+    names = [f"c{i}{j}" for i in range(1, 7) for j in range(1, i + 1)]
+    (src / "B_cov.csv").write_text("t_s," + ",".join(names) + "\n" +
+        "".join(f"{t}," + ",".join(map(str, full)) + "\n" for t in (0, 10)))
+    run(*base, "--out", tmp / "mixed")
+    mixed = json.loads((tmp / "mixed/results.jsonl").read_text())
+    assert mixed["covariance_dimensions"] == [3, 6]
+    assert mixed["covariances"] == [event["covariances"][0], full]
+    assert mixed["pc"] == event["pc"]
 
 
 ## @brief Screen each alternative against a different catalog's object and exclude self-pairs.
@@ -157,6 +170,7 @@ def analytic(tmp):
     events = [json.loads(s) for s in (folder / "results.jsonl").read_text().splitlines()]
     assert len(events) == len(expected) > 0
     for e in events:
+        assert e["covariance_dimensions"] == e["covariances"] == [None, None]
         t, miss = expected.pop(tuple(e["ids"]))
         assert abs(int(e["tca_ns"]) - t * 1e9) <= 0.501
         assert abs(e["miss_m"] - miss) <= 2e-10

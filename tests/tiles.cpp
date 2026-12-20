@@ -359,14 +359,11 @@ void catalog(std::uint32_t seed, bool rotating, Cache& cache, bool wide) {
     auto e = product("E", {block(0, 6, 6, remote)});
     for (auto* object : {&a, &b, &c, &e})
         for (auto& segment : object->segments) {
-            io::OemCovariance value{};
-            value.frame = io::Frame::gcrf;
+            Covariance6 value{};
             for (unsigned k = 0; k < 6; ++k)
-                value.matrix_si[k][k] = wide && object == &e && k < 3 ? 5000. : 1.;
-            for (const auto& sample : segment.samples) {
-                value.epoch = sample.epoch;
-                segment.covariances.push_back(value);
-            }
+                value[k][k] = wide && object == &e && k < 3 ? 5000. : 1.;
+            for (const auto& sample : segment.samples)
+                segment.covariances.push_back({sample.epoch, io::Frame::gcrf, value});
         }
     const std::array impulses{at(3s)};
     const std::array sources{trajectory::Source{a, 10, 1, {}, exact, bounds_id, impulses},

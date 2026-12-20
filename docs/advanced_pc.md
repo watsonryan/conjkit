@@ -146,11 +146,36 @@ under the assumed model. They exclude trajectory and model errors.
 ## Expected inward entries
 
 The [ephemeris calculation](ephemeris_pc.md) integrates the Gaussian
-inward flux over each merged interval. It uses the original mean and
-covariance stencils with the library's sampled full-state transport and
-an initial integration step of at most 0.25 s. The CSV reader supplies
-zero velocity error blocks for a position-only series. If the resulting
-covariance curve is inconsistent, the calculation can be unavailable.
+inward flux on the supplied trajectories, with an initial step of at most
+0.25 s. The default `--ephemeris-model full-state` requires a 6×6 matrix
+at each end of both objects' covariance brackets. A 3×3 matrix leaves
+velocity covariance and position–velocity cross-covariance unknown.
+Explicit zeros in a 6×6 matrix declare zero values for those entries.
+
+If both objects have only 3×3 covariances, use the following command
+only when the [position-only error model](ephemeris_pc.md#position-only-error-model)
+fits the encounter.
+
+```sh
+dir=examples/screen
+"$cli" pc "$dir/A.csv" "$dir/B.csv" --independent \
+  --primary-radius-m 2 --secondary-radius-m 3 \
+  --primary-covariance "$dir/A_cov.csv" --secondary-covariance "$dir/B_cov.csv" \
+  --method ephemeris --ephemeris-model position-only --explain
+```
+
+This model interpolates position covariance linearly and assumes zero
+relative velocity dispersion conditional on relative position. Position samples
+alone cannot establish that assumption. The equivalent `--config` setting
+is `pc: {ephemeris_model: position-only}`. Mixed 3×3 and 6×6 inputs can
+support local Pc. Neither entry model can use a mixed bracket.
+
+JSON records `analysis.ephemeris.covariance_model` and `analysis.assumptions`.
+For each unavailable interval, `gaps[].objects` gives separate reasons
+for the primary and secondary when their inputs are missing or incompatible.
+`missing_velocity_covariance` means full-state transport needs more data.
+`unexpected_velocity_covariance` means the reduced model would discard
+supplied velocity information.
 
 `analysis.ephemeris.expected_entries` counts repeated entries. Initial
 occupancy alone contributes nothing. The count can exceed one. Converting

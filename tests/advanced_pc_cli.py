@@ -96,11 +96,104 @@ def comparison(tmp):
     assert repeat["analysis"]["local"][0]["monte_carlo"] == local
     # Constant position errors and straight motion imply at most one inward crossing.
     # The endpoints are 50 standard deviations from closest approach.
-    window = invoke(*CSV, *COV, "--method", "ephemeris")
+    missing = invoke(*CSV, *COV, "--methods", "disk,ephemeris", code=4)
+    assert missing["screen_complete"] and not missing["complete"]
+    assert math.isclose(missing["visits"][0]["estimates"][0]["pc"], reference(), rel_tol=1e-12)
+    flux = missing["analysis"]["ephemeris"]
+    assert flux["reason"] == "missing_velocity_covariance" and flux["expected_entries"] is None
+    assert flux["gaps"][0]["objects"] == dict.fromkeys(("primary", "secondary"),
+                                                       "missing_velocity_covariance")
+    assert [o["covariance_dimensions"] for o in missing["objects"]] == [[3], [3]]
+    window = invoke(*CSV, *COV, "--method", "ephemeris", "--ephemeris-model", "position-only")
+    assert window["analysis"]["ephemeris"]["covariance_model"] == "position_only"
     assert math.isclose(window["analysis"]["ephemeris"]["expected_entries"],
                         reference(), rel_tol=2e-6)
     partial = invoke(*CSV, "--method", "ephemeris", code=4)["analysis"]["ephemeris"]
     assert partial["expected_entries"] is None and partial["unavailable"] > 0
+    one = [*CSV, *COV[:2], "--method", "ephemeris"]
+    partial = invoke(*one, code=4)["analysis"]["ephemeris"]
+    assert all(gap["objects"] == {"primary": "missing_velocity_covariance",
+                                   "secondary": "missing_covariance"} for gap in partial["gaps"])
+    text = invoke(*one, code=4, human=True)
+    assert "Primary" in text and "Secondary" in text and "cross-covariance" in text
+
+
+## @brief Independent sphere flux for the 10 s pass with 30 m miss and 10 m position sigma.
+# @param sigma Per-object velocity standard deviation in m/s, either 0 or 1.
+# @return Expected count after integrating time and azimuth analytically.
+def slow_entries(sigma):
+    # u is the outward normal's Z component. The nominal Z coordinate runs from -5 to 5 m.
+    # The time integral of the Z density at 5u is a normal CDF difference at 1 m/s.
+    # Integrating the XY density over azimuth gives I0(30*r/100) at latitude radius r.
+    n = 1024
+    total = 0.
+    for i in range(n + 1):
+        u = 2*i/n - 1
+        r2 = 25*(1-u*u)
+        bessel = term = 1.
+        for k in range(1, 18):
+            term *= .0225*r2/(k*k)
+            bessel += term
+        time = .5*(math.erf((5*u+5)/math.sqrt(200)) - math.erf((5*u-5)/math.sqrt(200)))
+        # The inward speed is the positive part of a normal with mean -u and variance 2 sigma².
+        speed = max(0., -u) if sigma == 0 else (
+            math.exp(-u*u/4)/math.sqrt(math.pi) - .5*u*math.erfc(.5*u))
+        weight = 1 if i in (0, n) else 4 if i % 2 else 2
+        total += weight*.25*math.exp(-(r2+900)/200)*bessel*time*speed
+    return total*2/(3*n)
+
+
+## @brief Distinguish absent velocity uncertainty from supplied zero and nonzero terms.
+# @param tmp Directory for a slow encounter and independent covariance grids.
+def velocity_covariance(tmp):
+    other = tmp / "slow.csv"
+    other.write_text("t_s,x_m,y_m,z_m,vx_mps,vy_mps,vz_mps\n"
+                     "0,7000030,0,-5,0,7500,1\n10,7000030,75000,5,0,7500,1\n")
+    args = [CSV[0], other, *RADII, "--method", "ephemeris"]
+    columns = [f"c{i}{j}" for i in range(1, 7) for j in range(1, i+1)]
+    paths = [tmp/"first.csv", tmp/"second.csv"]
+    full = ["--primary-covariance", paths[0], "--secondary-covariance", paths[1]]
+    values = []
+    for sigma in [0, 1]:
+        for f, variance in zip(paths, [36, 64]):
+            row = ",".join(str(variance if int(c[1]) <= 3 else sigma**2)
+                           if c[1] == c[2] else "0" for c in columns)
+            f.write_text("t_s," + ",".join(columns) + f"\n0,{row}\n10,{row}\n")
+        output = invoke(*args, *full)
+        assert all(obj["covariance_dimensions"] == [6] for obj in output["objects"])
+        flux = output["analysis"]["ephemeris"]
+        assert flux["covariance_model"] == "full_state" and flux["reason"] is None
+        values.append(flux["expected_entries"])
+        assert math.isclose(values[-1], slow_entries(sigma), rel_tol=1e-9)
+    assert values[1] > 2.6 * values[0] > 0
+    mixed = invoke(*args, *COV[:2], *full[2:], code=4)["analysis"]["ephemeris"]
+    assert mixed["expected_entries"] is None
+    assert mixed["gaps"][0]["objects"] == {"primary": "missing_velocity_covariance"}
+    reduced = ["--ephemeris-model", "position-only"]
+    for sources in [full, [*COV[:2], *full[2:]]]:
+        report = invoke(*args, *sources, *reduced, code=4)["analysis"]["ephemeris"]
+        assert report["reason"] == "unexpected_velocity_covariance" and report["expected_entries"] is None
+    config = tmp / "position.yaml"
+    config.write_text("pc: {ephemeris_model: position-only}\n")
+    explicit = invoke(*args, *COV, "--config", config, "--explain")
+    assert math.isclose(explicit["analysis"]["ephemeris"]["expected_entries"], values[0], rel_tol=1e-12)
+    assert "conditional" in " ".join(explicit["analysis"]["assumptions"])
+    invoke(*CSV, *COV, "--method", "disk", *reduced, code=2)
+    invoke(*args, *COV, "--ephemeris-model", "zero", code=2)
+    # A separate position series attached to an OEM must retain its dimension.
+    files = []
+    for name in ("A", "B"):
+        f = tmp / (name + ".oem")
+        f.write_text((EXAMPLES/f.name).read_text().split("COVARIANCE_START")[0])
+        side = tmp / (name + "_absolute.csv")
+        lines = (EXAMPLES/(name + "_cov.csv")).read_text().splitlines()
+        side.write_text("\n".join("2025-01-01T00:00:" + line.split(",")[0].zfill(2) +
+                                  line[line.index(","):] if line[0].isdigit()
+                                  else line.replace("t_s,", "utc,") for line in lines))
+        files.append(f)
+    oem = invoke(*files, *RADII, "--primary-covariance", tmp/"A_absolute.csv",
+                 "--secondary-covariance", tmp/"B_absolute.csv", "--method", "ephemeris", code=4)
+    assert oem["analysis"]["ephemeris"]["reason"] == "missing_velocity_covariance"
 
 
 ## @brief A single shared covariance epoch cannot establish support throughout a window.
@@ -166,6 +259,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         reject_propagation(Path(directory))
         comparison(Path(directory))
+        velocity_covariance(Path(directory))
         shared_epoch(Path(directory))
         singleton_oem(Path(directory))
     invalid()

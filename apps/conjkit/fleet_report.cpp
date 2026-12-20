@@ -11,6 +11,34 @@ namespace conjkit::case_io::tracss {
 namespace {
 using namespace json;
 
+/// @brief Recover a packed Cartesian matrix without inferring missing velocity uncertainty.
+/// @param values Lower triangle in row order, or null when covariance was unavailable.
+/// @param dimension Recorded dimension, absent in archived fleet inventories.
+/// @return The covariance supported by the record, if present.
+std::optional<CartesianCovariance> unpack(const Value& values, const Value* dimension) {
+    if (values.IsNull() && (!dimension || dimension->IsNull())) return {};
+    if (!values.IsArray() || (values.Size() != 6 && values.Size() != 21))
+        fail(3, "expected six or 21 lower triangular covariance entries");
+    const auto size = values.Size() == 6 ? 3u : 6u;
+    if (dimension && (!dimension->IsUint() || dimension->GetUint() != size))
+        fail(3, "fleet covariance dimension disagrees with its entries");
+    const auto matrix = [&](auto result) {
+        unsigned k{};
+        for (unsigned i = 0; i < result.size(); ++i)
+            for (unsigned j = 0; j <= i; ++j)
+                result[j][i] = result[i][j] = real(values[k++]);
+        return result;
+    };
+    if (size == 3) return matrix(Covariance3{});
+    const auto state = matrix(Covariance6{});
+    // Old writers padded every position matrix with 15 zeroes. A zero tail is ambiguous.
+    if (!dimension && std::all_of(state.begin() + 3, state.end(), [](const auto& row) {
+            return std::ranges::all_of(row, [](double value) { return value == 0.; });
+        }))
+        return position_block(state);
+    return state;
+}
+
 /// @brief Decode a single inventory record from a saved fleet run.
 /// @param line UTF-8 JSON record with states in SI and time in integer nanoseconds.
 /// @return One minimum with its original directional flags and optional covariances.
@@ -30,6 +58,10 @@ Event decode(const std::string& line) {
         fail(3, "invalid fleet geometry or Pc");
     for (auto k : {"ids", "files", "criteria", "states", "covariances"})
         if (array(d, k).Size() != 2) fail(3, "expected a fleet object pair");
+    const auto* dimensions =
+        d.HasMember("covariance_dimensions") ? &d["covariance_dimensions"] : nullptr;
+    if (dimensions && (!dimensions->IsArray() || dimensions->Size() != 2))
+        fail(3, "expected one covariance dimension per fleet object");
     for (unsigned i = 0; i < 2; ++i) {
         e.ids[i] = text(array(d, "ids")[i]);
         e.files[i] = text(array(d, "files")[i]);
@@ -42,14 +74,8 @@ Event decode(const std::string& line) {
             e.states[i].position_m[j] = real(x[j]);
             e.states[i].velocity_mps[j] = real(x[3 + j]);
         }
-        const auto& p = array(d, "covariances")[i];
-        if (p.IsNull()) continue;
-        if (!p.IsArray() || p.Size() != 21) fail(3, "expected lower triangular covariance");
-        auto& cov = e.covariances[i].emplace();
-        unsigned n = 0;
-        for (unsigned r = 0; r < 6; ++r)
-            for (unsigned j = 0; j <= r; ++j)
-                cov[j][r] = cov[r][j] = real(p[n++]);
+        e.covariances[i] =
+            unpack(array(d, "covariances")[i], dimensions ? &(*dimensions)[i] : nullptr);
     }
     if (e.ids[0] == e.ids[1] || (!e.criteria[0] && !e.criteria[1])) fail(3, "invalid fleet pair");
     return e;
@@ -82,7 +108,7 @@ void verify_stream(const Path& file, const std::string& expected, std::vector<Ev
 } // namespace
 
 std::string encode(const Event& e) {
-    List states, covariances;
+    List states, covariances, dimensions;
     for (unsigned i = 0; i < 2; ++i) {
         List x;
         for (double v : e.states[i].position_m)
@@ -92,9 +118,16 @@ std::string encode(const Event& e) {
         states.push_back(list(x));
         List p;
         if (e.covariances[i])
-            for (unsigned r = 0; r < 6; ++r)
-                for (unsigned c = 0; c <= r; ++c)
-                    p.push_back(number((*e.covariances[i])[r][c]));
+            std::visit(
+                [&](const auto& matrix) {
+                    dimensions.push_back(std::to_string(matrix.size()));
+                    for (unsigned r = 0; r < matrix.size(); ++r)
+                        for (unsigned c = 0; c <= r; ++c)
+                            p.push_back(number(matrix[r][c]));
+                },
+                *e.covariances[i]);
+        else
+            dimensions.push_back("null");
         covariances.push_back(p.empty() ? "null" : list(p));
     }
     return obj({{"ids", list({q(e.ids[0]), q(e.ids[1])})},
@@ -107,6 +140,7 @@ std::string encode(const Event& e) {
                 {"pc_reason", q(e.pc_reason)},
                 {"combined_radius_m", e.combined_radius_m ? number(*e.combined_radius_m) : "null"},
                 {"states", list(states)},
+                {"covariance_dimensions", list(dimensions)},
                 {"covariances", list(covariances)}});
 }
 

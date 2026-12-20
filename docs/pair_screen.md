@@ -82,6 +82,9 @@ covariance in X, Y, Z, VX, VY, VZ order. Units are m², m²/s and m²/s²
 for position, cross and velocity blocks. Use covariances expressed in
 the same inertial axes as the states. An unsupported covariance frame
 cannot supply Pc. The screen never infers covariance from the sample spacing.
+Both layouts support local Pc. A six-value row supplies no velocity
+uncertainty. The default [ephemeris entry count](advanced_pc.md#expected-inward-entries)
+requires the 21-value layout or full covariance embedded in each product.
 
 ## Choose a Pc method
 
@@ -109,8 +112,8 @@ radii and valid bracketing covariances for both objects. Specify
 `--independent` only if independent Gaussian errors are appropriate.
 The service checks supplied covariance matrices, interpolates the inertial
 position blocks linearly at the corrected local closest approach and
-projects their sum into the encounter plane. Velocity covariance and
-cross blocks are checked but do not enter this local integral. The
+projects their sum into the encounter plane. Supplied velocity covariance
+and cross blocks are checked but do not enter this local integral. The
 command has no model for inter-object correlation.
 
 | `--compute-pc` | Behavior |

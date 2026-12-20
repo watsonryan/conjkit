@@ -15,7 +15,7 @@ namespace conjkit::case_io::tracss {
 /// @brief One association, missing reference or additional detection, valid during the callback.
 /// @details Errors are actual minus reference unless named absolute or given by a norm. State
 /// and covariance errors compare each object's own TCA samples, in reference object order.
-/// Only the position block of each reference covariance is populated.
+/// Each available reference covariance is a 3×3 position matrix in m².
 struct Row {
     const Event* reference{};               ///< Absent for an additional fleet detection.
     const Event* actual{};                  ///< Absent for a missed event.

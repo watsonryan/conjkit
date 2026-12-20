@@ -20,7 +20,7 @@ static_assert(std::same_as<io::Frame, ReferenceFrame>);
 static_assert(std::same_as<io::Matrix3, conjkit::Matrix3>);
 static_assert(std::same_as<io::Matrix6, conjkit::Matrix6>);
 static_assert(std::same_as<io::RtnCovariance, Covariance6>);
-static_assert(std::same_as<decltype(io::OemCovariance::matrix_si), Covariance6>);
+static_assert(std::same_as<decltype(io::OemCovariance::matrix_si), CartesianCovariance>);
 
 /// @brief Preparation error type.
 using E = TransportError;

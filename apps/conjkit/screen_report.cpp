@@ -146,6 +146,7 @@ std::string serialize(const Options& options, const Inputs& inputs,
                                {"source_id", q(track.object_id)},
                                {"radius_m", scalar(source.radius_m)},
                                {"covariance_intervals", std::to_string(n)},
+                               {"covariance_dimensions", std::string(covariance_dimensions(track))},
                                {"provenance_sha256", q(digest::hex(track.provenance))}}));
     }
     for (const auto& v : result.visits) {

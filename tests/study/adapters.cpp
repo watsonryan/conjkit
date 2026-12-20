@@ -296,11 +296,11 @@ void ephemerides() {
             const CartesianState state{{7.e6 + (i ? 8. * j - 4. : 0.), 7.5 * j, 0.},
                                        {i ? 8000. : 0., 7500., 0.}};
             segment.samples.push_back({epoch, {state.position_m, state.velocity_mps}});
-            auto& cov =
-                segment.covariances.emplace_back(io::OemCovariance{epoch, segment.frame, {}});
+            Covariance6 cov{};
             for (unsigned k = 0; k < 3; ++k)
-                cov.matrix_si[k][k] = 1.;
-            tracks[i][j] = {tai(j), state, unit};
+                cov[k][k] = 1.;
+            segment.covariances.push_back({epoch, segment.frame, cov});
+            tracks[i][j] = {tai(j), state, unit, false, ephemeris_pc::Velocity{}};
         }
         c.catalog.push_back(study::Product::from_oem(std::move(product), std::move(oem)).value());
     }
@@ -337,10 +337,10 @@ void ephemerides() {
     arc.profile = trajectory::Profile::cubic;
     for (const auto& sample : tracks[1]) {
         arc.samples.push_back({sample.epoch, sample.state});
-        auto& cov =
-            arc.covariances.emplace_back(trajectory::NativeCovariance{sample.epoch, arc.frame});
+        Covariance6 cov{};
         for (unsigned k = 0; k < 3; ++k)
-            cov.matrix_si[k][k] = 1.;
+            cov[k][k] = 1.;
+        arc.covariances.push_back({sample.epoch, arc.frame, cov});
     }
     c.catalog[1] = study::Product::from_native(c.catalog[1], std::move(second)).value();
     const auto mixed = study::prepare({c, {request}});

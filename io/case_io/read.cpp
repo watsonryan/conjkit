@@ -128,22 +128,23 @@ template <std::size_t N> std::array<double, N> vector(const Field& f) {
     return values;
 }
 
-/// @brief Validate symmetric positive semidefinite covariance, including zero velocity blocks.
+/// @brief Validate a symmetric positive semidefinite covariance at its supplied dimension.
+/// @tparam N Three position coordinates or six state coordinates.
 /// @param field Input matrix in Cartesian SI units.
 /// @return Unchanged covariance.
-io::Matrix6 covariance(const Field& field) {
-    io::Matrix6 matrix{};
-    const auto& rows = field.list(6);
-    for (std::size_t i = 0; i < 6; ++i) {
-        matrix[i] = vector<6>(rows[i]);
+template <std::size_t N> CartesianCovariance covariance(const Field& field) {
+    std::array<std::array<double, N>, N> matrix{};
+    const auto& rows = field.list(N);
+    for (std::size_t i = 0; i < N; ++i) {
+        matrix[i] = vector<N>(rows[i]);
         for (std::size_t j = 0; j < i; ++j)
             if (matrix[i][j] != matrix[j][i]) field.fail("asymmetric_covariance");
     }
     auto residual = matrix;
-    for (std::size_t k = 0; k < 6; ++k) {
+    for (std::size_t k = 0; k < N; ++k) {
         const double pivot = residual[k][k];
         if (!std::isfinite(pivot) || pivot < 0.) field.fail("invalid_covariance");
-        for (std::size_t i = k + 1; i < 6; ++i) {
+        for (std::size_t i = k + 1; i < N; ++i) {
             if (!pivot && residual[i][k]) field.fail("invalid_covariance");
             if (pivot)
                 for (std::size_t j = k + 1; j <= i; ++j)
@@ -245,7 +246,10 @@ study::Product product(Files& files, const Field& path, const study::Campaign& c
                 s = std::move(next);
                 missing = false;
             }
-            s.covariances.push_back({t, s.frame, covariance(row["covariance_si"])});
+            const auto& matrix = row["covariance_si"];
+            s.covariances.push_back(
+                {t, s.frame,
+                 matrix.list().size() == 3 ? covariance<3>(matrix) : covariance<6>(matrix)});
         } else if (!s.covariances.empty())
             missing = true;
         s.samples.push_back({t, {vector<3>(row["position_m"]), vector<3>(row["velocity_m_s"])}});

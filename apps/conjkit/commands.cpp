@@ -101,7 +101,8 @@ void configure(Args& args) {
     const bool predictions = command == "history" && has(args, "--predictions");
     const std::set<std::string> output{"json", "quiet", "explain", "html"};
     const std::set<std::string> window{"start", "stop", "require_full_coverage"};
-    const std::set<std::string> methods{"method", "methods", "trials", "seed", "factors", "iid"};
+    const std::set<std::string> methods{"method",  "methods", "trials",         "seed",
+                                        "factors", "iid",     "ephemeris_model"};
     const auto accepts = [&](std::string_view target, const std::string& key, bool shared) {
         const bool batch = target == "catalog" || target == "compare-trajectories";
         const bool geometry = target == "closest" || target == "inspect";

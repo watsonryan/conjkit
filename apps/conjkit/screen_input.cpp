@@ -141,21 +141,22 @@ constexpr Text position_columns = "xx_m2,xy_m2,xz_m2,yy_m2,yz_m2,zz_m2";
 constexpr Text full_columns = "c11,c21,c22,c31,c32,c33,c41,c42,c43,c44,c51,c52,c53,c54,c55,"
                               "c61,c62,c63,c64,c65,c66";
 
-/// @brief Read a symmetric covariance. Position-only inputs assume zero velocity uncertainty.
+/// @brief Read exactly the supplied symmetric covariance without padding the position block.
 /// @param[in,out] row Unconsumed covariance columns.
 /// @param full True for the 21 lower-triangle entries of a full state covariance.
-/// @return Matrix in SI Cartesian position and velocity order.
-Covariance6 covariance(Row& row, bool full) {
-    Covariance6 matrix{};
+/// @return Position or full-state matrix in Cartesian SI units.
+CartesianCovariance covariance(Row& row, bool full) {
     if (full) {
+        Covariance6 matrix{};
         for (unsigned i = 0; i < 6; ++i)
             for (unsigned j = 0; j <= i; ++j)
                 matrix[i][j] = matrix[j][i] = row.number();
-    } else {
-        for (unsigned i = 0; i < 3; ++i)
-            for (unsigned j = i; j < 3; ++j)
-                matrix[i][j] = matrix[j][i] = row.number();
+        return matrix;
     }
+    Covariance3 matrix{};
+    for (unsigned i = 0; i < 3; ++i)
+        for (unsigned j = i; j < 3; ++j)
+            matrix[i][j] = matrix[j][i] = row.number();
     return matrix;
 }
 

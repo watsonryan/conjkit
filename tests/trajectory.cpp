@@ -67,10 +67,10 @@ void grids() {
     s.samples[0].state.velocity_m_s = {-0.5, 10.5, 0.};
     s.samples[1].state.velocity_m_s = {0.5, -10.5, 0.};
     for (int t : {3, 6, 9}) {
-        io::OemCovariance c{{date, seconds(t)}, s.frame, {}};
+        Covariance6 c{};
         for (unsigned i = 0; i < 6; ++i)
-            c.matrix_si[i][i] = t;
-        s.covariances.push_back(c);
+            c[i][i] = t;
+        s.covariances.push_back({{date, seconds(t)}, s.frame, c});
     }
     auto& second = b.segments[0];
     second.samples.insert(second.samples.begin() + 1, block(0, 4).samples.back());
@@ -104,7 +104,8 @@ void grids() {
         CHECK(arc.covariance.first == (i == 5 ? 1u : 0u) &&
               arc.covariance.begin == at(i == 5 ? 6s : 3s) &&
               arc.covariance.end == at(i == 5 ? 9s : 6s));
-        CHECK(arc.covariance.samples[0][1][1] == (i == 5 ? 6. : 3.));
+        CHECK(std::get<conjkit::Covariance6>(arc.covariance.samples[0])[1][1] ==
+              (i == 5 ? 6. : 3.));
         CHECK(q.arcs[i].state.first == (i == 2 ? 0u : 1u) && !q.arcs[i].declared &&
               q.arcs[i].profile == Profile::cubic);
     }
@@ -121,10 +122,10 @@ void grids() {
     CHECK(wrong && wrong->tracks()[0].arcs[2].status == Status::available &&
           wrong->tracks()[0].arcs[2].covariance_status == Status::unsupported_frame);
     s.covariances[1].frame = s.frame;
-    s.covariances[1].matrix_si[3][1] = 1.;
+    std::get<conjkit::Covariance6>(s.covariances[1].matrix_si)[3][1] = 1.;
     const auto broken = normalize(sources, table, req);
     CHECK(broken && broken->tracks()[0].arcs[2].covariance_status == Status::invalid_covariance);
-    CHECK(p.arcs[2].covariance.samples[1][3][1] == 0.);
+    CHECK(std::get<conjkit::Covariance6>(p.arcs[2].covariance.samples[1])[3][1] == 0.);
 }
 
 /// @brief Check explicit maneuvers, new axes, real gaps and the caller's validity cut.
@@ -270,10 +271,11 @@ void native() {
     left.samples = {{{-5}, {{-10., 0., 0.}, {1., 2., 3.}}}, {{1}, {{}, {1., 2., 3.}}}};
     left.usable_start = Instant{-4};
     for (int t : {-5, -3, 1}) {
-        auto& cov = left.covariances.emplace_back(NativeCovariance{{t}, left.frame});
+        Covariance6 cov{};
         for (int i = 0; i < 6; ++i)
-            cov.matrix_si[i][i] = 3.;
-        cov.matrix_si[2][4] = cov.matrix_si[4][2] = -.25;
+            cov[i][i] = 3.;
+        cov[2][4] = cov[4][2] = -.25;
+        left.covariances.push_back({{t}, left.frame, cov});
     }
     auto& right = a.segments[1];
     right.frame = Frame::gcrf;
@@ -296,13 +298,31 @@ void native() {
     CHECK(t.arcs[0].status == Status::outside_usable_window &&
           t.arcs[4].status == Status::outside_validity);
     CHECK(t.arcs[2].profile == Profile::linear && t.arcs[2].covariance.first == 1 &&
-          t.arcs[2].covariance.samples[0][2][4] == -.25);
+          std::get<conjkit::Covariance6>(t.arcs[2].covariance.samples[0])[2][4] == -.25);
     CHECK(t.arcs[3].impulse_at_start && t.arcs[3].profile == Profile::cubic &&
           t.arcs[3].covariance_status == Status::missing_covariance);
     CHECK(t.transitions.size() == 1 && t.transitions[0].delta_checked);
     auto pin = req;
     pin.expected_identity = ledger->identity();
-    left.covariances[1].matrix_si[4][2] = .5;
+    // Numerically identical position blocks must not conflate absent and zero velocity data.
+    const auto original = left.covariances;
+    Covariance3 p{};
+    Covariance6 q{};
+    for (int k = 0; k < 3; ++k)
+        p[k][k] = q[k][k] = 3.;
+    for (auto& knot : left.covariances)
+        knot.matrix_si = p;
+    const auto reduced = normalize(inputs, req).value();
+    const auto& reduced_track = reduced.tracks().front();
+    CHECK(reduced_track.position_covariances == 3 && reduced_track.state_covariances == 0);
+    CHECK(std::get<Covariance3>(reduced_track.arcs[2].covariance.samples[1]) == p);
+    for (auto& knot : left.covariances)
+        knot.matrix_si = q;
+    const auto certain_velocity = normalize(inputs, req).value();
+    CHECK(reduced.identity() != certain_velocity.identity());
+    CHECK(std::get<Covariance6>(certain_velocity.tracks()[0].arcs[2].covariance.samples[1]) == q);
+    left.covariances = original;
+    std::get<conjkit::Covariance6>(left.covariances[1].matrix_si)[4][2] = .5;
     CHECK(normalize(inputs, pin) == std::unexpected(Error::stale));
     auto changed = normalize(inputs, req);
     CHECK(changed && changed->tracks()[0].arcs[2].covariance_status == Status::invalid_covariance);

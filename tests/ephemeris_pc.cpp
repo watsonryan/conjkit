@@ -15,6 +15,7 @@
 #include <iostream>
 #include <iomanip>
 #include <string_view>
+#include <variant>
 
 namespace {
 using namespace conjkit;
@@ -27,6 +28,10 @@ constexpr auto frame = encounter::Frame::gcrf;
 constexpr Options settings{
     .max_spacing = 30s,
     .integration = {.max_step_s = .25, .probability = rates::Probability::single_entry}};
+/// @brief Explicit model for synthetic trajectories that supply only position errors.
+constexpr Options reduced{.max_spacing = settings.max_spacing,
+                          .integration = settings.integration,
+                          .transport = Transport::position_only};
 /// @brief An absolute epoch large enough to lose nanoseconds if converted to double directly.
 constexpr std::int64_t epoch = 1'800'000'000'000'000'001;
 
@@ -63,7 +68,7 @@ Sample knot(int t, double x, double speed, double variance = .5) {
  * @return Coverage report or structural fault.
  */
 auto run(std::span<const Sample> a, std::span<const Sample> b, TcaWindow window,
-         Options options = settings) {
+         Options options = reduced) {
     return evaluate({1, frame, a}, {2, frame, b}, window, 1., encounter::Independent{}, options);
 }
 
@@ -112,11 +117,11 @@ void gaps() {
     const auto bad = run(a, b, *TcaWindow::between(time_at(-2), time_at(2)));
     CHECK(bad && !bad->total && bad->segments.front().status == Status::invalid_sample);
     b[1] = knot(-1, -1, 1);
-    auto options = settings;
+    auto options = reduced;
     options.max_spacing = 3s;
     const auto loose = run(a, b, *TcaWindow::between(time_at(-2), time_at(2)), options);
     CHECK(loose && !loose->total && loose->segments.back().status == Status::spacing_limit);
-    options = settings;
+    options = reduced;
     options.integration.max_nodes = 2;
     const auto fault = run(a, b, *TcaWindow::between(time_at(-2), time_at(2)), options);
     CHECK(fault && !fault->total && fault->segments[0].fault == rates::Error::work_limit);
@@ -125,6 +130,9 @@ void gaps() {
 /// @brief Check inward transport during contraction against a Maxwell CDF difference.
 void contraction() {
     const std::array a{knot(0, 0, 0, 2.), knot(2, 0, 0, .5)};
+    const auto omitted = run(a, a, *TcaWindow::between(time_at(0), time_at(2)), settings);
+    CHECK(omitted && !omitted->total && omitted->unavailable == 1 && omitted->curve.empty() &&
+          omitted->segments.front().status == Status::missing_velocity_covariance);
     const auto result = run(a, a, *TcaWindow::between(time_at(0), time_at(2)));
     const auto cdf = [](double z) {
         return std::erf(z / std::numbers::sqrt2) -
@@ -140,7 +148,7 @@ void contraction() {
 void repeated() {
     const std::array a{knot(-8, 0, 0), knot(0, 0, 0), knot(8, 0, 0)};
     const std::array b{knot(-8, 19.5, -8), knot(0, -12.5, 0), knot(8, 19.5, 8)};
-    auto options = settings;
+    auto options = reduced;
     options.integration.probability = rates::Probability::count_only;
     options.single_entry_per_segment = true;
     options.single_entry_per_passage = true;
@@ -181,6 +189,132 @@ double occupancy(double variance) {
     const double z = 1. / std::sqrt(variance);
     return std::erf(z / std::numbers::sqrt2) -
            std::sqrt(2 / std::numbers::pi) * z * std::exp(-.5 * z * z);
+}
+
+/// @brief Missing velocity uncertainty and explicitly deterministic velocity are distinct inputs.
+void model_selection() {
+    const std::array positions{knot(0, 0, 0), knot(1, 0, 0)};
+    auto complete = positions;
+    for (auto& s : complete)
+        s.velocity = Velocity{};
+    const auto window = *TcaWindow::between(time_at(0), time_at(1));
+    for (auto transport : {Transport::sampled, Transport::ballistic}) {
+        auto options = settings;
+        options.transport = transport;
+        const auto fixed = run(complete, complete, window, options);
+        CHECK(fixed && fixed->total && fixed->total->nc == 0.);
+        const auto mixed = run(complete, positions, window, options);
+        CHECK(mixed && !mixed->total &&
+              mixed->segments[0].status == Status::missing_velocity_covariance &&
+              mixed->segments[0].covariance_mismatch == std::array{false, true});
+    }
+    const auto discarded = run(positions, complete, window, reduced);
+    CHECK(discarded && !discarded->total &&
+          discarded->segments[0].status == Status::unexpected_velocity_covariance &&
+          discarded->segments[0].covariance_mismatch == std::array{false, true});
+    auto options = settings;
+    options.orbital = Orbital{};
+    const auto orbital = run(positions, positions, window, options);
+    CHECK(orbital && !orbital->total &&
+          orbital->segments[0].status == Status::missing_velocity_covariance &&
+          orbital->segments[0].covariance_mismatch == std::array{true, true});
+    options.transport = Transport::position_only;
+    CHECK(run(positions, positions, window, options) == std::unexpected(Error::invalid_options));
+}
+
+/// @brief Validate asynchronous covariance grids, clipped original brackets and actual mean motion.
+void position_ledger() {
+    namespace tr = trajectory;
+    tr::NativeProduct a, b;
+    a.object_id = "A";
+    b.object_id = "B";
+    const auto axes = ReferenceFrame::gcrf;
+    auto& first = a.segments.emplace_back();
+    auto& second = b.segments.emplace_back();
+    first.frame = second.frame = axes;
+    first.profile = tr::Profile::cubic;
+    second.profile = tr::Profile::linear;
+    for (int t : {0, 1, 4})
+        first.samples.push_back({time_at(t), knot(t, t, 1.).state});
+    for (int t : {0, 3, 4})
+        second.samples.push_back({time_at(t), knot(t, t, -6.).state});
+    for (int t : {0, 4})
+        first.covariances.push_back({time_at(t), axes, isotropic(2.5 - .5 * t)});
+    for (int t : {0, 2, 4})
+        second.covariances.push_back({time_at(t), axes, isotropic(2.5 - .5 * t)});
+    const std::array sources{tr::NativeSource{a, 1, 1}, tr::NativeSource{b, 2, 1}};
+    const auto ledger = [&] {
+        return tr::normalize(
+                   sources,
+                   {{epoch + 500'000'000}, {epoch + 3'500'000'000}, axes, settings.max_spacing})
+            .value();
+    };
+    const auto study = [&](Options options) {
+        return evaluate(ledger(), 1., encounter::Independent{}, options);
+    };
+    auto options = settings;
+    for (auto transport : {Transport::sampled, Transport::ballistic}) {
+        options.transport = transport;
+        const auto missing = study(options);
+        CHECK(missing && !missing->total && missing->unavailable == 4 &&
+              missing->segments[0].status == Status::missing_velocity_covariance &&
+              missing->segments[0].covariance_mismatch == std::array{true, true});
+    }
+    options = settings;
+    options.orbital = Orbital{};
+    const auto orbital = study(options);
+    CHECK(orbital && !orbital->total &&
+          orbital->segments[0].status == Status::missing_velocity_covariance &&
+          orbital->segments[0].covariance_mismatch == std::array{true, true});
+
+    // Identical nominal paths. The relative variance is 5 - t over [0.5, 3.5].
+    const auto contraction = study(reduced);
+    CHECK(contraction && contraction->transport == Transport::position_only && contraction->total &&
+          contraction->segments.size() == 4 &&
+          std::abs(contraction->total->nc - (occupancy(1.5) - occupancy(4.5))) < 1e-7);
+    // The far endpoint remains mandatory, even with the final half-second clipped away.
+    first.covariances.back().matrix_si = isotropic(-.01);
+    const auto invalid = study(reduced);
+    CHECK(invalid && !invalid->total && invalid->unavailable == 4 &&
+          invalid->segments[0].status == Status::invalid_sample);
+
+    // Relative displacement t - 2 m and constant relative covariance I. The linear track's
+    // measured velocity is deliberately wrong, so the secant must supply the physical rate.
+    for (auto* segment : {&first, &second})
+        for (auto& q : segment->covariances)
+            q.matrix_si = isotropic(.5);
+    for (auto& sample : second.samples)
+        sample.state.position_m[0] = 2. * sample.state.position_m[0] - 7e6 - 2.;
+    const auto drift = study(reduced);
+    const rates::Arc reference{{{{-1.5, 0., 0.}, {1., 0., 0.}}, isotropic(1.)}};
+    const auto analytic = rates::integrate(reference, {0., 3.}, 1., reduced.integration);
+    CHECK(drift && drift->total && analytic &&
+          std::abs(drift->total->nc - analytic->evidence.nc) < 1e-7);
+    Covariance6 deterministic{};
+    for (unsigned i = 0; i < 3; ++i)
+        deterministic[i][i] = .5;
+    for (auto& q : first.covariances)
+        q.matrix_si = deterministic;
+    const auto mixed = study(reduced);
+    CHECK(mixed && !mixed->total &&
+          mixed->segments.front().status == Status::unexpected_velocity_covariance &&
+          mixed->segments.front().covariance_mismatch == std::array{true, false});
+    for (auto& q : second.covariances)
+        q.matrix_si = deterministic;
+    const auto fixed = study(settings);
+    CHECK(fixed && fixed->total && analytic &&
+          std::abs(fixed->total->nc - analytic->evidence.nc) < 1e-7);
+    // Only the second source bracket touches this position-only endpoint.
+    second.covariances.back().matrix_si = isotropic(.5);
+    const auto partial = study(settings);
+    CHECK(partial && !partial->total && partial->unavailable == 2 &&
+          partial->segments[1].status == Status::integrated &&
+          partial->segments[2].status == Status::missing_velocity_covariance &&
+          partial->segments[2].covariance_mismatch == std::array{false, true});
+    first.covariances.clear();
+    const auto absent = study(reduced);
+    CHECK(absent && !absent->total && absent->segments[0].status == Status::missing_covariance &&
+          absent->segments[0].covariance_mismatch == std::array{false, true});
 }
 
 /// @brief Independently check endpoint occupancy, ballistic transport and knot insertion.
@@ -233,7 +367,7 @@ void ballistic() {
         q.velocity.reset();
     const auto no_velocity = run(mismatch, mismatch, window, physical);
     CHECK(no_velocity && !no_velocity->total &&
-          no_velocity->segments.front().status == Status::missing_covariance);
+          no_velocity->segments.front().status == Status::missing_velocity_covariance);
 }
 
 /// @brief Reverse time to recover outward flux and check the net change in occupancy.
@@ -358,7 +492,7 @@ void full_state() {
     const auto mixed =
         evaluate({1, frame, second}, {2, frame, second}, 1., encounter::Independent{}, options);
     CHECK(mixed && !mixed->total && mixed->unavailable == 2 && !mixed->segments.back().history &&
-          mixed->segments.back().status == Status::missing_covariance);
+          mixed->segments.back().status == Status::missing_velocity_covariance);
     auto bad = a;
     bad[0].velocity->cross_m2ps[0][0] = 8.;
     const auto invalid =
@@ -389,10 +523,10 @@ void products() {
     for (int i = 0; i <= 2; ++i) {
         const io::Utc time{day, seconds(i)};
         part.samples.push_back({time, {{7.e6, 0., 0.}, {0., 0., 0.}}});
-        io::OemCovariance covariance{time, part.frame, {}};
+        Covariance6 covariance{};
         for (int j = 0; j < 6; ++j)
-            covariance.matrix_si[j][j] = .5;
-        part.covariances.push_back(covariance);
+            covariance[j][j] = .5;
+        part.covariances.push_back({time, part.frame, covariance});
     }
     auto b = a;
     b.object_id = "second";
@@ -441,7 +575,7 @@ void products() {
     part.covariances.pop_back();
     part.usable_start = io::Utc{day, 125ms};
     for (int i = 0; i < 2; ++i) {
-        auto& q = part.covariances[i].matrix_si;
+        auto& q = std::get<Covariance6>(part.covariances[i].matrix_si);
         for (int j = 0; j < 3; ++j) {
             q[j][j] = .5 * (1. - i + .251 * i * i);
             q[j + 3][j] = q[j][j + 3] = .5 * (-.5 + .251 * i);
@@ -460,7 +594,7 @@ void products() {
     part.usable_stop = io::Utc{day, 30ms};
     part.samples[1].epoch = io::Utc{day, 20ms};
     for (unsigned k = 0; k < 2; ++k) {
-        auto& q = part.covariances[k].matrix_si;
+        auto& q = std::get<Covariance6>(part.covariances[k].matrix_si);
         q[0][0] = 1.;
         q[3][0] = q[0][3] = k ? 4. : -4.;
         q[3][3] = 17.;
@@ -697,6 +831,8 @@ int main(int argc, char** argv) {
     merged();
     gaps();
     contraction();
+    model_selection();
+    position_ledger();
     repeated();
     ballistic();
     balance();

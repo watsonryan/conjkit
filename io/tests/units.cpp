@@ -206,7 +206,8 @@ int main() {
             const auto& segment = result->segments.at(0);
             const auto& sample = segment.samples.at(0);
             CHECK(sample.acceleration_m_s2 && same(sample.acceleration_m_s2->at(0), velocity));
-            verify(sample.state, segment.covariances.at(0).matrix_si);
+            verify(sample.state,
+                   std::get<conjkit::Covariance6>(segment.covariances.at(0).matrix_si));
         }
         boundaries(xml);
     }

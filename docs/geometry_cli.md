@@ -23,7 +23,10 @@ Both examples have three state samples with steps of 4 and 6 seconds.
 and counts of segments, state samples and covariance samples. The step
 range covers all original state samples within segments. A gap between
 OEM segments is recorded separately. Clipping the analysis interval
-leaves these source counts and spacings unchanged.
+leaves these source counts and spacings unchanged. In JSON,
+`covariance_dimensions` lists the matrix sizes present in the source.
+`position_covariances` counts 3×3 samples and `state_covariances` counts
+6×6 samples.
 
 The covariance interval count shows how much of the selected grid has
 bracketing covariance. Missing covariance alone permits a complete geometry

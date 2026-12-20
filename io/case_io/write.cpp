@@ -300,6 +300,9 @@ Object outcome(const st::Row& r, const st::PreparedStudy& p, const std::string& 
                         {"end_ns", integer(cell.end.tai_ns)},
                         {"status_code", std::to_string(unsigned(cell.status))},
                         {"screened", flag(cell.screened)}};
+            const auto& mismatch = cell.covariance_mismatch;
+            if (mismatch[0] || mismatch[1])
+                part["covariance_mismatch"] = list({flag(mismatch[0]), flag(mismatch[1])});
             if (cell.history) {
                 part["samples"] = integer(cell.history->samples.size());
                 part["nodes"] = integer(cell.history->nodes);

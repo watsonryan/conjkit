@@ -16,6 +16,19 @@ import saved_study
 
 ## @brief Verify physical associations independently of captured files.
 class VisitSupport(unittest.TestCase):
+    ## @brief A missing velocity block must identify an affected object and cannot carry a count.
+    def test_position_covariance(self):
+        segment = dict(begin_ns="0", end_ns="1", status_code=15, count=None,
+                       covariance_mismatch=[False, True])
+        row = dict(status="missing_velocity_covariance", quantity="expected_inward_entries",
+                   begin_ns="0", end_ns="1", missing=1, intervals=1, transitions=[],
+                   segments=[segment], value=None)
+        saved_study.verify_intervals(row)
+        for bad in (dict(count=0.), dict(covariance_mismatch=[False, False]),
+                    dict(covariance_mismatch=[1, 0]), dict(covariance_mismatch=None)):
+            with self.assertRaises(ValueError):
+                saved_study.verify_intervals(dict(row, segments=[dict(segment, **bad)]))
+
     ## @brief Reject potential-only overlap, missing confirmation and malformed inner support.
     def test_overlap(self):
         visit = dict(confirmed=True, begin_ns="1", end_ns="6", minimum_lo_ns=None,

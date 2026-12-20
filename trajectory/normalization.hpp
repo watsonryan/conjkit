@@ -221,10 +221,19 @@ bool record(const Segment& s, const Block& b, Identity& hash, const auto& reader
     hash.integer(s.covariances.size());
     for (std::size_t i = 0; i < s.covariances.size(); ++i) {
         hash.epoch(b.covariance[i]);
-        hash.integer(static_cast<unsigned>(s.covariances[i].frame));
-        for (const auto& row : s.covariances[i].matrix_si)
-            for (double x : row)
-                hash.real(x);
+        const auto& knot = s.covariances[i];
+        // Tag the position-only encoding outside the frame range. Full-state identities
+        // retain the original byte sequence, including explicit velocity zeros.
+        constexpr auto position_tag = std::uint64_t{1} << 32;
+        const bool reduced = std::holds_alternative<Covariance3>(knot.matrix_si);
+        hash.integer(static_cast<unsigned>(knot.frame) | (reduced ? position_tag : 0));
+        std::visit(
+            [&](const auto& matrix) {
+                for (const auto& row : matrix)
+                    for (double x : row)
+                        hash.real(x);
+            },
+            knot.matrix_si);
     }
     return true;
 }
@@ -285,8 +294,11 @@ std::expected<Transition, Error> join(const auto& src, const Request& req, std::
         const auto& l = first.covariances.back();
         const auto& r = second.covariances.front();
         if (l.epoch == first.samples.back().epoch && r.epoch == second.samples.front().epoch &&
-            l.frame == b.frame && r.frame == b.frame)
-            t = assess_transition(src.id, b, l.matrix_si, r.matrix_si);
+            l.frame == b.frame && r.frame == b.frame) {
+            const auto* before = std::get_if<Covariance6>(&l.matrix_si);
+            const auto* after = std::get_if<Covariance6>(&r.matrix_si);
+            if (before && after) t = assess_transition(src.id, b, *before, *after);
+        }
     }
     t.delta_checked = b.delta_mps.has_value();
     return t;
@@ -331,6 +343,12 @@ std::expected<std::vector<Block>, Error> prepare(const ProductSource<Product>& s
         if (b.profile == Profile::unspecified) b.profile = grid.req.default_profile;
         const auto states = axis(s.samples, reader, grid, b.state);
         if (!states) return std::unexpected(states.error());
+        for (const auto& knot : s.covariances) {
+            if (std::holds_alternative<Covariance3>(knot.matrix_si))
+                ++track.position_covariances;
+            else
+                ++track.state_covariances;
+        }
         const auto cov = axis(s.covariances, reader, grid, b.covariance);
         if (!cov) return std::unexpected(cov.error());
         const auto start = b.state.front(), stop = b.state.back();
@@ -426,11 +444,14 @@ Status covariance(const auto& s, const Block& b, Instant lo, Instant hi, std::ui
     arc.covariance = {i, axis[i], axis[i + 1], {first.matrix_si, last.matrix_si}};
     if (first.frame != s.frame || last.frame != s.frame) return Status::unsupported_frame;
     if (elapsed(axis[i], axis[i + 1]) > limit) return Status::spacing_limit;
-    for (const auto& matrix : arc.covariance.samples)
-        for (unsigned r = 0; r < 6; ++r)
+    const auto symmetric = [](const auto& matrix) {
+        for (unsigned r = 0; r < matrix.size(); ++r)
             for (unsigned c = 0; c <= r; ++c)
-                if (!std::isfinite(matrix[r][c]) || matrix[r][c] != matrix[c][r])
-                    return Status::invalid_covariance;
+                if (!std::isfinite(matrix[r][c]) || matrix[r][c] != matrix[c][r]) return false;
+        return true;
+    };
+    for (const auto& sample : arc.covariance.samples)
+        if (!std::visit(symmetric, sample)) return Status::invalid_covariance;
     return Status::available;
 }
 

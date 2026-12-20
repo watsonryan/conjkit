@@ -73,10 +73,41 @@ int main() {
         CHECK(e.speed_mps == (i == 1 ? 9. : 18.));
         CHECK(e.states[1].position_m[0] == 7000030. &&
               e.states[1].velocity_mps[2] == (i == 1 ? -9. : 18.));
-        CHECK(e.covariances[0] && e.covariances[1] && (*e.covariances[1])[4][4] == 9.5 + 3 * i);
+        CHECK(e.covariances[0] && e.covariances[1] &&
+              std::get<Covariance6>(*e.covariances[1])[4][4] == 9.5 + 3 * i);
         CHECK(e.pc && e.pc_reason.empty() && e.rtn_m[0] && e.rtn_m[1]);
         // The relative covariance is 25 I m² at the second pass. Noncentral chi-square CDF.
         if (i == 1) CHECK(e.pc && std::abs(*e.pc / 1.078640532611031e-7 - 1.) < 1.e-12);
+    }
+    // The same position evidence gives the same local Pc without velocity uncertainty.
+    auto mixed = cubic.tracks()[1].arcs;
+    auto& stencil = mixed.front().covariance;
+    stencil.samples[0] = position_block(stencil.samples[0]);
+    const auto partial = fleet_minima(cubic.edges(), cubic.tracks()[0].arcs, mixed, request);
+    CHECK(partial.events.size() == result.events.size());
+    for (unsigned i = 0; i < partial.events.size(); ++i) {
+        const auto& e = partial.events[i];
+        CHECK(e.pc == result.events[i].pc && e.covariances[0] && e.covariances[1] &&
+              std::holds_alternative<Covariance6>(*e.covariances[0]) &&
+              std::get<Covariance3>(*e.covariances[1])[1][1] == 9.5 + 3 * i);
+    }
+    // Preserve the full sample only at its own epoch, even if u rounds to 1 nearby.
+    for (unsigned k : {0u, 1u}) {
+        stencil = cubic.tracks()[1].arcs.front().covariance;
+        stencil.samples[1 - k] = position_block(stencil.samples[1 - k]);
+        encounter::Object body{{},
+                               k ? stencil.end : stencil.begin,
+                               encounter::Frame::gcrf,
+                               encounter::Basis::inertial,
+                               {}};
+        CartesianCovariance exported;
+        using pair_screen::detail::covariance;
+        CHECK(covariance(2, mixed.front(), 0., body, &exported).empty() &&
+              exported == stencil.samples[k]);
+        CHECK(covariance(2, mixed.front(), k ? -1.e-9 : 1.e-9, body, &exported).empty() &&
+              std::holds_alternative<Covariance3>(exported));
+        std::get<Covariance6>(stencil.samples[k])[5][5] = -1.;
+        CHECK(covariance(2, mixed.front(), k ? -1. : 1., body) == "invalid_covariance");
     }
     // The two hulls belong to different source intervals [0,10] and [2,8].
     // Corresponding control points are kilometers apart even at the 30 m pass.
@@ -111,7 +142,7 @@ int main() {
     CHECK(one(0).events.empty() && one(1).events.size() == 1);
     // An invalid velocity variance leaves the position block unchanged. Only geometry survives.
     auto invalid = knot.tracks()[1].arcs;
-    invalid[1].covariance.samples[0][5][5] = -1.;
+    std::get<Covariance6>(invalid[1].covariance.samples[0])[5][5] = -1.;
     const auto bad = fleet_minima(knot.edges(), knot.tracks()[0].arcs, invalid, request);
     CHECK(bad.events.size() == 1 && !bad.events.front().pc &&
           bad.events.front().pc_reason == "invalid_covariance" &&

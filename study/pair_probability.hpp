@@ -12,41 +12,51 @@
 #include <span>
 
 namespace conjkit::pair_screen::detail {
-/// @brief Interpolate the inertial marginal only between valid joint covariance samples.
+/// @brief Interpolate the inertial position covariance after validating both source matrices.
 /// @param id Archive identifier for the covariance consistency check.
 /// @param arc Source slab containing the corrected epoch.
 /// @param offset_ns Signed offset in nanoseconds from the TCA bracket midpoint.
 /// @param[in,out] body Object with inertial basis and axes already set.
-/// @param[out] full Optional storage for all six dimensions in Cartesian SI units.
+/// @param[out] output Optional Cartesian covariance with the dimensions supported at this time.
 /// @return A diagnostic on failure or an empty string on success.
 inline std::string_view covariance(std::uint64_t id, const trajectory::Arc& arc, double offset_ns,
-                                   encounter::Object& body, Covariance6* full = nullptr) {
+                                   encounter::Object& body, CartesianCovariance* output = nullptr) {
     if (arc.covariance_status != trajectory::Status::available)
         return status_reason(arc.covariance_status);
     const auto& cov = arc.covariance;
-    if (offset_ns < delta_ns(body.epoch, cov.begin) || offset_ns > delta_ns(body.epoch, cov.end))
-        return "outside_window";
-    for (const auto& sample : cov.samples) {
-        // An identity transition tests the full 6x6 matrix for positive semidefiniteness,
-        // including position-only data with a zero velocity block.
-        const trajectory::Boundary identity{body.epoch, trajectory::BoundaryKind::smooth,
-                                            arc.frame};
-        if (!trajectory::assess_transition(id, identity, sample, sample).compatible())
+    const auto begin = delta_ns(body.epoch, cov.begin), end = delta_ns(body.epoch, cov.end);
+    if (offset_ns < begin || offset_ns > end) return "outside_window";
+    const auto& [a, b] = cov.samples;
+    const std::array full{std::get_if<Covariance6>(&a), std::get_if<Covariance6>(&b)};
+    const std::array positions{position_block(a), position_block(b)};
+    const trajectory::Boundary identity{body.epoch, trajectory::BoundaryKind::smooth, arc.frame};
+    for (unsigned i = 0; i < 2; ++i) {
+        // A positive position block alone cannot establish validity of a supplied 6×6 matrix.
+        if (full[i] &&
+            !trajectory::assess_transition(id, identity, *full[i], *full[i]).compatible())
             return "invalid_covariance";
-        for (unsigned j = 0; j < 3; ++j)
-            std::copy_n(sample[j].begin(), 3, body.covariance_m2[j].begin());
+        body.covariance_m2 = positions[i];
         if (!encounter::inertial_covariance(body)) return "invalid_covariance";
     }
     const auto time = Wide{delta_ns(cov.begin, body.epoch)} + offset_ns;
     const double u = (time / static_cast<double>(elapsed(cov.begin, cov.end))).hi;
     if (!(u >= 0. && u <= 1.)) return "outside_window";
-    const unsigned n = full ? 6 : 3;
-    for (unsigned i = 0; i < n; ++i)
-        for (unsigned j = 0; j < n; ++j) {
-            const auto value = std::lerp(cov.samples[0][i][j], cov.samples[1][i][j], u);
-            if (full) (*full)[i][j] = value;
-            if (i < 3 && j < 3) body.covariance_m2[i][j] = value;
-        }
+    const auto interpolate = [u](auto left, const auto& right) {
+        for (unsigned i = 0; i < left.size(); ++i)
+            for (unsigned j = 0; j < left.size(); ++j)
+                left[i][j] = std::lerp(left[i][j], right[i][j], u);
+        return left;
+    };
+    body.covariance_m2 = interpolate(positions[0], positions[1]);
+    if (output) {
+        // Test the physical epoch. A rounded interpolation weight can equal an endpoint.
+        if (offset_ns == begin || offset_ns == end)
+            *output = offset_ns == begin ? a : b;
+        else if (full[0] && full[1])
+            *output = interpolate(*full[0], *full[1]);
+        else
+            *output = body.covariance_m2;
+    }
     return {};
 }
 

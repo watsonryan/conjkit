@@ -28,7 +28,8 @@ int main() {
     const auto& left = ledger->tracks()[0].arcs.at(0);
     std::cout << "Position at TAI epoch (m) = " << left.control_m[3][0] << '\n';
     return left.status != tr::Status::available ||
-           left.covariance_status != tr::Status::available || left.covariance.samples[1] != cov ||
+           left.covariance_status != tr::Status::available ||
+           left.covariance.samples[1] != conjkit::CartesianCovariance{cov} ||
            left.state.samples[0].velocity_mps[0] != 3. ||
            std::abs(left.control_m[3][0]) > left.control_roundoff_m;
 }

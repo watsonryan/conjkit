@@ -113,7 +113,8 @@ struct Arc {
     unsigned degree{};               ///< Effective polynomial degree or zero when unknown.
     bool declared{};                 ///< True if the source provided an interpolation method.
     Support<CartesianState> state{}; ///< Original physical velocities and positions.
-    Support<Covariance6> covariance{}; ///< Independent source bracket in Cartesian SI units.
+    Support<CartesianCovariance>
+        covariance{};                ///< Independent source bracket in Cartesian SI units.
     std::array<Vec3, 4> control_m{}; ///< Absolute Bernstein positions on this restricted interval.
     double control_roundoff_m{};     ///< Upper bound on each control's Euclidean rounding error.
     std::optional<MotionBounds> error{}; ///< Physical bounds including rounding, if known.
@@ -128,6 +129,8 @@ struct Track {
     digest::Hash provenance{};             ///< Product, model, time and bound identity.
     digest::Hash bounds_provenance{};      ///< Supplied uncertainty contract identity, if any.
     std::optional<TcaWindow> validity{};   ///< Additional caller validity in TAI.
+    std::size_t position_covariances{};    ///< Original 3×3 samples, including any padding.
+    std::size_t state_covariances{};       ///< Original 6×6 samples, including any padding.
     std::vector<Arc> arcs{};               ///< Same index as the lower edge in Ledger::edges().
     std::vector<Transition> transitions{}; ///< Original one-sided evidence before clipping.
     std::optional<Instant> created{};      ///< Creation if supplied and resolvable.

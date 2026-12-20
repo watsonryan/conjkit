@@ -616,7 +616,14 @@ function pair(parent, p, initial = 0) {
       ["Expected inward entries", prob(flux.expected_entries)], ["Evaluations", flux.evaluations],
       ["Converged", flux.converged ? "yes" : "no"]
     ]);
+    if (flux.covariance_model)
+      make(box, "p", "Covariance model · " + label(flux.covariance_model));
     if (flux.reason) make(box, "p", label(flux.reason), "warn");
+    if (flux.detail) make(box, "p", flux.detail, "warn");
+    if (flux.gaps?.length)
+      table(box, ["Start", "Stop", "Reason", "Primary", "Secondary"],
+            flux.gaps.map(g => [stamp(g.begin_ns, p.time_basis), stamp(g.end_ns, p.time_basis),
+                                label(g.reason), label(g.objects?.primary), label(g.objects?.secondary)]));
     if (flux.underflow)
       make(box, "p", "Numerical underflow occurred at one or more flux samples.", "warn");
     make(box, "p", "Counts repeated entries and excludes initial occupancy. This count can exceed one.");

@@ -36,6 +36,8 @@ conjkit pc trials.yaml --method ensemble [--iid] [options]
   Both window methods require --primary-radius-m and --secondary-radius-m.
   --factors FILE               Joint state-error columns for both paths at all source knots
   --iid                        Assert independent, identically distributed ensemble draws
+  --ephemeris-model MODEL      full-state (default, 6x6) or position-only (3x3)
+                               Applies only to ephemeris entry counts, including in all
   --method auto                Select a local estimator and report eligibility
   --methods LIST               Ordered list (default foster,elrod,disk,principal_circle)
                                Also mc, ephemeris or all. Window methods run separately.
@@ -386,6 +388,11 @@ int run(std::string_view command, std::span<const std::string> tokens) {
             o.selection = node.mapped();
         }
         if (auto node = args.flags.extract("--methods"); node) o.selection = node.mapped();
+        if (auto node = args.flags.extract("--ephemeris-model"); node) {
+            o.ephemeris_model = node.mapped();
+            if (o.ephemeris_model != "full-state" && o.ephemeris_model != "position-only")
+                fail(2, "--ephemeris-model must be full-state or position-only");
+        }
         if (auto node = args.flags.extract("--trials"); node) {
             o.trials = count(node.key(), node.mapped(), 1, 1000000);
             o.sampling_controls = true;
@@ -396,6 +403,7 @@ int run(std::string_view command, std::span<const std::string> tokens) {
         }
         const bool ensemble = o.selection == "ensemble";
         if (ensemble || o.selection == "trajectory_mc") {
+            if (!o.ephemeris_model.empty()) fail(2, "--ephemeris-model requires ephemeris");
             if (args.files.size() != (ensemble ? 1u : 2u))
                 fail(2, ensemble ? "ensemble requires one trial manifest"
                                  : "trajectory_mc requires two nominal trajectory files");

@@ -61,8 +61,9 @@ struct Interpolation {
 };
 /// @brief Assumption about the evolution of sampled state errors.
 enum class Transport {
-    sampled,  ///< Cubic position covariance for full states, linear for position-only data.
-    ballistic ///< Explicit constant random velocity with verified far-knot closure.
+    sampled,      ///< Full state with cubic position covariance and matched derivatives.
+    ballistic,    ///< Full state with constant random velocity and verified far-knot closure.
+    position_only ///< Position covariance only, linear in time with deterministic conditional flow.
 };
 /// @brief Time coverage and per-interval work controls.
 struct Options {
@@ -72,7 +73,8 @@ struct Options {
     bool single_entry_per_segment{};  ///< Caller asserts at most one inward crossing per interval.
     bool single_entry_per_passage{};  ///< Assert at most one entry between consecutive rate minima.
     std::optional<Orbital> orbital{}; ///< Require full covariances and use orbital interpolation.
-    Transport transport{Transport::sampled}; ///< Ballistic errors require full, nonorbital samples.
+    Transport transport{
+        Transport::sampled}; ///< Orbital interpolation requires sampled full states.
     std::size_t max_covariance_splits{
         4095}; ///< Maximum positivity bisections per original bracket per cell.
 };
@@ -105,7 +107,9 @@ enum class Status {
     unsupported_interpolation, ///< OEM mean interpolation is unsupported by the requested model.
     unsupported_frame,         ///< Original inertial axes require a transformation.
     unresolved_interpolant, ///< Positivity could not be proved within the numerical or work budget.
-    inconsistent_transport  ///< A ballistic endpoint disagrees with the supplied covariance.
+    inconsistent_transport, ///< A ballistic endpoint disagrees with the supplied covariance.
+    missing_velocity_covariance,   ///< A full-state model received a position-only covariance.
+    unexpected_velocity_covariance ///< The position-only model received a full covariance.
 };
 
 /// @brief One cell on the merged time grid, including any requested uncovered edges.
@@ -123,6 +127,7 @@ struct Segment {
     std::array<trajectory::Status, 2>
         covariance_status{};                     ///< Original covariance coverage, before dynamics.
     std::vector<trajectory::Transition> joins{}; ///< One-sided diagnostics at the lower edge.
+    std::array<bool, 2> covariance_mismatch{};   ///< Source dimension conflicts, in track order.
 };
 
 /// @brief Cumulative evidence at one of the final time integration nodes.
@@ -182,9 +187,9 @@ struct Report {
  * @param independent Explicit declaration that position errors are independent at each time.
  * @param options Source spacing, model assumptions and work limits.
  * @return Ordered report retaining gaps and numerical faults, or a structural fault.
- * @note The default mean follows Hermite cubics. Position-only errors use linear position
- *       covariance with deterministic transport. Full states use cubic position covariance with
- *       its derivative determined by the velocity-position block throughout each source step.
+ * @note The mean follows Hermite cubics. The default requires full state covariances.
+ *       Select Transport::position_only only when all used covariances are position marginals.
+ *       This assumes linear covariance and deterministic conditional velocity at each position.
  */
 [[nodiscard]] std::expected<Report, Error> evaluate(Track primary, Track secondary,
                                                     TcaWindow window, double radius_m,

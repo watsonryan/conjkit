@@ -38,9 +38,10 @@ st::Product product(unsigned id) {
         const Instant epoch{7 + i * 1'000'000};
         segment.samples.push_back(
             {epoch, {{7.e6 + speed * i / 1000., 7.5 * i, 0.}, {speed, 7500., 0.}}});
-        auto& cov = segment.covariances.emplace_back(tr::NativeCovariance{epoch, segment.frame});
+        Covariance6 cov{};
         for (int k = 0; k < 3; ++k)
-            cov.matrix_si[k][k] = .5;
+            cov[k][k] = .5;
+        segment.covariances.push_back({epoch, segment.frame, cov});
     }
     return st::Product::from_native(std::move(p), std::move(track)).value();
 }
@@ -107,5 +108,21 @@ int main() {
           std::abs(std::get<st::ExpectedEntryCount>(*rate.measurement()).value - center) <= 1.e-6);
     CHECK(plane.visit == 0 && plane.disk_point() &&
           std::abs(plane.disk_point()->probability.value - center) <= center * 1.e-12);
+    // Remove only the primary velocity blocks. The local disk still has all its inputs.
+    c.catalog = {product(1), product(2)};
+    auto partial = std::get<tr::NativeProduct>(c.catalog.front().input());
+    for (auto& knot : partial.segments.front().covariances)
+        knot.matrix_si = position_block(knot.matrix_si);
+    c.catalog.front() = st::Product::from_native(c.catalog.front(), std::move(partial)).value();
+    const auto mixed = prepare();
+    CHECK(mixed);
+    if (!mixed) return finish();
+    const auto evaluated = st::execute(*mixed, w);
+    CHECK(evaluated && !evaluated->complete() && evaluated->rows.size() == 2);
+    if (!evaluated || evaluated->rows.size() != 2) return finish();
+    const auto& unavailable = evaluated->rows[0];
+    CHECK(unavailable.status() == st::Status::missing_velocity_covariance &&
+          !unavailable.measurement() && unavailable.missing == 2);
+    CHECK(evaluated->rows[1].measurement() == plane.measurement());
     return finish();
 }

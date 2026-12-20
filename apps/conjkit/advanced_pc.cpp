@@ -5,6 +5,7 @@
  */
 #include "advanced_pc.hpp"
 #include "json.hpp"
+#include "pair_geometry.hpp"
 
 #include <conjkit/ephemeris_pc.hpp>
 #include <conjkit/sampling.hpp>
@@ -61,13 +62,24 @@ string_view issue(const ep::Segment& s) {
         static_assert(std::size(errors) == unsigned(rates::Error::work_limit) + 1);
         return errors[unsigned(*s.fault)];
     }
-    static constexpr string_view names[]{
-        "missing_both",       "missing_primary",        "missing_secondary",
-        "gap_primary",        "gap_secondary",          "spacing_limit",
-        "missing_covariance", "invalid_sample",         "rate_failure",
-        "integrated",         "invalid_interpolant",    "unsupported_interpolation",
-        "unsupported_frame",  "unresolved_interpolant", "inconsistent_transport"};
-    static_assert(std::size(names) == unsigned(ep::Status::inconsistent_transport) + 1);
+    static constexpr string_view names[]{"missing_both",
+                                         "missing_primary",
+                                         "missing_secondary",
+                                         "gap_primary",
+                                         "gap_secondary",
+                                         "spacing_limit",
+                                         "missing_covariance",
+                                         "invalid_sample",
+                                         "rate_failure",
+                                         "integrated",
+                                         "invalid_interpolant",
+                                         "unsupported_interpolation",
+                                         "unsupported_frame",
+                                         "unresolved_interpolant",
+                                         "inconsistent_transport",
+                                         "missing_velocity_covariance",
+                                         "unexpected_velocity_covariance"};
+    static_assert(std::size(names) == unsigned(ep::Status::unexpected_velocity_covariance) + 1);
     return names[unsigned(s.status)];
 }
 
@@ -87,20 +99,25 @@ std::string unavailable(json::Object& row, string_view why, bool& finished, std:
 /// @brief Integrate inward flux on the ledger's original stencils, without a passage assumption.
 /// @param ledger Normalized trajectory and covariance support.
 /// @param radius Combined hard-body radius in meters.
+/// @param reduced Select deterministic conditional velocity for position-only errors.
 /// @param[in,out] finished Cleared if any segment or join lacks support.
 /// @param[out] out Human report.
 /// @return Window count and coverage diagnostics as JSON.
-std::string entries(const trajectory::Ledger& ledger, double radius, bool& finished,
+std::string entries(const trajectory::Ledger& ledger, double radius, bool reduced, bool& finished,
                     std::ostream& out) {
     const ep::Options options{.max_spacing = ledger.request().max_spacing,
                               .max_intervals = ledger.request().max_intervals,
-                              .integration = {.max_step_s = .25}};
+                              .integration = {.max_step_s = .25},
+                              .transport =
+                                  reduced ? ep::Transport::position_only : ep::Transport::sampled};
     json::Object row{{"method", q(ephemeris)},
                      {"quantity", q("expected_inward_entries")},
+                     {"covariance_model", q(reduced ? "position_only" : "full_state")},
                      {"expected_entries", "null"},
                      {"reason", "null"},
                      {"max_step_s", number(options.integration.max_step_s)}};
-    out << "Ephemeris expected inward entries over the window";
+    out << "Ephemeris expected inward entries over the window"
+        << (reduced ? " (position-only transport)" : " (full-state transport)");
     const auto report = ep::evaluate(ledger, radius, encounter::Independent{}, options);
     if (!report) {
         static constexpr string_view errors[]{
@@ -118,19 +135,56 @@ std::string entries(const trajectory::Ledger& ledger, double radius, bool& finis
     json::List gaps;
     string_view why = "incompatible_transition";
     double delta{};
+    std::array<bool, 2> mismatch{}, missing{};
     for (const auto& s : report->segments) {
         if (s.history) {
             delta = std::max(delta, s.history->refinement_delta);
         } else {
             if (gaps.empty()) why = issue(s);
+            json::Object affected;
+            for (unsigned i = 0; i < 2; ++i) {
+                const auto role = i ? "secondary" : "primary";
+                if (s.geometry_status[i] != trajectory::Status::available) {
+                    affected[role] = q(pair_screen::detail::status_reason(s.geometry_status[i]));
+                } else if (s.covariance_status[i] != trajectory::Status::available) {
+                    missing[i] |= s.covariance_status[i] == trajectory::Status::missing_covariance;
+                    affected[role] = q(pair_screen::detail::status_reason(s.covariance_status[i]));
+                } else if (s.covariance_mismatch[i]) {
+                    mismatch[i] = true;
+                    affected[role] = q(reduced ? "unexpected_velocity_covariance"
+                                               : "missing_velocity_covariance");
+                }
+            }
             gaps.push_back(obj({{"begin_ns", integer(s.begin.tai_ns)},
                                 {"end_ns", integer(s.end.tai_ns)},
+                                {"objects", obj(affected)},
                                 {"reason", q(issue(s))}}));
         }
     }
     row["gaps"] = list(gaps);
     row["max_time_delta"] = gaps.size() == report->segments.size() ? "null" : number(delta);
-    if (!report->total) return unavailable(row, why, finished, out);
+    if (!report->total) {
+        std::string detail;
+        const auto describe = [&](const std::array<bool, 2>& targets, string_view action) {
+            if (!targets[0] && !targets[1]) return;
+            if (!detail.empty()) detail += ' ';
+            detail += targets[0] && targets[1] ? "Both objects"
+                      : targets[0]             ? "Primary"
+                                               : "Secondary";
+            detail += action;
+        };
+        describe(missing, " lacked bracketing covariance on at least one interval.");
+        describe(mismatch,
+                 reduced
+                     ? " supplied a full state covariance. Position-only transport requires 3x3 "
+                       "inputs on both paths."
+                     : " supplied a position covariance alone. Full-state transport needs velocity "
+                       "covariance and position-velocity cross-covariance on both paths.");
+        if (!detail.empty()) row["detail"] = q(detail);
+        const auto encoded = unavailable(row, why, finished, out);
+        if (!detail.empty()) out << detail << '\n';
+        return encoded;
+    }
     row["expected_entries"] = number(report->total->nc);
     out << " = " << report->total->nc << " (count only, " << report->quality.evaluations
         << " evaluations";
@@ -281,6 +335,8 @@ void select_methods(Options& o) {
         if (end == names.npos) break;
         names.remove_prefix(end + 1);
     }
+    if (!o.ephemeris_model.empty() && !requested(o, ephemeris))
+        json::fail(2, "--ephemeris-model requires ephemeris or all");
     o.request.prepare_plane = requested(o, mc);
     if (o.sampling_controls && !o.request.prepare_plane)
         json::fail(2, "--trials and --seed require mc, trajectory_mc or all");
@@ -321,9 +377,16 @@ std::string advanced(const Options& o, const Inputs& inputs, const pair_screen::
     if (requested(o, mc))
         explain("The central 95% Clopper-Pearson interval covers fixed-size sampling uncertainty "
                 "under the model. A shared seed can correlate results across visits.");
-    if (requested(o, ephemeris))
+    const bool reduced = o.ephemeris_model == "position-only";
+    if (requested(o, ephemeris)) {
         explain("Every inward crossing contributes to the expected count. Initial occupancy "
                 "is excluded and repeated entries can raise the count above one.");
+        explain(reduced ? "Position-only transport uses linear relative position covariance and "
+                          "half its derivative for the velocity-position block. It assumes zero "
+                          "conditional dispersion of relative velocity given relative position."
+                        : "Full-state transport requires a 6x6 covariance at each bracketing epoch "
+                          "on both paths.");
+    }
     if (local && result.visits.empty()) {
         finished = false;
         data["reason"] = q(result.complete && result.decision == pair_screen::Decision::outside
@@ -343,7 +406,8 @@ std::string advanced(const Options& o, const Inputs& inputs, const pair_screen::
         }
         data["local"] = list(visits);
     }
-    if (requested(o, ephemeris)) data["ephemeris"] = entries(inputs.ledger, radius, finished, out);
+    if (requested(o, ephemeris))
+        data["ephemeris"] = entries(inputs.ledger, radius, reduced, finished, out);
     data["assumptions"] = list(assumptions);
     text = out.str();
     return obj(data);

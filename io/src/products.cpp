@@ -589,17 +589,18 @@ void oem_covariance(Reader& r, Segment& s) {
     r.marker("COVARIANCE_START");
     do {
         auto label = r.take("EPOCH");
-        OemCovariance c{label.utc(r.extended), s.frame, {}};
+        OemCovariance c{label.utc(r.extended), s.frame, Covariance6{}};
         if (c.epoch < s.start || c.epoch > s.stop ||
             (!s.covariances.empty() && c.epoch <= s.covariances.back().epoch))
             label.error("invalid covariance epoch");
         if (r.key() == "COV_REF_FRAME") c.frame = r.take("COV_REF_FRAME").frame();
+        auto& matrix = std::get<Covariance6>(c.matrix_si);
         RtnCovariance lower{};
         for (int i = 0; i < 6; ++i) {
             auto row = r.current;
             for (int j = 0; j <= i; ++j) {
                 double x = row.next().real(6);
-                c.matrix_si[i][j] = c.matrix_si[j][i] = x;
+                matrix[i][j] = matrix[j][i] = x;
                 for (int k = 0; k < j; ++k)
                     x -= lower[i][k] * lower[j][k];
                 if (i == j && !(x > 0)) row.error("non-positive OEM covariance pivot");

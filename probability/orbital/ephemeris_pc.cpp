@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <variant>
 
 namespace conjkit::ephemeris_pc {
 namespace {
@@ -91,20 +92,27 @@ struct Step {
         }
         return result;
     }
+};
 
-    /// @brief Evaluate the position-only transport model.
+/// @brief Original mean and covariance supports of one object, clipped to the same interval.
+struct Supports {
+    const Step& state;       ///< State interpolation, including the original mean profile.
+    const Step& uncertainty; ///< Covariance interpolation on its own source time grid.
+
+    /// @brief Evaluate linear position covariance independently of the nominal state.
     /// @param f Fraction of the merged segment.
     /// @param origin Common inertial position to subtract.
     /// @return Mean, linear position covariance and half its derivative.
     rates::Flow interpolate(double f, Vec3 origin) const noexcept {
         rates::Flow result{};
-        const auto u = std::lerp(first, last, f);
-        result.mean = mean(u, origin);
+        result.mean = state.mean(std::lerp(state.first, state.last, f), origin);
+        const auto u = std::lerp(uncertainty.first, uncertainty.last, f);
         for (int i = 0; i < 3; ++i) {
             for (int j = 0; j < 3; ++j) {
-                const double p = (*left.position_m2)[i][j], q = (*right.position_m2)[i][j];
+                const double p = (*uncertainty.left.position_m2)[i][j];
+                const double q = (*uncertainty.right.position_m2)[i][j];
                 result.position_m2[i][j] = std::lerp(p, q, u);
-                result.velocity_position_m2ps[i][j] = .5 * (q - p) / duration;
+                result.velocity_position_m2ps[i][j] = .5 * (q - p) / uncertainty.duration;
             }
         }
         return result;
@@ -139,8 +147,8 @@ Step step(Track track, std::size_t i, const Segment& s,
  * @param fraction Time fraction on the common segment.
  * @return Relative mean, covariance and conditional velocity field.
  */
-rates::Flow relative(const Step& a, const Step& b, double fraction) noexcept {
-    const auto origin = a.left.state.position_m;
+rates::Flow relative(Supports a, Supports b, double fraction) noexcept {
+    const auto origin = a.state.left.state.position_m;
     const auto p = a.interpolate(fraction, origin);
     auto r = b.interpolate(fraction, origin);
     for (int i = 0; i < 3; ++i) {
@@ -160,6 +168,40 @@ rates::Flow relative(const Step& a, const Step& b, double fraction) noexcept {
 rates::Gaussian distribution(const Sample& sample) noexcept {
     return {sample.state, *sample.position_m2, sample.velocity->cross_m2ps,
             sample.velocity->marginal_m2ps2};
+}
+
+/// @brief Check all four original uncertainty knots before clipping or constructing a model.
+/// @param a Primary covariance bracket.
+/// @param b Secondary covariance bracket.
+/// @param transport Explicit choice of uncertainty model.
+/// @param[out] s Segment receiving the two source dimension flags.
+/// @return The first missing, mismatched or invalid input, if any.
+std::optional<Status> covariance_issue(const Step& a, const Step& b, Transport transport,
+                                       Segment& s) {
+    const bool reduced = transport == Transport::position_only;
+    bool missing = false;
+    const std::array brackets{&a, &b};
+    for (unsigned i = 0; i < brackets.size(); ++i) {
+        for (const auto* knot : {&brackets[i]->left, &brackets[i]->right}) {
+            if (!knot->position_m2)
+                missing = true;
+            else if (knot->velocity.has_value() == reduced)
+                s.covariance_mismatch[i] = true;
+        }
+    }
+    if (missing) return Status::missing_covariance;
+    if (s.covariance_mismatch[0] || s.covariance_mismatch[1])
+        return reduced ? Status::unexpected_velocity_covariance
+                       : Status::missing_velocity_covariance;
+    for (const auto* knot : {&a.left, &a.right, &b.left, &b.right}) {
+        // Positive definite endpoints imply positive definiteness of the linear marginal.
+        if (reduced) {
+            if (!rates::condition({knot->state, *knot->position_m2})) return Status::invalid_sample;
+        } else if (!rates::condition(distribution(*knot))) {
+            return Status::invalid_sample;
+        }
+    }
+    return {};
 }
 /// @brief One full-state step with its joint covariance path prepared once per segment.
 struct FullStep {
@@ -211,7 +253,7 @@ std::expected<rates::Flow, rates::Error> full_flow(const FullStep& a, const Full
 std::optional<double> seed(const Step& a, const Step& b, double duration, double radius,
                            double cutoff, orbit::Exclusion& guard) noexcept {
     using namespace hall::detail;
-    const auto x = relative(a, b, 0.), y = relative(a, b, 1.);
+    const auto x = relative({a, a}, {b, b}, 0.), y = relative({a, a}, {b, b}, 1.);
     const Vec3 r = x.mean.position_m, delta = minus(y.mean.position_m, r);
     const double length2 = dot(delta, delta);
     const double f = length2 == 0. ? .5 : std::clamp(-dot(r, delta) / length2, 0., 1.);
@@ -384,8 +426,6 @@ Status integrate_full(const FullStep& x, const FullStep& y, double radius, const
                       Segment& s) {
     for (const auto* source : {&x, &y}) {
         const auto& path = source->curve;
-        if (!rates::condition(path.front()) || !rates::condition(path.back()))
-            return Status::invalid_sample;
         const auto& axis = source->uncertainty;
         if (source->ballistic && !covariance::closes(path.front(), path.back(), axis.duration))
             return Status::inconsistent_transport;
@@ -405,6 +445,33 @@ Status integrate_full(const FullStep& x, const FullStep& y, double radius, const
     return Status::integrated;
 }
 
+/// @brief Integrate the requested nonorbital transport after checking both original brackets.
+/// @param a Primary mean and covariance supports.
+/// @param b Secondary mean and covariance supports.
+/// @param radius Combined hard-body radius in meters.
+/// @param options Explicit model and integration limits.
+/// @param[in,out] s Merged segment receiving the history or failure reason.
+/// @return Coverage status for this segment.
+Status integrate_sampled(Supports a, Supports b, double radius, const Options& options,
+                         Segment& s) {
+    if (auto issue = covariance_issue(a.uncertainty, b.uncertainty, options.transport, s))
+        return *issue;
+    if (options.transport != Transport::position_only) {
+        const bool ballistic = options.transport == Transport::ballistic;
+        return integrate_full({a.state, a.uncertainty, ballistic},
+                              {b.state, b.uncertainty, ballistic}, radius, options, s);
+    }
+    const double duration = static_cast<double>(elapsed(s.begin, s.end)) * 1.e-9;
+    auto result = rates::integrate([&](double t) { return relative(a, b, t / duration); },
+                                   {0., duration}, radius, options.integration);
+    if (!result) {
+        s.fault = result.error();
+        return Status::rate_failure;
+    }
+    s.history = std::move(*result);
+    return Status::integrated;
+}
+
 /**
  * @brief Evaluate one merged interval or explain why it is unavailable.
  * @param primary First track.
@@ -414,11 +481,10 @@ Status integrate_full(const FullStep& x, const FullStep& y, double radius, const
  * @param radius Combined radius in meters.
  * @param options Source and work limits.
  * @param[in,out] s Requested segment, populated with any history or fault.
- * @param full Require full covariance throughout this study when either source uses it.
  * @return Coverage status for this segment.
  */
 Status analyze(Track primary, std::size_t i, Track secondary, std::size_t j, double radius,
-               Options options, Segment& s, bool full) {
+               const Options& options, Segment& s) {
     const bool p = i > 0 && i < primary.samples.size(), q = j > 0 && j < secondary.samples.size();
     if (!p) return q ? Status::missing_primary : Status::missing_both;
     if (!q) return Status::missing_secondary;
@@ -429,25 +495,9 @@ Status analyze(Track primary, std::size_t i, Track secondary, std::size_t j, dou
         elapsed(secondary.samples[j - 1].epoch, secondary.samples[j].epoch) > limit)
         return Status::spacing_limit;
     const auto a = step(primary, i, s), b = step(secondary, j, s);
-    for (const auto* knot : {&a.left, &a.right, &b.left, &b.right}) {
-        if (!knot->position_m2 || knot->velocity.has_value() != full)
-            return Status::missing_covariance;
-        if (full && !rates::condition(distribution(*knot))) return Status::invalid_sample;
-        if (!rates::condition({knot->state, *knot->position_m2})) return Status::invalid_sample;
-    }
-    const double duration = static_cast<double>(elapsed(s.begin, s.end)) * 1.e-9;
-    if ((options.orbital || options.transport == Transport::ballistic) && !full)
-        return Status::missing_covariance;
-    std::expected<rates::History, rates::Error> result;
-    if (options.orbital) {
-        result = orbital_history(primary, i, secondary, j, radius, options, s);
-    } else if (full) {
-        const bool ballistic = options.transport == Transport::ballistic;
-        return integrate_full({a, a, ballistic}, {b, b, ballistic}, radius, options, s);
-    } else {
-        result = rates::integrate([&](double t) { return relative(a, b, t / duration); },
-                                  {0., duration}, radius, options.integration);
-    }
+    if (!options.orbital) return integrate_sampled({a, a}, {b, b}, radius, options, s);
+    if (auto issue = covariance_issue(a, b, options.transport, s)) return *issue;
+    auto result = orbital_history(primary, i, secondary, j, radius, options, s);
     if (!result) {
         s.fault = result.error();
         return Status::rate_failure;
@@ -618,7 +668,8 @@ bool valid(double radius_m, const Options& options) noexcept {
          !options.orbital->iterations))
         return false;
     return options.transport == Transport::sampled ||
-           (options.transport == Transport::ballistic && !options.orbital);
+           (!options.orbital && (options.transport == Transport::ballistic ||
+                                 options.transport == Transport::position_only));
 }
 
 /// @brief Include every requested segment while keeping incomplete evidence separate.
@@ -643,9 +694,6 @@ std::expected<Report, Error> analyze_window(Track primary, Track secondary, TcaW
     result.secondary = secondary.object;
     result.radius_m = radius_m;
     result.transport = options.transport;
-    const auto has_velocity = [](const Sample& sample) { return sample.velocity.has_value(); };
-    const bool full = std::ranges::any_of(primary.samples, has_velocity) ||
-                      std::ranges::any_of(secondary.samples, has_velocity);
     for (auto t = window.earliest(); t < window.latest();) {
         if (result.segments.size() >= options.max_intervals)
             return std::unexpected(Error::interval_limit);
@@ -657,7 +705,7 @@ std::expected<Report, Error> analyze_window(Track primary, Track secondary, TcaW
             segment.end = std::min(segment.end, primary.samples[i].epoch);
         if (j < secondary.samples.size())
             segment.end = std::min(segment.end, secondary.samples[j].epoch);
-        segment.status = analyze(primary, i, secondary, j, radius_m, options, segment, full);
+        segment.status = analyze(primary, i, secondary, j, radius_m, options, segment);
         t = segment.end;
     }
     return aggregate(std::move(result), options);
@@ -675,13 +723,14 @@ std::array<Sample, 2> bracket(const trajectory::Arc& arc, bool covariance) noexc
         sample.epoch = covariance ? (k ? arc.covariance.end : arc.covariance.begin)
                                   : (k ? arc.state.end : arc.state.begin);
         sample.state = state;
-        sample.position_m2.emplace();
+        sample.position_m2 = position_block(matrix);
+        const auto* full = std::get_if<Covariance6>(&matrix);
+        if (!full) continue;
         sample.velocity.emplace();
         for (unsigned i = 0; i < 3; ++i)
             for (unsigned j = 0; j < 3; ++j) {
-                (*sample.position_m2)[i][j] = matrix[i][j];
-                sample.velocity->cross_m2ps[i][j] = matrix[i + 3][j];
-                sample.velocity->marginal_m2ps2[i][j] = matrix[i + 3][j + 3];
+                sample.velocity->cross_m2ps[i][j] = (*full)[i + 3][j];
+                sample.velocity->marginal_m2ps2[i][j] = (*full)[i + 3][j + 3];
             }
     }
     return samples;
@@ -765,6 +814,15 @@ Status cell(const trajectory::Ledger& ledger, const std::array<Anchors, 2>& sten
     const auto& b = second.arcs[k];
     s.geometry_status = {a.status, b.status};
     s.covariance_status = {a.covariance_status, b.covariance_status};
+    // Preserve a usable source's dimension diagnostic even when the other track has a gap.
+    const auto mismatch = [&](const trajectory::Arc& arc) {
+        if (arc.covariance_status != trajectory::Status::available) return false;
+        const bool full = options.transport != Transport::position_only;
+        return std::ranges::any_of(arc.covariance.samples, [full](const auto& matrix) {
+            return std::holds_alternative<Covariance6>(matrix) != full;
+        });
+    };
+    s.covariance_mismatch = {mismatch(a), mismatch(b)};
     for (const auto& pair : {s.geometry_status, s.covariance_status}) {
         if (pair[0] != trajectory::Status::available) {
             const auto fault = unavailable(pair[0], true);
@@ -778,18 +836,19 @@ Status cell(const trajectory::Ledger& ledger, const std::array<Anchors, 2>& sten
     const auto frame = ledger.request().frame == io::Frame::eme2000 ? encounter::Frame::eme2000
                                                                     : encounter::Frame::gcrf;
     if (options.orbital) {
+        if (s.covariance_mismatch[0] || s.covariance_mismatch[1])
+            return Status::missing_velocity_covariance;
         const auto i = stencil[0].right[k], j = stencil[1].right[k];
         if (!i || !j) return Status::unsupported_interpolation;
         return analyze({first.id, frame, stencil[0].knots}, i, {second.id, frame, stencil[1].knots},
-                       j, radius, options, s, true);
+                       j, radius, options, s);
     }
     const auto ma = bracket(a, false), mb = bracket(b, false);
     const auto ca = bracket(a, true), cb = bracket(b, true);
     const auto x = step({first.id, frame, ma}, 1, s, a.profile),
                y = step({second.id, frame, mb}, 1, s, b.profile);
     const auto u = step({first.id, frame, ca}, 1, s), v = step({second.id, frame, cb}, 1, s);
-    const bool ballistic = options.transport == Transport::ballistic;
-    return integrate_full({x, u, ballistic}, {y, v, ballistic}, radius, options, s);
+    return integrate_sampled({x, u}, {y, v}, radius, options, s);
 }
 } // namespace
 

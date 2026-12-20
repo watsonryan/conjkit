@@ -66,6 +66,7 @@ def check(directory):
     a.write_text(PRIMARY)
     b.write_text(SECONDARY)
     info = run("inspect", a)
+    assert info["covariance_dimensions"] == [3]
     assert info["format"] == "OCM" and info["id"] == "001"
     assert info["interpolation"] == ["cubic_hermite"]
     assert info["samples"] == info["covariances"] == 3 and info["covariance_intervals"] == 2
@@ -78,7 +79,10 @@ def check(directory):
     visit = run("screen", a, b, *OPTIONS)["visits"][0]
     # Independent circular Gaussian disk probability for miss/sigma = 3 and radius/sigma = 0.5.
     assert math.isclose(visit["pc"], reference(), rel_tol=1e-12)
+    missing = run("pc", a, b, *OPTIONS, "--method", "ephemeris", code=4)
+    assert missing["analysis"]["ephemeris"]["reason"] == "missing_velocity_covariance"
     a.write_text(full(PRIMARY))
+    assert run("inspect", a)["covariance_dimensions"] == [6]
     b.write_text(full(SECONDARY))
     report = run("pc", a, b, *OPTIONS, "--methods", "disk,mc", "--trials", 16)
     sample = report["analysis"]["local"][0]["monte_carlo"]

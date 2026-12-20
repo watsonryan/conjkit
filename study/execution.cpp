@@ -162,9 +162,7 @@ std::optional<Plane> project(const trajectory::Ledger& ledger, const Visit& v, d
         x.frame = arc.frame == io::Frame::gcrf ? encounter::Frame::gcrf : encounter::Frame::eme2000;
         x.basis = encounter::Basis::inertial;
         x.state = arc.state.samples[0];
-        for (unsigned i = 0; i < 3; ++i)
-            for (unsigned j = 0; j < 3; ++j)
-                x.covariance_m2[i][j] = arc.covariance.samples[0][i][j];
+        x.covariance_m2 = position_block(arc.covariance.samples[0]);
     }
     const auto p = encounter::prepare(object[0], object[1], encounter::Independent{}, {1.e-12, 0.});
     if (!p || p->offset_s != 0.) return {};
@@ -235,6 +233,8 @@ ScalarResult rate(Row& row, const Campaign& c, const trajectory::Ledger& ledger,
     for (const auto& segment : report.segments) {
         if (segment.status == ephemeris_pc::Status::missing_covariance)
             status = Status::missing_covariance;
+        if (segment.status == ephemeris_pc::Status::missing_velocity_covariance)
+            status = Status::missing_velocity_covariance;
         for (const auto state : segment.geometry_status)
             if (state != trajectory::Status::available) status = Status::missing_state;
     }

@@ -90,20 +90,21 @@ enum class Dependence {
 };
 /// @brief Distinction between a numerical result and an unavailable calculation.
 enum class Status {
-    computed,               ///< Numerical result or geometry available.
-    reference_only,         ///< External comparison identity only.
-    unsupported_method,     ///< No adapter for this source.
-    unsupported_dependence, ///< Independent calculation would be invalid.
-    outside_validity,       ///< Validity ended before requested coverage.
-    invalid_trajectory,     ///< Supplied track could not be normalized.
-    missing_state,          ///< Missing state support.
-    missing_covariance,     ///< Missing covariance support.
-    invalid_transition,     ///< Rejected boundary or covariance transition.
-    unresolved_geometry,    ///< Incomplete geometric classification.
-    unresolved_minimum,     ///< No isolated supported minimum.
-    rate_failure,           ///< Whole-window integration failed.
-    unavailable_plane,      ///< No eligible projected state at this visit.
-    calculation_failure,    ///< Native estimator failed.
+    computed,                    ///< Numerical result or geometry available.
+    reference_only,              ///< External comparison identity only.
+    unsupported_method,          ///< No adapter for this source.
+    unsupported_dependence,      ///< Independent calculation would be invalid.
+    outside_validity,            ///< Validity ended before requested coverage.
+    invalid_trajectory,          ///< Supplied track could not be normalized.
+    missing_state,               ///< Missing state support.
+    missing_covariance,          ///< Missing covariance support.
+    invalid_transition,          ///< Rejected boundary or covariance transition.
+    unresolved_geometry,         ///< Incomplete geometric classification.
+    unresolved_minimum,          ///< No isolated supported minimum.
+    rate_failure,                ///< Whole-window integration failed.
+    unavailable_plane,           ///< No eligible projected state at this visit.
+    calculation_failure,         ///< Native estimator failed.
+    missing_velocity_covariance, ///< A full-state calculation received a position marginal.
 };
 /// @brief What a method actually produced.
 using Quantity = methods::Quantity;

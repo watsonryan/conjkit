@@ -17,12 +17,12 @@ using namespace orbital_test;
 /// @param variance Isotropic position variance in square meters.
 void uncertainty(io::Segment& s, double variance) {
     for (const auto& sample : s.samples) {
-        io::OemCovariance p{sample.epoch, s.frame, {}};
+        Covariance6 p{};
         for (unsigned i = 0; i < 3; ++i) {
-            p.matrix_si[i][i] = variance;
-            p.matrix_si[i + 3][i + 3] = 5e-9;
+            p[i][i] = variance;
+            p[i + 3][i + 3] = 5e-9;
         }
-        s.covariances.push_back(p);
+        s.covariances.push_back({sample.epoch, s.frame, p});
     }
 }
 /// @brief An abrupt distribution reset cannot represent a continuous population.
@@ -435,7 +435,7 @@ void conditioning() {
     verify(Continuity::different_history, false);
     edge.delta_mps.reset();
     edge.kind = BoundaryKind::estimate_reset;
-    a.segments[1].covariances.front().matrix_si[0][0] = 1.25;
+    std::get<conjkit::Covariance6>(a.segments[1].covariances.front().matrix_si)[0][0] = 1.25;
     verify(Continuity::different_history, false);
     CHECK(!ephemeris_pc::evaluate(a, b, table, 1., encounter::Independent{}, opts));
     edge.after = 1;

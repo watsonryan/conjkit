@@ -20,8 +20,8 @@ struct FleetMinimum {
     Vec3 position{};    ///< Secondary minus primary position in meters.
     Vec3 velocity{};    ///< Secondary minus primary velocity in m/s.
     std::array<CartesianState, 2> states{}; ///< Both inertial Cartesian states in SI units.
-    std::array<std::optional<Covariance6>, 2> covariances{}; ///< Inertial Cartesian SI matrices.
-    std::array<std::string_view, 2> covariance_reason{};     ///< Cause of each absent matrix.
+    std::array<std::optional<CartesianCovariance>, 2> covariances{}; ///< Inertial SI matrices.
+    std::array<std::string_view, 2> covariance_reason{}; ///< Cause of each absent matrix.
     std::array<std::optional<Vec3>, 2> rtn_m{}; ///< Other object in each body's own RTN frame.
     std::optional<double> pc{};   ///< Local disk probability, including a computed zero.
     std::string_view pc_reason{}; ///< Cause of an absent local estimate.
@@ -287,9 +287,9 @@ inline std::string_view record(const std::array<Arcs, 2>& tracks, std::size_t i,
             tracks[n][i - 1].status == trajectory::Status::available &&
             tracks[n][i - 1].covariance_status == trajectory::Status::available)
             --j;
-        Covariance6 full{};
-        event.covariance_reason[n] = covariance(n + 1, tracks[n][j], residual, body, &full);
-        if (event.covariance_reason[n].empty()) event.covariances[n] = full;
+        auto& matrix = event.covariances[n].emplace();
+        event.covariance_reason[n] = covariance(n + 1, tracks[n][j], residual, body, &matrix);
+        if (!event.covariance_reason[n].empty()) event.covariances[n].reset();
     }
     event.pc_reason = local_pc(request, bodies, event);
     result.events.push_back(std::move(event));

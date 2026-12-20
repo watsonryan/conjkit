@@ -64,6 +64,9 @@ combined radius, all four methods give **Pc ≈ 0.00169977** for this visit.
 Use local 2D Pc when relative motion is nearly straight and covariance
 changes negligibly during the encounter. Use [`--method auto` or `--methods all`](docs/advanced_pc.md)
 with `conjkit pc` to review method selection and uncertainty.
+Local Pc accepts 3×3 position or 6×6 state covariance. The ephemeris entry
+count in `all` requires 6×6 by default. With position covariance alone,
+the CLI keeps the local results and returns exit code 4.
 
 ### Estimate contact over a time window
 

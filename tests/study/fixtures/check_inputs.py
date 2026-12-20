@@ -4,7 +4,7 @@
 import json
 import re
 
-from .build_cases import digest
+from .build_cases import CENTER, digest
 
 
 ## @brief Exercise strict scalar types, mapping keys and semantic source validation.
@@ -160,6 +160,29 @@ def exercise_inputs(cases, invoke):
         product.write_text(json.dumps(data), encoding="utf-8")
         verify(transfer.replace(pin, digest(product)), 2, "invalid_covariance")
         verify(transfer, 3, "digest_mismatch")
+        # Withhold only the velocity blocks on C. The centered disk visit remains computable.
+        data = json.loads(original)
+        for knot in data["samples"]:
+            knot["covariance_si"] = [row[:3] for row in knot["covariance_si"][:3]]
+        product.write_text(json.dumps(data), encoding="utf-8")
+        verify(transfer.replace(pin, digest(product)), 0, None)
+        output = cases.parent / "position-only"
+        invoke(4, "run", target, "--out", output)
+        rows = [json.loads(line) for line in (output / "results.jsonl").read_text().splitlines()]
+        counts = [r for r in rows if r["required"] and r["secondary"] == "C"]
+        if len(counts) != 2 or not all(
+                r["status"] == "missing_velocity_covariance" and r["value"] is None and
+                r["missing"] == len(r["segments"]) == 4 and all(
+                    s["covariance_mismatch"] == [False, True] and s["status_code"] == 15
+                    for s in r["segments"]) for r in counts):
+            raise AssertionError(counts)
+        disk, = [r for r in rows if r["secondary"] == "C" and r["visit"] is not None]
+        if disk["status"] != "computed" or abs(disk["value"] - CENTER) > CENTER * 1e-12:
+            raise AssertionError(disk)
+        invoke(0, "render", output, "--out", cases.parent / "position-view")
+        data["samples"][0]["covariance_si"][0].append(0.)
+        product.write_text(json.dumps(data), encoding="utf-8")
+        verify(transfer.replace(pin, digest(product)), 2, "invalid_dimension")
         data = json.loads(original)
         del data["samples"][2]["covariance_si"]
         product.write_text(json.dumps(data), encoding="utf-8")

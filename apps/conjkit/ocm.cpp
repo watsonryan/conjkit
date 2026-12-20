@@ -96,19 +96,21 @@ Vec3 unit(Vec3 x, double minimum = 0.) {
 }
 
 /// @brief Rotate the frozen local axes at each source epoch, including mixed blocks.
+/// @tparam Matrix Position or full-state covariance.
 /// @param local Lower-triangle covariance mirrored into a symmetric SI matrix.
 /// @param state Simultaneous inertial position and velocity.
 /// @param tnw Use the velocity axis for TNW or the radial axis for RSW.
-/// @return Inertial covariance under the block diagonal rotation diag(R,R).
-Covariance6 inertial(const Covariance6& local, const CartesianState& state, bool tnw) {
+/// @return Inertial covariance after rotating the supplied blocks.
+template <class Matrix>
+Matrix inertial(const Matrix& local, const CartesianState& state, bool tnw) {
     const auto radial = unit(state.position_m);
     const auto tangent = unit(state.velocity_mps);
     const auto normal = unit(cross(radial, tangent), 1.e-8);
     const auto first = tnw ? tangent : radial;
     const Matrix3 axes{first, unit(cross(normal, first)), normal};
-    Covariance6 result{};
-    for (int i = 0; i < 6; ++i)
-        for (int j = 0; j <= i; ++j) {
+    Matrix result{};
+    for (unsigned i = 0; i < result.size(); ++i)
+        for (unsigned j = 0; j <= i; ++j) {
             double value{};
             for (int k = 0; k < 3; ++k)
                 for (int l = 0; l < 3; ++l)
@@ -224,19 +226,20 @@ struct Reader {
         if (records.size() != segment.samples.size())
             fail(2, "OCM covariance and state epoch counts differ");
         segment.covariances.reserve(records.size());
-        const int size = type == "CARTP" ? 3 : 6;
         for (auto row : records) {
             line = row.line;
             const auto t = ocm_epoch(*zero, row.take());
             const auto& sample = segment.samples[segment.covariances.size()];
             if (t != sample.epoch) fail(2, "OCM covariance epoch differs from state epoch");
-            Covariance6 matrix{};
-            for (int i = 0; i < size; ++i)
-                for (int j = 0; j <= i; ++j)
-                    matrix[i][j] = matrix[j][i] = row.number(6);
-            if (!row.rest.empty()) fail(2, "surplus OCM covariance columns");
-            if (local) matrix = inertial(matrix, sample.state, axes == "TNW_INERTIAL");
-            segment.covariances.push_back({t, segment.frame, matrix});
+            const auto read = [&](auto matrix) -> CartesianCovariance {
+                for (unsigned i = 0; i < matrix.size(); ++i)
+                    for (unsigned j = 0; j <= i; ++j)
+                        matrix[i][j] = matrix[j][i] = row.number(6);
+                if (!row.rest.empty()) fail(2, "surplus OCM covariance columns");
+                return local ? inertial(matrix, sample.state, axes == "TNW_INERTIAL") : matrix;
+            };
+            segment.covariances.push_back(
+                {t, segment.frame, type == "CARTP" ? read(Covariance3{}) : read(Covariance6{})});
         }
     }
 
