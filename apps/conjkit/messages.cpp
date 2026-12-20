@@ -168,11 +168,24 @@ struct Row {
     std::optional<double> difference;            ///< Local minus reported Pc.
 };
 
+/// @brief Reject duplicate or contradictory identities before using a CDM as a pair.
+/// @param message Original provider fields, including both catalog namespaces.
+void check_pair(const io::Cdm& message) {
+    const auto identity = [](const io::CdmObject& o) {
+        return pair::ObjectIdentity{pair::ProductFormat::cdm,   o.designator, {}, o.catalog,
+                                    o.international_designator, o.name};
+    };
+    const auto& [a, b] = message.objects;
+    if (pair::compare_identity(identity(a), identity(b)).match == pair::IdentityMatch::same)
+        fail(2, "CDM identifies the same spacecraft in both roles");
+}
+
 /// @brief Decode by content, retaining the source path and line for malformed inputs.
 /// @param file Input KVN or XML file.
 /// @param o Radius override and command options.
+/// @param history Require distinct subjects for a revision comparison.
 /// @return Decoded provider row before local estimation.
-Row read_message(const fs::path& file, const Options& o) {
+Row read_message(const fs::path& file, const Options& o, bool history) {
     const auto raw = json::bytes(file);
     const auto first = raw.find_first_not_of(" \t\r\n");
     auto message = first != std::string::npos && raw[first] == '<'
@@ -181,6 +194,13 @@ Row read_message(const fs::path& file, const Options& o) {
     if (!message)
         fail(2, file.string() + ":" + std::to_string(message.error().line) + " " +
                     message.error().reason);
+    if (history || o.independent) {
+        try {
+            check_pair(*message);
+        } catch (const Diagnostic& d) {
+            fail(d.code, file.string() + ": " + d.message);
+        }
+    }
     Row row{.source = std::move(*message)};
     row.miss = rounded(row.source.miss.evidence());
     if (row.source.pc) row.provider_pc = rounded(row.source.pc->evidence());
@@ -616,6 +636,7 @@ int predictions(const Options& o) {
     const auto revisions = manifest(*o.predictions);
     std::optional<Instant> earliest, latest, previous;
     std::array<std::string, 2> ids, source_ids;
+    std::vector<pair::IdentityKeys> identities;
     std::ostringstream table, text;
     json::List records;
     bool complete = true;
@@ -639,10 +660,15 @@ int predictions(const Options& o) {
         json::List bodies;
         for (std::size_t k = 0; k < 2; ++k) {
             const auto& body = objects[k];
+            const auto& product = k ? b : a;
             const auto original =
-                std::visit([](const auto& x) { return x.object_id; }, k ? b.data : a.data);
+                std::visit([](const auto& x) { return x.object_id; }, product.data);
             if (i && (ids[k] != body.id || source_ids[k] != original))
                 fail(2, "different ordered object pair in " + p.file);
+            if (product.identity.format == pair::ProductFormat::csv)
+                identities.push_back({"csv", body.id, {}});
+            else
+                identities.push_back(product.identity.keys());
             ids[k] = body.id;
             source_ids[k] = original;
             bodies.push_back(obj({{"id", q(body.id)},
@@ -707,6 +733,11 @@ int predictions(const Options& o) {
         if (pc) text << "   local Pc " << *pc;
         text << '\n';
     }
+    // Resolve identifiers across all revisions. A later file may link earlier local IDs.
+    const auto groups = pair::identity_groups(identities);
+    for (std::size_t i = 0; i < groups.size(); ++i)
+        if (groups[i] != i % 2)
+            fail(2, "cannot verify the same ordered object pair in " + revisions[i / 2].file);
     return present(o, "history", complete,
                    {{"source", q("predictions")}, {"rows", json::list(records)}}, table.str(),
                    text.str(),
@@ -728,7 +759,7 @@ int messages(std::string_view command, std::span<const std::string> args) {
     std::vector<Row> rows;
     rows.reserve(o.files.size());
     for (const auto& file : o.files)
-        rows.push_back(read_message(file, o));
+        rows.push_back(read_message(file, o, history));
     if (history) order(rows, o);
     bool complete = true;
     json::List records;

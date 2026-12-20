@@ -22,6 +22,12 @@ The first command shows a 137 m miss and provider probability of collision
 The reported difference is local minus provider. Check the provider's method,
 radius and covariance conventions before interpreting a difference.
 
+Local assessment and history reject duplicate or conflicting spacecraft
+identifiers. They compare [scoped catalog IDs and international
+designators](pair_screen.md#spacecraft-identity). Placeholder and nonstandard
+international designators provide no match evidence. A provider-only
+`cdm` report displays the decoded message without certifying the pair.
+
 ## Local assessment
 
 Use `--independent` only when independent Gaussian position errors and
@@ -77,8 +83,10 @@ conjkit history --predictions predictions.yaml --out forecast --html
 Pair paths resolve relative to the manifest. Each pair YAML supplies its
 own ephemerides, screening radius, maximum sample gap, physical radii and
 Pc settings. Keep the same ordered object IDs in all revisions. The
-command checks OEM source IDs even when a YAML label overrides a name.
-Set explicit IDs for CSV. If both tracks use elapsed seconds, include
+command checks OEM and OCM source IDs even when a YAML label overrides a
+name. It also checks catalog and international designators across revisions.
+Matching local IDs from separate catalogs need a shared international
+designator. Set explicit IDs for CSV. If both tracks use elapsed seconds, include
 `origin_utc` alongside `created_utc` and `pair` to anchor zero elapsed time.
 
 For overlapping inputs, the row includes the full pair `screen` with

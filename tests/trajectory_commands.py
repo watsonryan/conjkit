@@ -70,6 +70,13 @@ def catalog(tmp):
     clipped = invoke(*compare, "--screen-radius-m", 100)
     assert all(r["change"] == "outside_both" and r["nominal"]["begin_ns"] == "7000000000"
                and r["proposed"]["begin_ns"] == "7000000000" for r in clipped["results"])
+    # That intersection excludes both 5 s passes. A requested 0–10 s screen cannot rule them out.
+    strict = invoke(*compare, "--screen-radius-m", 100, "--start", 0, "--stop", 10,
+                    "--require-full-coverage", code=4)
+    for row in strict["results"]:
+        assert row["change"] == "indeterminate" and not row["complete"]
+        for role in ("nominal", "proposed"):
+            assert row[role]["decision"] == "indeterminate" and not row[role]["screen_complete"]
 
     # Do not lose valid results, or claim a removal, if a member has no coverage.
     (directory / "late.csv").write_text("t_s,x_m,y_m,z_m\n20,1,0,0\n30,2,0,0\n")
@@ -166,6 +173,10 @@ def probabilities(tmp):
     outside = invoke("pc", a, b, *options, "--screen-radius-m", 10, code=4)
     assert not outside["complete"] and outside["decision"] == "no_conjunction"
     assert not outside["visits"] and outside["pc_reason"] == "no_screening_visit"
+    clipped = invoke("pc", a, b, *options, "--screen-radius-m", 10, "--explain",
+                     "--stop", "2025-01-01T00:00:11Z", "--require-full-coverage", code=4)
+    assert clipped["pc_reason"] == clipped["analysis"]["reason"] == "incomplete_screen"
+    assert clipped["nominal_contact"] == clipped["decision"] == "indeterminate"
     gap = invoke("pc", a, b, *options, "--max-gap-s", 1, code=4)
     assert gap["decision"] == "indeterminate" and gap["pc_reason"] == "incomplete_screen"
     for flags in [radii, ["--independent"], [*radii, "--independent", "--methods", "elrod,"],

@@ -154,7 +154,8 @@ void panel(std::ostream& out, const trajectory::Ledger& ledger, const pair_scree
 }
 } // namespace
 
-std::string plot(const Options& options, const Inputs& inputs, const pair_screen::Result& result) {
+std::string plot(const Options& options, const Inputs& inputs, const pair_screen::Result& result,
+                 bool finished) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     const auto radius = options.request.sphere.radius_m;
@@ -195,8 +196,14 @@ std::string plot(const Options& options, const Inputs& inputs, const pair_screen
     if (closest)
         out << "</text><text x='365' y='366' font-size='12'>Closest resolved miss   "
             << std::setprecision(5) << *closest->miss_m << " m";
-    out << "</text><text text-anchor='end' x='801' y='366' font-size='12'>"
-        << (result.complete ? "Screen complete" : "Incomplete coverage") << "</text></g></svg>\n";
+    out << "</text><text text-anchor='end' x='801' y='366' font-size='12'>";
+    if (!inputs.full)
+        out << (finished ? "Window clipped" : "Incomplete (window clipped)");
+    else if (!result.complete)
+        out << "Incomplete coverage";
+    else
+        out << (finished ? "Screen complete" : "Incomplete assessment");
+    out << "</text></g></svg>\n";
     return out.str();
 }
 } // namespace conjkit::case_io::pair

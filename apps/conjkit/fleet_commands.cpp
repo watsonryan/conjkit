@@ -36,6 +36,7 @@ Read CSV, OEM and KVN OCM recursively. Pair A.csv with A_cov.csv by filename.
   --max-gap-s S               Maximum original sample spacing (default 60 s)
   --screen-radius-m M         Spherical screen (default 10000 m)
   --volumes FILE              Per-object id,u_km,v_km,w_km,radius_m CSV, half widths
+                              List each screened ID. Blank widths mean secondary-only.
   --tracss                    Use the Jan 1–8 2025 UTC noon window and OD age <14 days
   --radius-m M                Uniform radius of each object
   --combined-radius-m M       Combined radius of every pair
@@ -50,7 +51,7 @@ Read CSV, OEM and KVN OCM recursively. Pair A.csv with A_cov.csv by filename.
 )";
     std::cout << R"(  --out NEW_DIR [--html | --open]   Save inventory and optional offline viewer
   --json --quiet --explain --config FILE
-Exit 4 indicates incomplete coverage or missing required probability evidence.
+Exit 4 includes pairs without a shared interval and missing required Pc.
 )";
 }
 
@@ -194,10 +195,18 @@ void describe(bool benchmark, const Object& summary) {
                   << show("pc_compared") << " Pc comparisons, " << show("pc_threshold_flips")
                   << " events across a Pc threshold\n";
     else
-        std::cout << show("sources") << " trajectories, " << show("pairs") << " eligible pairs, "
+        std::cout << show("sources") << " trajectories, " << show("pairs") << " overlapping pairs, "
                   << show("events") << " local minima, " << show("pc_available") << " with Pc\n"
                   << show("unavailable_intervals") << " unavailable intervals, "
                   << show("unresolved") << " unresolved classifications\n";
+    if (show("clipped") != "0" || show("outside_window") != "0" || show("excluded_od_age") != "0")
+        std::cout << "Trajectory coverage restricted to available overlap. " << show("clipped")
+                  << " clipped, " << show("outside_window") << " outside the window, "
+                  << show("excluded_od_age") << " excluded by OD age.\n";
+    if (show("no_overlap_pairs") == "null")
+        std::cout << "This saved fleet run did not count pairs without time overlap.\n";
+    else if (show("no_overlap_pairs") != "0")
+        std::cout << show("no_overlap_pairs") << " pairs without a shared time interval.\n";
     if (!benchmark && show("pc_remediated") != "0")
         std::cout << show("pc_remediated") << " Pc estimates used a projected variance floor\n";
     if (show("complete") == "false") std::cout << "Incomplete evidence. See --json for details.\n";

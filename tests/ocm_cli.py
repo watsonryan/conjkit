@@ -328,9 +328,16 @@ def fleet(root):
     score = run("benchmark", "tracss", "--results", report, "--covariance-units", "m2",
                 "--reference", EXAMPLE / "synthetic.csv", "--match-window-s", 0)
     assert score["matched"] == score["pc_compared"] == 1
+    assert score["clipped"] == 2 and score["outside_window"] == score["no_overlap_pairs"] == 0
+    assert score["start"] == summary["start"] and score["stop"] == summary["stop"]
     assert score["metrics"]["pc_rel_error"]["max_abs"] < 1e-12
     assert score["metrics"]["miss_error_m"]["max_abs"] == 0
     assert score["metrics"]["dt_ms"]["max_abs"] == 0
+    defaults = root / "fleet-defaults.yaml"
+    defaults.write_text("defaults: {tracss: true, combined_radius_m: 5, tile_s: 2}\n")
+    configured = run("fleet", tracks, "--config", defaults, "--independent")
+    assert configured["tracss"] and configured["clipped"] == 2
+    assert configured["pc_available"] == 1 and configured["tile_ns"] == "2000000000"
 
     subset = root / "subset"
     candidates = subset / "candidates"
@@ -345,6 +352,13 @@ def fleet(root):
     summary = run("fleet", subset, *args)
     assert summary["sources"] == 3 and summary["excluded_od_age"] == 1
     assert summary["objects"] == summary["pairs"] == summary["events"] == 2
+    # Decimal aliases share a row. The expired file is outside the required roster.
+    volumes = root / "tracss.csv"
+    volumes.write_text("id,u_km,v_km,w_km,radius_m\n1,.1,.1,.1,2\n2,,,,3\n")
+    summary = run("fleet", subset, "--tracss", "--volumes", volumes)
+    assert summary["complete"] and summary["events"] == 2 and summary["excluded_od_age"] == 1
+    volumes.write_text("id,u_km,v_km,w_km,radius_m\n1,.1,.1,.1,2\n")
+    assert "002" in run("fleet", subset, "--tracss", "--volumes", volumes, code=2)
     old.write_text(a.split("OD_START")[0])
     assert "OD_EPOCH" in run("fleet", subset, *args, code=2)
 

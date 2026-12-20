@@ -10,8 +10,9 @@
 namespace conjkit::case_io::reports {
 /// @brief Complete comparison against a valid reference roster.
 struct Verification {
-    bool passed;      ///< Every required row met its numerical criterion.
-    std::string json; ///< Failed comparisons and reference digest.
+    bool values_passed;     ///< Every required row met its numerical criterion.
+    bool coverage_complete; ///< All mandatory work, including geometry, was resolved.
+    std::string json;       ///< Coverage, numerical comparisons and reference digest.
 };
 /// @return Machine-readable method inventory.
 std::string capabilities();

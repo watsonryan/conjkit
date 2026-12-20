@@ -14,7 +14,8 @@ namespace conjkit::case_io::pair {
 enum class ProductFormat {
     csv, ///< No provider metadata.
     oem, ///< OBJECT_ID, potentially an international designator.
-    ocm  ///< Catalog and international designators are separate fields.
+    ocm, ///< Catalog and international designators are separate fields.
+    cdm  ///< CDM identifiers may include nonstandard international designators.
 };
 
 /// @brief Comparable identifiers for one source. Empty values carry no identity evidence.

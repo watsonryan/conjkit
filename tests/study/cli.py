@@ -319,6 +319,20 @@ def exercise_orbital(root, invoke):
             "orbital count failed to distinguish the direct crossings from the 10 m misses")
 
 
+## @brief Matching entry counts cannot certify missing screening geometry.
+# @param cases Directory containing the transfer fixture and independent count reference.
+# @param invoke CLI driver that checks exit status.
+def verify_coverage(cases, invoke):
+    limited = cases / 'limited.yaml'
+    source = (cases / 'transfer.yaml').read_text()
+    limited.write_text(source.replace('max_nodes: 8191', 'max_nodes: 1'))
+    invoke(4, 'run', limited, '--out', 'limited')
+    reference = cases / 'transfer.reference.json'
+    result = json.loads(invoke(4, 'verify', 'limited', '--reference', reference, '--json').stdout)
+    require(not result['passed'] and not result['coverage_complete'] and
+            result['values_passed'] and not result['failures'], 'unresolved geometry passed verification')
+
+
 ## @brief Exercise the process boundary from a working directory outside the case tree.
 # @param root New private scratch directory.
 # @param cli Absolute executable path.
@@ -366,10 +380,17 @@ def exercise(root, cli, probe):
         mislabeled['rows'][0][field] = bad
         write_json(root / 'shape.json', mislabeled)
         invoke(3, 'verify', 'plane', '--reference', 'shape.json', '--json')
+    verify_coverage(cases, invoke)
+    partial = json.loads(invoke(5, 'verify', 'partial', '--reference',
+                                cases / 'transfer.reference.json', '--json').stdout)
+    require(not partial['passed'] and not partial['coverage_complete'] and
+            not partial['values_passed'] and partial['failures'], 'missing quantities were unreported')
     reference = json.loads((cases / 'transfer.reference.json').read_text())
     reference['rows'][0]['expected'] += .01
     (root / 'wrong.json').write_text(json.dumps(reference))
     failure = json.loads(invoke(5, 'verify', 'transfer', '--reference', 'wrong.json', '--json').stdout)
+    require(not failure['passed'] and failure['coverage_complete'] and not failure['values_passed'],
+            'numeric mismatch misreported as missing coverage')
     miss, = failure['failures']
     require(miss['case'] == ['coast', 'A', 'B', 0, None, 'expected_inward_entries']
             and miss['tolerance'] == 1e-6 and miss['expected'] == reference['rows'][0]['expected']

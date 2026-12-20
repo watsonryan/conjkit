@@ -48,12 +48,28 @@ decimal table keys and OCM IDs without a catalog name ignore leading zeros.
 If that would give two distinct spacecraft the same table key, the run
 stops before screening.
 
+With `--volumes`, list every ID admitted to screening. Give a primary
+three positive [half widths](tracss.md#screen-the-ephemerides) in km.
+Leave all three blank for a secondary-only object. A pair needs at least
+one primary. An omitted row stops the run with exit 2. Each half width
+must cover the combined known radii of the primary and its largest partner.
+With `--radii`, supply a radius for every admitted ID. With `--volumes`,
+the radius column may be blank unless Pc is required.
+
 The default screen radius is 10 km. Each event is a local minimum inside
 the volume. A pair already inside at the window boundary with its minimum
 outside the window does not count. For contact anywhere in a time interval,
 use `screen`. Optionally set `--start`, `--stop` and `--require-full-coverage`.
-By default each pair uses its available overlap. Gaps, flat ranges without
-an isolated minimum and missing required Pc produce exit 4.
+By default each pair uses its available overlap. `pairs` counts trajectory
+pairs with positive-duration overlap. `no_overlap_pairs` counts otherwise
+eligible pairs that share no interval, including those touching at one
+epoch. These missing intervals, interior gaps, unresolved minima and
+missing required Pc produce exit 4. Resolved events remain available.
+
+`clipped` and `outside_window` count trajectories that cover only part
+of the request or none of it. Either condition produces exit 4 with
+`--require-full-coverage`. The TraCSS age filter excludes expired files
+before screening. `excluded_od_age` counts those files.
 
 Use `--radius-m` for the same physical radius per object, `--combined-radius-m`
 for a pair or `--radii` for a [YAML catalog](pair_screen.md). Set `--independent`
@@ -117,12 +133,14 @@ Use `--config FILE` explicitly. Keys use underscores for option names.
 Command-line values take precedence over the command section, followed
 by applicable `defaults`. Use `compare-trajectories` as the section name
 for path comparisons. Covariance and radii files resolve relative to the
-configuration file. Supply `--out` and `--open` on the command line.
+configuration file, as do screening volume tables. Supply `--out` and
+`--open` on the command line. Set `fleet.independent` and `fleet.radius_m`
+in the fleet section when using those options.
 
 A [pair YAML](pair_screen.md#save-a-configuration) owns its trajectories,
 screen and physical assumptions. Conjkit lists skipped science settings
-on standard error. The time window, `pc` method selection, sampling controls
-and presentation settings still apply. For [CDMs](messages.md), assert
+on standard error. The time window, `covariance_policy`, `pc` method selection,
+sampling controls and presentation settings still apply. For [CDMs](messages.md), assert
 independence separately with `--independent` or in the `cdm` or `history`
 section. Set `history.max_gap_s` for gaps between issue times.
 

@@ -187,7 +187,7 @@ python3 -B tests/study/check_run.py --case partial --run "$work/partial"
 | 0 | Requested work completed. A high estimate can still return 0. |
 | 2 | Invalid argument, case, method combination or option |
 | 3 | Missing, inconsistent or unauthenticated input, result or reference |
-| 4 | Saved run with missing mandatory work |
+| 4 | Missing mandatory work in a saved run, including incomplete coverage during verification |
 | 5 | Complete reference comparison with one or more failures |
 | 6 | Internal or publication failure, including a destination already in use |
 
@@ -220,6 +220,10 @@ counts and selector results cannot establish these bounds.
 object order, scenario and ordinal. The error bound is
 `max(absolute, relative × |expected|)`. Equality passes unless the
 reference requests a strict comparison. A missing value fails.
+The JSON result sets `passed` only if both `values_passed` and
+`coverage_complete` are true. Matching counts can coexist with unresolved
+geometry or unassociated visits. In that case `verify` returns 4.
+Missing or mismatched required values take precedence and return 5.
 
 ## Native clients and input contract
 

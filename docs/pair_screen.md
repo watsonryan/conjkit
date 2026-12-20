@@ -270,9 +270,17 @@ missing coverage elsewhere. Inspect `complete`, `gaps` and `nominal_contact`.
 These decisions concern the nominal interpolants. No physical motion error
 bounds or operational clearance are implied.
 
+By default the screen covers the available overlap. If a requested boundary
+falls outside it, `full_coverage` is false. With `--require-full-coverage`,
+that clipping also sets `screen_complete` and `complete` to false. A confirmed
+visit or physical contact still stands. Exclusions become `indeterminate`
+because the missing interval could contain a closer approach. A missing
+required Pc alone sets `complete` to false while preserving the geometry.
+
 `--out` requires a new directory. `screen.json` includes the settings,
 both object IDs, interval counts and diagnostics. `encounters.csv` contains
-one row per retained candidate. `range.svg` shows separation over the
+one row per retained candidate. Check the JSON for overall completion.
+`range.svg` shows separation over the
 overlap and, when available, a closer view of the nearest resolved visit.
 `checksums.json` covers these three files. `--json` also prints the full
 result on standard output.

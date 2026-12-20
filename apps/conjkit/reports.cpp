@@ -154,9 +154,14 @@ Verification verify(const Saved& run, const Value& reference) {
                                        {"strict", flag(strict)}}));
     }
     if (!wanted.empty()) fail(3, "reference roster missing " + *wanted.begin());
-    return {differences.empty(), obj({{"passed", flag(differences.empty())},
-                                      {"failures", list(differences)},
-                                      {"reference_sha256", q(hash(dump(reference)))}})};
+    const bool complete = boolean(run.coverage, "complete");
+    const bool matched = differences.empty();
+    return {matched, complete,
+            obj({{"passed", flag(complete && matched)},
+                 {"coverage_complete", flag(complete)},
+                 {"values_passed", flag(matched)},
+                 {"failures", list(differences)},
+                 {"reference_sha256", q(hash(dump(reference)))}})};
 }
 
 /// @brief Report compatible deltas and explicitly suppress unmatched or changed scientific domains.

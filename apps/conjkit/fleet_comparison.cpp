@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "fleet.hpp"
+#include "identity.hpp"
 #include "tracss.hpp"
 #include <conjkit/digest.hpp>
 #include <zlib.h>
@@ -15,6 +16,44 @@
 namespace conjkit::case_io::tracss {
 namespace {
 using namespace json;
+
+/// @brief Recover the eligible source paths before matching any reference rows.
+/// @param fleet Verified fleet summary.
+/// @param events Saved detections, used to reconstruct older inventories when possible.
+/// @return Distinct relative paths grouped by the normalized TraCSS ID.
+AlternativeFiles alternative_files(const Value& fleet, std::span<const Event> events) {
+    AlternativeFiles paths;
+    if (fleet.HasMember("alternative_files")) {
+        const auto& inventory = field(fleet, "alternative_files");
+        if (!inventory.IsObject()) fail(3, "invalid fleet alternatives");
+        for (const auto& entry : inventory.GetObject()) {
+            const auto id = text(entry.name);
+            if (id.empty() || id != pair::decimal_id(id) || !entry.value.IsArray() ||
+                entry.value.Size() < 2)
+                fail(3, "invalid fleet alternative ID or file list");
+            auto& files = paths[id];
+            for (const auto& value : entry.value.GetArray()) {
+                const auto file = text(value);
+                if (file.empty() || !files.insert(file).second)
+                    fail(3, "invalid fleet alternative path");
+            }
+        }
+        return paths;
+    }
+    // Earlier reports have no record of the names of trajectories without events.
+    std::size_t seen{};
+    for (const auto& event : events)
+        for (unsigned side = 0; side < 2; ++side)
+            seen += paths[std::string(pair::decimal_id(event.ids[side]))]
+                        .insert(event.files[side])
+                        .second;
+    const auto count = index(fleet, "sources");
+    if (count > index(fleet, "objects") && seen != count)
+        fail(3, "rerun fleet to identify alternative trajectories without events");
+    std::erase_if(paths, [](const auto& item) { return item.second.size() < 2; });
+    return paths;
+}
+
 /// @brief Read either CSV encoding through zlib and hash each pass over the original CSV bytes.
 class Reference final : public std::streambuf {
     std::unique_ptr<gzFile_s, decltype(&gzclose)> file_; ///< Owns the input descriptor.
@@ -150,7 +189,8 @@ json::Object benchmark_fleet(const Settings& settings,
                  "ns,actual_tai_ns,combined_radius_m,reference_file_1,reference_file_2,"
                  "actual_file_1,actual_file_2,reference_criteria_1,reference_criteria_2,"
                  "actual_criteria_1,actual_criteria_2\n");
-    compare(key, events, settings.tolerance, settings.scale, [&](const Row& row) {
+    const auto alternatives = alternative_files(fleet, events);
+    compare(key, events, alternatives, settings.tolerance, settings.scale, [&](const Row& row) {
         const auto *a = row.actual, *r = row.reference;
         const auto& ids = r ? r->ids : a->ids;
         const auto status = !r ? "extra" : !a ? "missing" : "matched";
@@ -233,6 +273,14 @@ json::Object benchmark_fleet(const Settings& settings,
                                   {"above_only_local", std::to_string(local_only[i])},
                                   {"above_only_reference", std::to_string(reference_only[i])}}));
     return {{"schema", q("conjkit.benchmark.v1")},
+            {"start", q(str(fleet, "start"))},
+            {"stop", q(str(fleet, "stop"))},
+            {"require_full_coverage", flag(boolean(fleet, "require_full_coverage"))},
+            {"clipped", std::to_string(index(fleet, "clipped"))},
+            {"outside_window", std::to_string(index(fleet, "outside_window"))},
+            {"excluded_od_age", std::to_string(index(fleet, "excluded_od_age"))},
+            {"no_overlap_pairs",
+             fleet.HasMember("no_overlap_pairs") ? dump(field(fleet, "no_overlap_pairs")) : "null"},
             {"sample", list(sample)},
             {"metrics", obj(metrics)},
             {"thresholds", list(thresholds)},

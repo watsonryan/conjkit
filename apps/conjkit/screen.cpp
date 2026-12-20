@@ -343,6 +343,13 @@ std::string_view method_id(pair_screen::Method method) {
 pair_screen::Result evaluate(const Options& options, const Inputs& inputs) {
     auto result = pair_screen::evaluate(inputs.ledger, options.request);
     if (!result) fail(2, "invalid pair, physical model or screening parameters");
+    // A hit in the overlap proves an encounter. Exclusion needs the entire required window.
+    if (options.window.require_full && !inputs.full) {
+        using enum pair_screen::Decision;
+        result->complete = false;
+        if (result->decision == outside) result->decision = indeterminate;
+        if (result->contact == outside) result->contact = indeterminate;
+    }
     return std::move(*result);
 }
 
@@ -449,7 +456,7 @@ int run(std::string_view command, std::span<const std::string> tokens) {
     bind_radii(o);
     const auto inputs = load_inputs(o.objects, o.max_gap, o.window);
     const auto result = evaluate(o, inputs);
-    bool finished = complete(o, result) && (!o.window.require_full || inputs.full);
+    bool finished = complete(o, result);
     std::string text, analysis;
     if (!o.selection.empty()) analysis = advanced(o, inputs, result, finished, text);
     report(o, inputs, result, finished, analysis);

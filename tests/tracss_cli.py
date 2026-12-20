@@ -101,6 +101,11 @@ def check(tmp):
     plain.write_bytes(raw)
     assert run(*args[:-1], plain, "--covariance-units", "m2") == score
     assert run(*args, "--match-window-s", "0", code=5)["matched"] == 0
+    defaults = tmp / "comparison.yaml"
+    defaults.write_text("defaults: {match_window_s: 0, covariance_units: m2}\n")
+    assert run(*args, "--config", defaults, code=5)["matched"] == 0
+    restored = run(*args, "--config", defaults, "--match-window-s", "1")
+    assert restored["matched"] == 1 and restored["covariance_units"] == "m2"
     narrow = run(*args, "--match-window-s", "1e-9")
     assert narrow["matched"] == 1 and narrow["metrics"]["covariance_error_1_m2"]["count"] == 0
     write({k: v * 1e-6 if k.startswith("C") else v for k, v in row.items()})
@@ -176,6 +181,52 @@ def check(tmp):
     run(*args, code=3)
 
 
+## @brief A second trajectory can disambiguate a basename even when it has no events.
+# @param tmp Test workspace.
+def alternatives(tmp):
+    src = tmp / "alternatives"
+    example = Path(__file__).resolve().parents[1] / "examples" / "tracss" / "tracks"
+    for folder in ("near", "far"):
+        (src / folder).mkdir(parents=True)
+    primary = (example / "001.ocm").read_text()
+    (src / "near/001.ocm").write_text(primary)
+    # The second trajectory is 20 km away, outside the 10 km screening sphere.
+    (src / "far/001.ocm").write_text(primary.replace("7000 ", "7020 ").replace(
+        "OBJECT_DESIGNATOR = 001", "OBJECT_DESIGNATOR = 1"))
+    (src / "002.ocm").write_bytes((example / "002.ocm").read_bytes())
+    results = tmp / "two-paths"
+    fleet = run("fleet", src, "--tracss", "--out", results)
+    assert fleet["pairs"] == 2 and fleet["events"] == 1
+    key = tmp / "path-key.csv"
+    columns = "conj_id,obj1,obj2,epoch,Vrel,min_range"
+    row = "A,2,001,2025-01-01T12:00:05.000000001Z,.1,.03"
+    args = ["benchmark", "tracss", "--results", results, "--reference", key]
+
+    ## @brief Point the key at one primary, moving the unique secondary's prefix.
+    # @param path Relative primary path, or basename to test ambiguity.
+    def select(path):
+        key.write_text(columns + ",obj1_file,obj2_file\n" + row + ",copy/002.ocm," + path + "\n")
+
+    select("far/001.ocm")
+    score = run(*args, code=5)
+    assert score["matched"] == 0 and score["missing"] == score["extra"] == 1
+    select("001.ocm")
+    run(*args, code=2)
+    key.write_text(columns + "\n" + row + "\n")
+    run(*args, code=2)
+    select("near/001.ocm")
+    assert run(*args)["matched"] == 1
+
+    # An older report with an unrepresented alternative cannot prove the match.
+    fleet.pop("alternative_files", None)
+    report, inventory = results / "fleet.json", results / "checksums.json"
+    report.write_text(json.dumps(fleet))
+    checksums = json.loads(inventory.read_text())
+    checksums["fleet.json"] = hashlib.sha256(report.read_bytes()).hexdigest()
+    inventory.write_text(json.dumps(checksums))
+    run(*args, code=3)
+
+
 ## @brief Require two matches when a greedy nearest-neighbor rule would miss one.
 # @param tmp Test workspace.
 def competing(tmp):
@@ -203,4 +254,5 @@ def competing(tmp):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmpdir:
         check(Path(tmpdir))
+        alternatives(Path(tmpdir))
         competing(Path(tmpdir))

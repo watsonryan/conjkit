@@ -8,10 +8,16 @@
 #include "fleet_event.hpp"
 #include <functional>
 #include <istream>
+#include <map>
+#include <set>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace conjkit::case_io::tracss {
+/// @brief All screened file paths for each TraCSS identifier with multiple ephemerides.
+using AlternativeFiles = std::map<std::string, std::set<std::string, std::less<>>, std::less<>>;
+
 /// @brief One association, missing reference or additional detection, valid during the callback.
 /// @details Errors are actual minus reference unless named absolute or given by a norm. State
 /// and covariance errors compare each object's own TCA samples, in reference object order.
@@ -36,9 +42,11 @@ struct Row {
 /// @brief Associate events one-to-one before comparing geometry, covariance or probabilities.
 /// @param input Seekable CSieve results CSV, decompressed and positioned at the header.
 /// @param events Fleet minima in matching inertial axes and time scale.
+/// @param alternatives File identities including trajectories that produced no events.
 /// @param tolerance_s Inclusive association window in seconds, at nanosecond resolution.
 /// @param covariance_scale Reference covariance to m² factor, absent when units are unknown.
 /// @param emit Receives reference rows in file order, followed by extras in fleet order.
-void compare(std::istream& input, std::span<const Event> events, double tolerance_s,
+void compare(std::istream& input, std::span<const Event> events,
+             const AlternativeFiles& alternatives, double tolerance_s,
              std::optional<double> covariance_scale, const std::function<void(const Row&)>& emit);
 } // namespace conjkit::case_io::tracss

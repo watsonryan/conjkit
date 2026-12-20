@@ -1,6 +1,6 @@
 /**
  * @file identity.cpp
- * @brief Resolve exact, scoped spacecraft identifiers for trajectory commands.
+ * @brief Resolve exact, scoped spacecraft identifiers for trajectories and messages.
  * @author Watson
  */
 #include "identity.hpp"
@@ -54,7 +54,7 @@ IdentityKeys ObjectIdentity::keys(bool tracss) const {
     } else if (tracss && format == ProductFormat::ocm) {
         result.scope = "TraCSS";
         result.local = decimal_id(id);
-    } else if (catalog.empty() && known(originator)) {
+    } else if (format != ProductFormat::cdm && catalog.empty() && known(originator)) {
         result.scope = (format == ProductFormat::oem ? "OEM/" : "OCM/") + originator;
         result.local = id;
     }

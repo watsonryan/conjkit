@@ -116,8 +116,10 @@ std::string trace(const Inputs& inputs, const pair_screen::Result& result);
 /// @param options Screening threshold and display options.
 /// @param inputs Interpolants and time basis.
 /// @param result Retained visits and unclassified spans.
+/// @param finished Whether all requested geometry and required probability work succeeded.
 /// @return Self-contained SVG.
-std::string plot(const Options& options, const Inputs& inputs, const pair_screen::Result& result);
+std::string plot(const Options& options, const Inputs& inputs, const pair_screen::Result& result,
+                 bool finished);
 
 /// @brief Print a summary and optionally publish the full report.
 /// @param options Parsed input and output options.

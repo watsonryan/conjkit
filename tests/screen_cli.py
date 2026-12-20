@@ -209,9 +209,17 @@ def check(cli, tmp):
                       "30,7000000,225000,0,0,7500,0\n")
     clipped = invoke(late_a, late_b, "--screen-radius-m", 200, "--max-gap-s", 10, code=4)
     assert clipped["visits"][0]["tca_ns"] is None
-    missing = invoke(a, b, *settings, "--compute-pc", "required", code=4)
+    missing = invoke(a, b, *settings, "--compute-pc", "required", "--out", tmp / "missing", code=4)
     assert missing["screen_complete"] and not missing["complete"]
     assert missing["visits"][0]["pc_reason"] == "missing_covariance"
+    assert "Incomplete" in "".join(ET.parse(tmp / "missing" / "range.svg").getroot().itertext())
+    # The observed 30 m miss proves a visit, but the missing second could hide physical contact.
+    strict = invoke(a, b, *settings, "--stop", 11, "--require-full-coverage", code=4)
+    assert not strict["screen_complete"] and strict["decision"] == "conjunction"
+    assert strict["nominal_contact"] == "indeterminate"
+    overlap = invoke(a, b, *settings, "--stop", 11, "--out", tmp / "overlap")
+    assert overlap["complete"] and not overlap["full_coverage"] and overlap["nominal_contact"] == "separated"
+    assert "clipped" in "".join(ET.parse(tmp / "overlap" / "range.svg").getroot().itertext())
     assert invoke(ao, bo, *radii, *sphere)["visits"][0]["pc_reason"] == "missing_dependence"
     assert invoke(ao, bo, *settings, "--compute-pc", "never")["visits"][0]["pc"] is None
     for args in [(a, bo, *sphere), (a, b, *sphere, *sphere), (a, b, *settings, "--pc-method", "bad"),
@@ -231,6 +239,15 @@ screening: {{radius_m: 100}}
 assessment: {{pc_method: elrod, dependence: independent, compute_pc: required}}
 """)
     assert invoke(config)["pc_method"] == "conjkit.pc.elrod"
+    thin.write_text("t_s,xx_m2,xy_m2,xz_m2,yy_m2,yz_m2,zz_m2\n"
+                    "0,50,0,0,0,0,50\n10,50,0,0,0,0,50\n")
+    config.write_text(config.read_text().replace(str(ca), str(thin)).replace(str(cb), str(thin))
+                      .replace("elrod", "foster"))
+    policy = tmp / "policy.yaml"
+    policy.write_text("defaults: {covariance_policy: strict}\n")
+    strict = invoke(config, "--config", policy, code=4)
+    assert strict["covariance_policy"] == "strict" and strict["visits"][0]["pc"] is None
+    assert invoke(config, "--config", policy, "--covariance-policy", "cara")["complete"]
     config.write_text(config.read_text() + "screening: {radius_m: 10}\n")
     assert "duplicate_key" in invoke(config, code=2)["error"]
 

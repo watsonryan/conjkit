@@ -236,7 +236,7 @@ function fleet() {
     "  ·  "+(run.pc_method ?? "Pc disabled");
   stat("Trajectories",run.sources);
   stat("Objects",run.objects);
-  stat("Pairs",run.pairs);
+  stat("Overlapping pairs",run.pairs);
   stat("Events",run.events);
   stat("Pc available",run.pc_available);
   stat("Unresolved",run.unresolved,true);
@@ -257,14 +257,22 @@ document.title="Conjkit · "+title;
 byId("title").textContent=title;
 byId("print").onclick=()=>window.print();
 const differences=comparison && (run.missing || run.extra || run.criteria_mismatches || run.pc_threshold_flips);
-byId("coverage").textContent=!run.complete ? "Coverage incomplete" : differences ? "Discrepancies found" : "Coverage complete";
-if(differences) byId("coverage").classList.add("warn");
-if(!run.complete) {
-  byId("coverage").classList.add("warn");
-  byId("issues").textContent=comparison ? "Review the fleet coverage and missing local Pc values before interpreting the comparison." :
-    "Check pair eligibility, interval coverage and required Pc values in fleet.json.";
-}
+const limited=run.clipped || run.outside_window || run.excluded_od_age;
+const coverage=byId("coverage");
+coverage.textContent=!run.complete ? "Coverage incomplete" : differences ? "Discrepancies found" :
+  limited || !run.start || !run.stop ? "Available overlap screened" : "Requested window screened";
+if(!run.complete || limited || differences) coverage.classList.add("warn");
+const notes=[];
+if(limited) notes.push(counts.format(run.clipped)+" clipped trajectories, "+counts.format(run.outside_window)+
+  " outside the window, "+counts.format(run.excluded_od_age)+" excluded by OD age.");
+if(run.no_overlap_pairs==null) notes.push("This saved run did not count pairs without time overlap.");
+else if(run.no_overlap_pairs) notes.push(counts.format(run.no_overlap_pairs)+" pairs without a shared time interval.");
+if(!run.complete) notes.push(comparison ? "Review fleet coverage and missing local Pc before interpreting the comparison." :
+  "Check pair eligibility, interval coverage and required Pc in fleet.json.");
+byId("issues").textContent=notes.join(" ");
 const plot=comparison ? benchmark() : fleet();
+if(run.start || run.stop) byId("scope").textContent+="  ·  Requested "+(run.start || "first sample")+
+  " to "+(run.stop || "last sample")+(run.relative ? " (s)" : "");
 byId("sample-note").textContent="First "+sample.length+" of "+counts.format(total)+" rows in file order. Search, filters and sorting apply only to this sample. A dash indicates an unavailable value.";
 const ids=[["obj1","Object 1"],["obj2","Object 2"]];
 const columns=comparison ?

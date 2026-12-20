@@ -50,8 +50,9 @@ For the Space Flight Safety Handbook (SFSH) case, convert the supplied
 mapping to the following CSV format. These example rows are synthetic.
 The U, V and W values are half widths in km along the primary object's
 radial, in-track and cross-track axes. The mapping already gives half
-widths. Leave all three blank for a secondary-only object. `radius_m`
-is the individual object's radius in meters.
+widths. Include a row for every screened ID, even for secondary-only
+objects. Leave all three widths blank for a secondary-only object.
+`radius_m` is the individual object's radius in meters.
 
 ```csv
 id,u_km,v_km,w_km,radius_m
@@ -80,9 +81,13 @@ used the same bytes.
 
 Each match needs the same satellite IDs in either order and a TCA within
 the inclusive time window (default 1 s). Numeric IDs ignore leading zeros.
-If the key includes file names, both must match by final path component.
-Duplicate names for the same pair require exact paths. Ambiguous sources
-stop the comparison.
+If either ID has multiple screened trajectories, the key must identify
+both files. A unique file name matches by final path component. Repeated
+names for an ID require the exact relative path from the fleet directory,
+even if only one trajectory produced an event. The `alternative_files`
+field in `fleet.json` lists these trajectories by normalized ID. Rerun
+older fleet reports if alternatives are missing from the event records
+and their paths cannot be recovered.
 
 For competing minima, the assignment maximizes the number of distinct pairs
 of events, then minimizes the sum of absolute TCA differences. Ties use
@@ -121,9 +126,11 @@ fleet detections. Blank fields indicate unavailable results.
 
 `benchmark.json` gives counts, mean absolute, maximum absolute and root mean
 square errors for available measurements, plus the first 100 rows. `complete`
-requires complete fleet coverage and local Pc for every matched event with
-a reference Pc. Check missing and extra counts, directional flag disagreements
-and numerical errors separately.
+requires complete fleet coverage under the selected window policy and
+local Pc for every matched event with a reference Pc. Review the
+[coverage counts](operator.md#screen-all-pairs) before interpreting a match.
+The example pair covers only part of the TraCSS week. Check missing and
+extra counts, directional flag disagreements and numerical errors separately.
 
 Exit 4 indicates incomplete evidence. Otherwise exit 5 indicates a missing
 or extra event, mismatched screening flags or a Pc threshold crossing.

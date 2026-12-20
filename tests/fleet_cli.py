@@ -65,12 +65,31 @@ def examples(tmp):
     (saved / "results.jsonl").write_text("{}\n")
     run("render", saved, "--out", tmp / "bad", code=3)
     mapping = tmp / "volumes.csv"
-    mapping.write_text("id,u_km,v_km,w_km,radius_m\nA,.04,.1,.1,2\nB,.02,.1,.1,3\n")
+    header = "id,u_km,v_km,w_km,radius_m\n"
+    # Dropping A used to silently omit the A-B minimum at 30 m and report success.
+    other = "B,,,,3\nproposed,.1,.1,.1,2\n"
+    mapping.write_text(header + other)
+    rejected = tmp / "missing-volume"
+    boxes = ["fleet", src, "--volumes", mapping, "--json"]
+    error = json.loads(run(*boxes, "--out", rejected, code=2).stderr)["error"]
+    assert "A.csv" in error and "--volumes" in error and not rejected.exists()
+    mapping.write_text(header + "A,,,,2\n" + other)
+    secondary = json.loads(run(*boxes).stdout)
+    assert secondary["complete"] and secondary["pairs"] == 2 and secondary["events"] == 0
+    mapping.write_text(header + "A,.1,.1,.1,2\n" + other)
+    restored = json.loads(run(*boxes, "--tile-s", 2, "--jobs", 2).stdout)
+    assert restored["complete"] and restored["pairs"] == 3 and restored["events"] == 1
+    assert restored["sample"][0]["miss_m"] == 30
+    config = tmp / "fleet.yaml"
+    config.write_text("defaults: {volumes: volumes.csv}\n")
+    configured = json.loads(run("fleet", src, "--config", config, "--json").stdout)
+    assert configured["screen_radius_m"] is None and configured["directional_events"] == 1
+    mapping.write_text(header + "A,.04,.1,.1,2\nB,.02,.1,.1,3\nproposed,,,,\n")
     run("fleet", src, "--volumes", mapping, "--independent", "--out", tmp / "box")
     box = json.loads((tmp / "box/results.jsonl").read_text())
     assert box["criteria"] == [True, False]
     assert box["pc"] == event["pc"]
-    mapping.write_text("id,u_km,v_km,w_km,radius_m\nA,.04,.1,.1,2\nB,,,,3\n")
+    mapping.write_text(header + "A,.04,.1,.1,2\nB,,,,3\nproposed,,,,\n")
     one = json.loads(run("fleet", src, "--volumes", mapping, "--independent", "--json").stdout)
     assert one["directional_events"] == one["pc_available"] == one["events"] == 1
     assert json.loads(run(*base, "--compute-pc", "never").stdout)["pc_available"] == 0
@@ -105,6 +124,73 @@ def examples(tmp):
     assert strict["pc_available"] == strict["pc_remediated"] == 0
     assert strict["covariance_policy"] == "strict"
     run(*opts, "--covariance-policy", "unknown", code=2)
+
+
+## @brief Reject missing inputs and volumes that can discard a physical contact before refinement.
+# @param tmp Temporary directory for the 4 m crossing and input tables.
+def required_inputs(tmp):
+    src = tmp / "close"
+    src.mkdir()
+    for name in ("A", "B"):
+        shutil.copy(TRACKS / ("A.csv" if name == "A" else "B_close.csv"), src / f"{name}.csv")
+        shutil.copy(TRACKS / f"{name}_cov.csv", src)
+    args = ["fleet", src, "--independent", "--compute-pc", "required", "--json"]
+    table = tmp / "sizes.yaml"
+    table.write_text("objects: [{id: A, radius_m: 2}]\n")
+    assert "B.csv" in run(*args, "--radii", table, "--screen-radius-m", 3, code=2).stderr
+    volumes = tmp / "close.csv"
+    boxes = [*args, "--volumes", volumes]
+    header = "id,u_km,v_km,w_km,radius_m\n"
+    volumes.write_text(header + "A,.01,.01,.01,3\nB,,,,\n")
+    assert "B.csv" in run(*boxes, code=2).stderr
+    # The 1 m radial limit misses the contact even with a 10 m enclosing sphere.
+    volumes.write_text(header + "A,.001,.01,.01,3\nB,,,,3\n")
+    assert "A.csv" in run(*boxes, code=2).stderr
+    volumes.write_text(header + "A,.006,.01,.01,3\nB,,,,3\n")
+    report = json.loads(run(*boxes).stdout)
+    assert report["complete"] and report["pc_available"] == 1
+    assert report["sample"][0]["miss_m"] == 4
+    # An unreadable trajectory or covariance file must not disappear from the inventory.
+    for name in ("C.csv", "C_cov.csv"):
+        link = src / name
+        link.symlink_to(tmp / "absent")
+        assert name in run("fleet", src, "--json", code=3).stderr
+        link.unlink()
+
+
+## @brief A good pair cannot certify another pair with no common time interval.
+# @param tmp Temporary directory for early and late tracks.
+def time_coverage(tmp):
+    src = tmp / "time"
+    src.mkdir()
+    for name in ("A", "B"):
+        shutil.copy(TRACKS / f"{name}.csv", src)
+    late = src / "late.csv"
+    late.write_text("t_s,x_m,y_m,z_m,vx_mps,vy_mps,vz_mps\n"
+                    "10,7002000,75000,0,0,7500,0\n20,7002000,150000,0,0,7500,0\n")
+    args = ["fleet", src, "--screen-radius-m", 100, "--json"]
+    overlap = json.loads(run(*args, code=4).stdout)
+    assert not overlap["complete"] and overlap["no_overlap_pairs"] == 2
+    assert overlap["pairs"] == overlap["events"] == 1
+    assert any(issue["reason"] == "no_time_overlap" for issue in overlap["issues"])
+    assert "2 pairs without" in run(*args[:-1], code=4).stdout
+    # Window exclusions are visible and become mandatory under --require-full-coverage.
+    selected = json.loads(run(*args, "--stop", 10).stdout)
+    assert selected["complete"] and selected["outside_window"] == 1
+    assert selected["no_overlap_pairs"] == 0
+    assert "1 outside" in run(*args[:-1], "--stop", 10).stdout
+    strict = json.loads(run(*args, "--stop", 10, "--require-full-coverage", code=4).stdout)
+    assert not strict["complete"] and strict["outside_window"] == 1
+    volumes = tmp / "timed.csv"
+    volumes.write_text("id,u_km,v_km,w_km,radius_m\nA,.1,.1,.1,\nB,,,,\nlate,,,,\n")
+    report = json.loads(run("fleet", src, "--volumes", volumes, "--json", code=4).stdout)
+    assert report["no_overlap_pairs"] == 1 and report["pairs"] == 1
+    # A later alternative of A must never create an A-A coverage obligation.
+    (src / "alternate").mkdir()
+    late.rename(src / "alternate/A.csv")
+    report = json.loads(run(*args, code=4).stdout)
+    assert report["no_overlap_pairs"] == 1 and report["pairs"] == 1
+    assert report["alternative_files"] == {"A": ["A.csv", "alternate/A.csv"]}
 
 
 ## @brief Screen each alternative against a different catalog's object and exclude self-pairs.
@@ -142,6 +228,9 @@ def identities(tmp):
     assert row["objects"] == 2 and row["pairs"] == row["events"] == 3
     volumes = tmp / "boxes.csv"
     volumes.write_text("id,u_km,v_km,w_km,radius_m\n000025544,.04,.1,.1,2\n025544,,,,3\n")
+    # Each alternative uses its own table key, even if both refer to one spacecraft.
+    run("fleet", src, "--volumes", volumes, "--json", code=2)
+    volumes.write_text(volumes.read_text() + "X,,,,\n25544,,,,\n")
     row = json.loads(run("fleet", src, "--volumes", volumes, "--json").stdout)
     assert row["pairs"] == row["events"] == 1
     bridge.unlink()
@@ -203,5 +292,7 @@ def analytic(tmp):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as td:
         examples(Path(td))
+        required_inputs(Path(td))
+        time_coverage(Path(td))
         identities(Path(td))
         analytic(Path(td))

@@ -455,7 +455,7 @@ void report(const Options& options, const Inputs& inputs, const pair_screen::Res
         publish_report(*options.output,
                        {{!options.pc_command ? "screen.json" : "pc.json", data},
                         {"encounters.csv", csv(options, inputs, result, analysis)},
-                        {"range.svg", plot(options, inputs, result)}},
+                        {"range.svg", plot(options, inputs, result, complete)}},
                        data, options.html);
     }
     if (options.json)

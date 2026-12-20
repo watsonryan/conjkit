@@ -74,7 +74,8 @@ int invoke(const std::vector<std::string>& args) {
         auto run = load(args[1]);
         const auto result = reports::verify(run, parse(bytes(args[3])));
         std::cout << result.json << '\n';
-        return result.passed ? 0 : 5;
+        if (!result.values_passed) return 5;
+        return result.coverage_complete ? 0 : 4;
     }
     if (size == 4 && args[0] == "compare" && args[3] == "--json") {
         std::cout << reports::compare(load(args[1]), load(args[2])) << '\n';
@@ -126,7 +127,7 @@ int invoke(const std::vector<std::string>& args) {
                "\nUse --version for build identity, --quiet to suppress routine text.\n"
                "Trajectory and CDM options include --config FILE and --explain.\n"
                "Use --out DIR --open for trajectory screens, fleet, benchmark, cdm and history.\n"
-               "\nCASE is a YAML file. Exit 4 leaves an incomplete run for review.\n"
+               "\nCASE is a YAML file. Exit 4 indicates missing required work in run or verify.\n"
                "Exit 5 means at least one reference comparison failed.\n";
         return 0;
     }

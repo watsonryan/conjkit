@@ -106,6 +106,23 @@ def incomplete(tmp):
                     .replace(">1<", ">2<") + "</body></cdm>")
     row = report("cdm", path)["rows"][0]
     assert row["message_id"] == "XML" and row["miss_m"] == 1000 and row["provider_pc"] is None
+    # Raw display preserves this XML. Both segments use 2001-001A, so it cannot identify a pair.
+    invoke("cdm", path, *LOCAL, code=2)
+
+
+## @brief Reject conflicting or duplicated CDM identities before estimating Pc or grouping updates.
+# @param tmp Temporary input directory.
+def distinct_objects(tmp):
+    path = tmp / "identity.cdm"
+    source = MESSAGE.read_text()
+    aliases = source.replace("CATALOG_NAME = TEST", "CATALOG_NAME = NORAD").replace("00002", "1")
+    for text in (source.replace("001B", "001A"), aliases, aliases.replace("001B", "001A")):
+        path.write_text(text)
+        invoke("cdm", path, *LOCAL, code=2)
+        invoke("history", path, code=2)
+    for token in ("UNKNOWN", "TEST-1"):
+        path.write_text(source.replace("2024-001A", token).replace("2024-001B", token))
+        assert report("cdm", path, *LOCAL)["complete"]
 
 
 ## @brief Compare reordered files, distinguish zero from missing and preserve timing and gaps.
@@ -203,6 +220,23 @@ def predictions(tmp):
     assert len(ambiguous["screen"]["visits"]) > 1 and ambiguous["miss_m"] is None
     assert ambiguous["status"] == "multiple_visits"
 
+    # A local designator alone cannot identify the object across different catalogs.
+    tracks = MESSAGE.parent / "tracss" / "tracks"
+    primary = (tracks / "001.ocm").read_text().replace("TIME_SYSTEM", "CATALOG_NAME = NORAD\nTIME_SYSTEM")
+    identified = primary.replace("TIME_SYSTEM", "INTERNATIONAL_DESIGNATOR = 2025-001A\nTIME_SYSTEM")
+    (tmp / "001.ocm").write_text(primary)
+    (tmp / "002.ocm").write_bytes((tracks / "002.ocm").read_bytes())
+    (tmp / "update.ocm").write_text(identified)
+    pair = case.replace("A.oem", "001.ocm").replace("B.oem", "002.ocm")
+    (tmp / "first.yaml").write_text(pair)
+    (tmp / "later.yaml").write_text(pair.replace("001.ocm", "update.ocm"))
+    assert report(*args)["complete"]  # A later revision can supply the international designator.
+    (tmp / "001.ocm").write_text(identified)
+    for changed in (identified.replace("001A", "001B"), primary.replace("NORAD", "OTHER")):
+        (tmp / "update.ocm").write_text(changed)
+        invoke(*args, "--out", tmp / "mismatched", code=2)
+        assert not (tmp / "mismatched").exists()
+
     # The same elapsed seconds can denote distinct absolute TCAs in successive predictions.
     for name in ("A.csv", "B.csv"):
         (tmp / name).write_bytes((source / name).read_bytes())
@@ -222,5 +256,5 @@ def predictions(tmp):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
-        for test in [assessment, incomplete, history, predictions]:
+        for test in [assessment, incomplete, distinct_objects, history, predictions]:
             test(Path(directory))

@@ -109,16 +109,14 @@ void configure(Args& args) {
         const bool tracks = batch || target == "screen" || target == "pc";
         if (output.contains(key)) return key != "html" || !geometry;
         if (window.contains(key)) return tracks || geometry || target == "fleet";
-        if (target == "benchmark")
-            return !shared && (key == "match_window_s" || key == "covariance_units");
+        if (target == "benchmark") return key == "match_window_s" || key == "covariance_units";
         if (target == "fleet" && key == "covariance_policy") return true;
         if (target == "fleet")
             return key == "frame" || key == "max_gap_s" || key == "screen_radius_m" ||
                    key == "pc_method" || key == "compute_pc" || key == "min_speed_mps" ||
-                   key == "radii" || key == "jobs" || key == "progress" ||
-                   (!shared &&
-                    (key == "radius_m" || key == "independent" || key == "combined_radius_m" ||
-                     key == "tile_s" || key == "tracss" || key == "volumes"));
+                   key == "radii" || key == "jobs" || key == "progress" || key == "volumes" ||
+                   key == "combined_radius_m" || key == "tile_s" || key == "tracss" ||
+                   (!shared && (key == "radius_m" || key == "independent"));
         if (methods.contains(key)) return target == "pc";
         if (target == "cdm" || target == "history") {
             // A trajectory model cannot assert independence for a provider message.
@@ -172,8 +170,8 @@ void configure(Args& args) {
             if (!toggle && (item.value.empty() || item.value.starts_with("--") ||
                             item.value.find('\0') != std::string::npos))
                 item.fail("expected_option_value");
-            if ((pair && !output.contains(key) && !window.contains(key) &&
-                 !methods.contains(key)) ||
+            if ((pair && !output.contains(key) && !window.contains(key) && !methods.contains(key) &&
+                 key != "covariance_policy") ||
                 (predictions && (key == "independent" || key == "radius_m"))) {
                 ignored += " " + key;
                 continue;

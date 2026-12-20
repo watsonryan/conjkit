@@ -78,18 +78,16 @@ struct Screen {
     /// @param other Alternate primary for aligning both scenarios on a common interval.
     Screen(const Options& o, const Product& primary, const Product& secondary, const Product* other)
         : inputs(normalize_pair(primary, secondary, o.max_gap, other, o.window)),
-          result(evaluate(o, inputs)),
-          finished(complete(o, result) && (!o.window.require_full || inputs.full)) {}
+          result(evaluate(o, inputs)), finished(complete(o, result)) {}
 };
 
 /// @brief Compare any-visit decisions only over a fully classified common time window.
 /// @param a Nominal screen.
 /// @param b Proposed screen.
 /// @return Stable change label or an indeterminate result for incomplete coverage.
-/// @param strict Require support for the complete requested interval.
-std::string_view change(const Screen& a, const Screen& b, bool strict) {
-    if ((strict && (!a.inputs.full || !b.inputs.full)) || !a.result.complete ||
-        !b.result.complete || a.result.decision == ps::Decision::indeterminate ||
+std::string_view change(const Screen& a, const Screen& b) {
+    if (!a.result.complete || !b.result.complete ||
+        a.result.decision == ps::Decision::indeterminate ||
         b.result.decision == ps::Decision::indeterminate)
         return "indeterminate";
     if (a.result.decision == ps::Decision::inside)
@@ -269,7 +267,7 @@ void analyze(Entry& entry, Options o, Object file, const Product& a, const Produ
         if (proposed) {
             replacement.objects[0] = *catalog.proposed;
             alternative.emplace(replacement, *proposed, b, &a);
-            entry.delta = change(nominal, *alternative, o.window.require_full);
+            entry.delta = change(nominal, *alternative);
             row["change"] = q(entry.delta);
         }
         entry.finished = nominal.finished && (!alternative || alternative->finished);

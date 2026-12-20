@@ -275,11 +275,33 @@ Text basename(Text path) {
     return split == absent ? path : path.substr(split + 1);
 }
 
+/// @brief All eligible alternatives by normalized ID, final component and relative path.
+using FileIndex = std::map<Text, std::map<Text, std::set<Text>>>;
+
+/// @brief Permit a changed directory prefix only for a unique file name.
+/// @param sources Alternative paths indexed from the screened roster.
+/// @param id Normalized satellite designator.
+/// @param path Relative fleet path or a reference file name.
+/// @param csv Source row for a reference file, absent for a fleet detection.
+/// @return Exact relative path for ambiguous names, otherwise the final component.
+Text source_key(const FileIndex& sources, Text id, Text path, const Csv* csv = nullptr) {
+    const auto name = basename(path);
+    if (csv && name.empty()) csv->invalid("missing trajectory file name");
+    const auto object = sources.find(id);
+    if (object == sources.end()) return name;
+    const auto group = object->second.find(name);
+    if (group != object->second.end() && group->second.contains(path))
+        return group->second.size() > 1 ? path : name;
+    if (!csv) fail(3, "fleet event path absent from its alternative files");
+    if (group != object->second.end() && group->second.size() > 1)
+        csv->invalid("ambiguous ephemeris name, use the exact fleet path");
+    return name;
+}
+
 /// @brief A searchable view over a fleet row, without copying the state or covariance.
 struct Detection {
     Names ids;         ///< Numeric formatting removed, sorted to canonicalize orientation.
-    Names leaves;      ///< Final components of the source paths.
-    Names files;       ///< Full source paths to disambiguate duplicate file names.
+    Names files;       ///< File keys accounting for non-detecting trajectories.
     Instant time;      ///< Closest approach.
     std::size_t index; ///< Original output index.
     /// @brief Compare identity, source, epoch and input ordinal.
@@ -290,8 +312,9 @@ struct Detection {
 /// @brief Construct an ordered fleet-side identity.
 /// @param event Unordered pair with its source file names.
 /// @param index Original event ordinal.
+/// @param sources Eligible source alternatives, including files with no events.
 /// @return Borrowed key in canonical orientation.
-Detection identify(const Event& event, std::size_t index) {
+Detection identify(const Event& event, std::size_t index, const FileIndex& sources) {
     Names ids{pair::decimal_id(event.ids[0]), pair::decimal_id(event.ids[1])};
     Names files{event.files[0], event.files[1]};
     if (ids[0] == ids[1] || ids[0].empty() || ids[1].empty())
@@ -300,7 +323,9 @@ Detection identify(const Event& event, std::size_t index) {
         std::swap(ids[0], ids[1]);
         std::swap(files[0], files[1]);
     }
-    return {ids, {basename(files[0]), basename(files[1])}, files, event.tca, index};
+    for (unsigned n = 0; n < 2; ++n)
+        files[n] = source_key(sources, ids[n], files[n]);
+    return {ids, files, event.tca, index};
 }
 
 /// @brief Half-open interval of eligible fleet indices for one reference minimum.
@@ -313,13 +338,14 @@ struct Candidates {
 
 /// @brief Locate candidates using identity and TCA alone, without looking at Pc or separation.
 /// @param detections Fleet records ordered by pair, source and epoch.
+/// @param sources Eligible source alternatives, including files with no events.
 /// @param csv Current reference record.
 /// @param col Parsed column indices.
 /// @param ns Inclusive time window on either side of the reference, in ns.
 /// @param ordinal Reference ordinal.
 /// @return All eligible events, including an empty range for a missed conjunction.
-Candidates candidates(std::span<const Detection> detections, const Csv& csv, const Columns& col,
-                      std::int64_t ns, std::size_t ordinal) {
+Candidates candidates(std::span<const Detection> detections, const FileIndex& sources,
+                      const Csv& csv, const Columns& col, std::int64_t ns, std::size_t ordinal) {
     Names ids{pair::decimal_id(csv.get(col.ids[0])), pair::decimal_id(csv.get(col.ids[1]))};
     Names files{csv.get(col.files[0]), csv.get(col.files[1])};
     if (ids[0] == ids[1] || ids[0].empty() || ids[1].empty())
@@ -330,15 +356,11 @@ Candidates candidates(std::span<const Detection> detections, const Csv& csv, con
     }
     auto range = std::ranges::equal_range(detections, ids, {}, &Detection::ids);
     if (col.files[0] != absent) {
-        const Names leaves{basename(files[0]), basename(files[1])};
-        if (leaves[0].empty() || leaves[1].empty()) csv.invalid("missing trajectory file name");
-        range = std::ranges::equal_range(range, leaves, {}, &Detection::leaves);
-    }
-    if (!range.empty() && range.front().files != range.back().files) {
-        if (col.files[0] == absent) csv.invalid("ephemeris names required for this pair");
+        for (unsigned n = 0; n < 2; ++n)
+            files[n] = source_key(sources, ids[n], files[n], &csv);
         range = std::ranges::equal_range(range, files, {}, &Detection::files);
-        if (range.empty()) csv.invalid("ambiguous ephemeris names for this pair");
-    }
+    } else if (sources.contains(ids[0]) || sources.contains(ids[1]))
+        csv.invalid("ephemeris names required for this pair");
     const auto t = epoch(csv.get(col.epoch));
     const auto first =
         std::ranges::lower_bound(range, Instant{t.tai_ns - ns}, {}, &Detection::time);
@@ -417,14 +439,20 @@ void align(std::span<const Detection> detections, std::span<const Candidates> re
 /// @param input CSV after its header.
 /// @param col Header columns.
 /// @param events Fleet events.
+/// @param alternatives Screened paths with multiple sources per identifier.
 /// @param ns Inclusive matching tolerance in ns.
 /// @return Fleet ordinal or absent, in reference order.
 std::vector<std::size_t> associate(std::istream& input, const Columns& col,
-                                   std::span<const Event> events, std::int64_t ns) {
+                                   std::span<const Event> events,
+                                   const AlternativeFiles& alternatives, std::int64_t ns) {
+    FileIndex sources;
+    for (const auto& [id, paths] : alternatives)
+        for (const auto& path : paths)
+            sources[id][basename(path)].insert(path);
     std::vector<Detection> sorted;
     sorted.reserve(events.size());
     for (const auto& event : events)
-        sorted.push_back(identify(event, sorted.size()));
+        sorted.push_back(identify(event, sorted.size(), sources));
     std::ranges::sort(sorted);
     std::vector<Candidates> eligible;
     std::unordered_set<std::string> ids;
@@ -439,7 +467,7 @@ std::vector<std::size_t> associate(std::istream& input, const Columns& col,
         }
         const auto id = csv.get(col.conjunction);
         if (id.empty() || !ids.emplace(id).second) csv.invalid("missing or duplicate conj_id");
-        auto range = candidates(sorted, csv, col, ns, ids.size() - 1);
+        auto range = candidates(sorted, sources, csv, col, ns, ids.size() - 1);
         if (range.begin != range.end) eligible.push_back(range);
     }
     if (ids.empty()) fail(2, "TraCSS reference contains no event rows");
@@ -503,7 +531,8 @@ void score(Row& row) {
 }
 } // namespace
 
-void compare(std::istream& input, std::span<const Event> events, double tolerance_s,
+void compare(std::istream& input, std::span<const Event> events,
+             const AlternativeFiles& alternatives, double tolerance_s,
              std::optional<double> covariance_scale, const std::function<void(const Row&)>& emit) {
     if (!(tolerance_s >= 0 && tolerance_s * 1e9 <= 0x1p53) ||
         std::round(tolerance_s * 1e9) / 1e9 != tolerance_s)
@@ -513,7 +542,7 @@ void compare(std::istream& input, std::span<const Event> events, double toleranc
     Csv csv;
     if (!csv.read(input)) fail(2, "empty TraCSS reference");
     const Columns col(csv);
-    auto assignments = associate(input, col, events, std::llround(tolerance_s * 1e9));
+    auto assignments = associate(input, col, events, alternatives, std::llround(tolerance_s * 1e9));
     input.clear();
     input.seekg(0);
     csv.number = 0;

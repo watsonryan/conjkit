@@ -107,8 +107,10 @@ std::vector<pair::Object> discover(const Settings& s, std::size_t& ignored) {
     std::vector<pair::Object> files;
     std::map<Path, Path> companions;
     for (const auto& entry : fs::recursive_directory_iterator(s.folder)) {
-        if (!entry.is_regular_file()) continue;
         const auto& path = entry.path();
+        if (entry.is_directory() && !entry.is_symlink()) continue;
+        if (!entry.is_regular_file())
+            fail(3, "expected a readable regular file in the fleet directory: " + path.string());
         if ((!s.volumes.empty() && fs::equivalent(path, s.volumes)) ||
             (!s.radii.empty() && fs::equivalent(path, s.radii)))
             continue;
@@ -265,33 +267,73 @@ struct Span {
     std::size_t source; ///< Stable file identity.
 };
 
-/// @brief Count eligible file pairs using an endpoint sweep, excluding same-object alternatives.
+/// @brief Positive-duration overlaps and missing time coverage among eligible file pairs.
+struct PairCounts {
+    std::size_t pairs{};            ///< Overlaps before spatial filtering.
+    std::size_t no_overlap_pairs{}; ///< Pairs with no shared interval, including touching spans.
+};
+
+/// @brief Count earlier sources that can pair with a newly admitted file.
+struct Population {
+    std::size_t all{};       ///< All earlier sources in this population.
+    std::size_t primaries{}; ///< Earlier sources with a directional volume.
+
+    /// @brief Add a source to this population.
+    /// @param src Screened source with its assigned volume.
+    void add(const Source& src) {
+        ++all;
+        primaries += src.box.has_value();
+    }
+};
+
+/// @brief Count screened and disjoint file pairs without enumerating every pair.
 /// @param spans All nominal file ranges, before accounting for interior gaps.
 /// @param roster IDs and volume assignments.
 /// @param boxes Whether a pair needs at least one mapped volume.
-/// @return Number of eligible file pairs, including those screened out by the spatial index.
-std::size_t eligible(std::vector<Span>& spans, const std::vector<Source>& roster, bool boxes) {
+/// @return Counts excluding same-object alternatives and pairs of secondary-only sources.
+PairCounts eligible(std::vector<Span>& spans, const std::vector<Source>& roster, bool boxes) {
     std::ranges::sort(spans, {}, &Span::begin);
     std::multimap<Instant, std::size_t> active;
-    std::vector<std::size_t> copies(roster.size()), boxed(roster.size());
-    std::size_t primaries{}, pairs{};
+    std::vector<Population> seen_by_group(roster.size()), expired_by_group(roster.size());
+    Population seen, expired;
+    PairCounts counts;
     for (const auto& span : spans) {
         while (!active.empty() && active.begin()->first <= span.begin) {
             const auto& src = roster[active.begin()->second];
-            --copies[src.group];
-            boxed[src.group] -= src.box.has_value();
-            primaries -= src.box.has_value();
+            expired.add(src);
+            expired_by_group[src.group].add(src);
             active.erase(active.begin());
         }
         const auto& src = roster[span.source];
-        pairs +=
-            boxes && !src.box ? primaries - boxed[src.group] : active.size() - copies[src.group];
+        const auto peers = [&](const Population& total, const Population& same) {
+            return boxes && !src.box ? total.primaries - same.primaries : total.all - same.all;
+        };
+        const auto missed = peers(expired, expired_by_group[src.group]);
+        counts.no_overlap_pairs += missed;
+        counts.pairs += peers(seen, seen_by_group[src.group]) - missed;
         active.emplace(span.end, span.source);
-        primaries += src.box.has_value();
-        boxed[src.group] += src.box.has_value();
-        ++copies[src.group];
+        seen.add(src);
+        seen_by_group[src.group].add(src);
     }
-    return pairs;
+    return counts;
+}
+
+/// @brief Identify alternate trajectories even when only one produced a conjunction.
+/// @param roster All admitted files, in stable path order.
+/// @return Relative paths for each repeated TraCSS comparison key.
+Object alternatives(const std::vector<Source>& roster) {
+    std::map<std::string_view, std::size_t> counts;
+    for (const auto& src : roster)
+        ++counts[pair::decimal_id(src.id)];
+    std::map<std::string_view, List> files;
+    for (const auto& src : roster) {
+        const auto key = pair::decimal_id(src.id);
+        if (counts.at(key) > 1) files[key].push_back(q(src.file));
+    }
+    Object result;
+    for (const auto& [key, paths] : files)
+        result.emplace(key, list(paths));
+    return result;
 }
 
 /// @brief Return peak resident memory as bytes on supported hosts.
@@ -357,8 +399,8 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
         relative = p.relative;
         frame = p.frame;
         Source src;
-        if (const auto it = metadata.find(property_key(settings, p.id)); it != metadata.end())
-            src = it->second;
+        const auto properties = metadata.find(property_key(settings, p.id));
+        if (properties != metadata.end()) src = properties->second;
         src.id = p.id;
         src.file = path;
         if (settings.radius) src.radius = settings.radius;
@@ -390,6 +432,12 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
         }
         try {
             const auto data = pair::normalize_single(p, o.max_gap, o.window);
+            // Only an explicit row with three blank widths is secondary-only.
+            if (boxes && properties == metadata.end())
+                fail(2, "missing --volumes row for " + p.id + " (" + path +
+                            "). Leave all three widths blank for a secondary-only object.");
+            if (!src.radius && (!settings.radii.empty() || o.require_pc))
+                fail(2, "missing radius for " + p.id + " (" + path + ")");
             if (!data.full) {
                 ++clipped;
                 issue("window_clipped");
@@ -445,7 +493,20 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
     }
     if (!boxes && largest + second > bound) fail(2, "combined radii exceed the screening radius");
     if (boxes && !roster.empty() && bound == 0.) fail(2, "no screened object has a volume");
-    const auto pairs = eligible(spans, roster, boxes);
+    if (boxes && objects > 1) {
+        for (const auto& src : roster) {
+            if (!src.box) continue;
+            // An enclosing sphere cannot guarantee that every face clears the contact radius.
+            const auto peer = radii[src.group] == largest ? second : largest;
+            if (src.radius.value_or(0.) + peer > std::ranges::min(*src.box))
+                fail(2, "combined radii exceed a screening half width for " + src.id + " (" +
+                            src.file + ")");
+        }
+    }
+    const auto [pairs, no_overlap] = eligible(spans, roster, boxes);
+    if (no_overlap)
+        issues.push_back(
+            obj({{"reason", q("no_time_overlap")}, {"pairs", std::to_string(no_overlap)}}));
     if (!pairs && issues.size() < 32) issues.push_back(obj({{"reason", q("no_eligible_pair")}}));
     std::size_t events{}, directions{}, pc_count{}, remediated{};
     std::array<std::size_t, 10> bins{};
@@ -498,7 +559,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
     }
     for (const auto& e : pending)
         publish(e);
-    const bool complete = pairs && !unresolved && !unavailable &&
+    const bool complete = pairs && !no_overlap && !unresolved && !unavailable &&
                           (!o.window.require_full || (!clipped && !outside)) &&
                           (!o.require_pc || events == pc_count);
     List histogram;
@@ -523,7 +584,9 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
             {"source_files", std::to_string(files.size())},
             {"sources", std::to_string(roster.size())},
             {"objects", std::to_string(objects)},
+            {"alternative_files", obj(alternatives(roster))},
             {"pairs", std::to_string(pairs)},
+            {"no_overlap_pairs", std::to_string(no_overlap)},
             {"ignored_files", std::to_string(ignored)},
             {"clipped", std::to_string(clipped)},
             {"outside_window", std::to_string(outside)},
