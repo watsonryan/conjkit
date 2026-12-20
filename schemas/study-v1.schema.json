@@ -1,0 +1,269 @@
+{
+  "@file": "study-v1.schema.json",
+  "@brief": "Strict root configuration for supplied prediction products and fixed encounter planes.",
+  "@author": "Watson",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Conjkit study v1",
+  "type": "object",
+  "required": ["schema", "mode", "source", "methods"],
+  "properties": {
+    "schema": {"const": "conjkit.study/v1"},
+    "methods": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/method"}},
+    "budget": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "max_requests": {"$ref": "#/$defs/positiveInteger"},
+        "max_trials": {"$ref": "#/$defs/unsigned"}
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "required": ["plane"],
+      "properties": {
+        "mode": {"const": "method_comparison"},
+        "source": {"const": "encounter_plane"},
+        "methods": {"items": {"not": {"anyOf": [{"required": ["domain"]}, {"required": ["quantity"]}]}}},
+        "plane": {
+          "type": "object", "additionalProperties": false,
+          "required": ["mean_m", "covariance_m2", "radius_m"],
+          "properties": {
+            "mean_m": {"$ref": "#/$defs/pair"},
+            "covariance_m2": {
+              "type": "array", "minItems": 2, "maxItems": 2,
+              "items": {"$ref": "#/$defs/pair"}
+            },
+            "radius_m": {"$ref": "#/$defs/positive"}
+          }
+        }
+      }
+    },
+    {
+      "allOf": [
+        {"if": {"properties": {"mode": {"const": "pre_execution"}}},
+         "then": {"properties": {"scenarios": {"items": {"properties": {"role": {"not": {"const": "reconstruction"}}}}}}}},
+        {"if": {"properties": {"mode": {"const": "post_execution"}}},
+         "then": {"properties": {"scenarios": {"contains": {"properties": {"role": {"const": "reconstruction"}}}}}}}
+      ],
+      "required": ["cutoff_utc", "window_utc", "snapshot", "time_offsets", "pairs",
+                   "scenarios", "model", "digests"],
+      "properties": {
+        "mode": {"enum": ["pre_execution", "post_execution", "historical_replay"]},
+        "source": {"const": "supplied_ephemerides"},
+        "methods": {
+          "items": {"$ref": "#/$defs/campaignMethod"},
+          "contains": {
+            "properties": {
+              "id": {"const": "conjkit.ephemeris_pc.evaluate"},
+              "required": {"const": true}
+            }
+          }
+        },
+        "cutoff_utc": {"$ref": "#/$defs/utc"},
+        "window_utc": {
+          "type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/utc"}
+        },
+        "snapshot": {"$ref": "#/$defs/text"},
+        "time_offsets": {"$ref": "#/$defs/text"},
+        "pairs": {"const": "affected_by_scenario"},
+        "scenarios": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/scenario"}},
+        "model": {"$ref": "#/$defs/model"},
+        "execution_roster": {"$ref": "#/$defs/text"},
+        "policy": {"$ref": "#/$defs/text"},
+        "digests": {
+          "type": "object", "minProperties": 1,
+          "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+        }
+      }
+    }
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "text": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "utc": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$"},
+    "unsigned": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+    "positiveInteger": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615},
+    "positive": {"type": "number", "exclusiveMinimum": 0},
+    "pair": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+    "scenario": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "role", "overlay"],
+      "properties": {
+        "id": {"$ref": "#/$defs/text"},
+        "role": {"enum": ["nominal", "candidate", "dispersion", "reconstruction"]},
+        "overlay": {"type": "object", "additionalProperties": {"$ref": "#/$defs/text"}},
+        "parent": {"$ref": "#/$defs/text"},
+        "maneuver_history": {"$ref": "#/$defs/text"},
+        "execution_uncertainty": {"enum": ["deterministic_for_fixture", "supplied_reconstruction", "stress_case"]}
+      },
+      "allOf": [
+        {"if": {"properties": {"role": {"const": "candidate"}}},
+         "then": {"properties": {"execution_uncertainty": {"const": "deterministic_for_fixture"}}}},
+        {"if": {"properties": {"role": {"const": "dispersion"}}},
+         "then": {"properties": {"execution_uncertainty": {"const": "stress_case"}}}},
+        {"if": {"properties": {"role": {"const": "reconstruction"}}},
+         "then": {"properties": {"execution_uncertainty": {"const": "supplied_reconstruction"},
+                                 "overlay": {"maxProperties": 1}}}}
+      ],
+      "if": {"properties": {"role": {"const": "nominal"}}},
+      "then": {"maxProperties": 3, "properties": {"overlay": {"maxProperties": 0}}},
+      "else": {
+        "required": ["parent", "maneuver_history", "execution_uncertainty"],
+        "properties": {"overlay": {"minProperties": 1}}
+      }
+    },
+    "model": {
+      "type": "object", "additionalProperties": false,
+      "required": ["frame", "physical_radius_m", "geometry", "dependence", "max_spacing_ns",
+                   "max_intervals", "refinement"],
+      "properties": {
+        "frame": {"enum": ["GCRF", "EME2000"]},
+        "physical_radius_m": {"$ref": "#/$defs/positive"},
+        "geometry": {
+          "type": "object", "additionalProperties": false, "required": ["shape", "radius_m"],
+          "properties": {"shape": {"const": "sphere"}, "radius_m": {"$ref": "#/$defs/positive"}}
+        },
+        "dependence": {"enum": ["independent", "correlated"]},
+        "max_spacing_ns": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+        "max_intervals": {"$ref": "#/$defs/positiveInteger"},
+        "max_pairs": {"$ref": "#/$defs/positiveInteger"},
+        "refinement": {
+          "type": "object", "additionalProperties": false,
+          "required": ["time_tolerance_s", "max_depth", "max_nodes"],
+          "properties": {
+            "time_tolerance_s": {"$ref": "#/$defs/positive"},
+            "max_depth": {"type": "integer", "minimum": 0, "maximum": 48},
+            "max_nodes": {"$ref": "#/$defs/positiveInteger"}
+          }
+        }
+      }
+    },
+    "campaignMethod": {
+      "type": "object", "required": ["domain", "quantity"],
+      "oneOf": [
+        {
+          "required": ["options"],
+          "properties": {
+            "id": {"const": "conjkit.ephemeris_pc.evaluate"},
+            "domain": {"const": "full_window"},
+            "quantity": {"const": "expected_inward_entries"},
+            "options": {
+              "required": ["transport", "orbital", "probability", "max_step_s", "max_samples", "max_nodes"]
+            }
+          }
+        },
+        {
+          "properties": {
+            "id": {"const": "conjkit.sampling.disk"},
+            "domain": {"const": "qualified_local_minima"},
+            "quantity": {"const": "sample_fraction"}
+          }
+        },
+        {
+          "properties": {
+            "id": {"const": "conjkit.scaling.global_bound"},
+            "domain": {"const": "qualified_local_minima"},
+            "quantity": {"const": "upper_bound"}
+          }
+        },
+        {
+          "properties": {
+            "id": {"enum": ["conjkit.pc.disk", "conjkit.pc.principal_circle", "conjkit.pc.elrod",
+                            "conjkit.pc.principal_equal_area_square", "conjkit.pc.principal_square",
+                            "conjkit.pc.foster.circle", "conjkit.pc.foster.square",
+                            "conjkit.pc.foster.equal_area_square"]},
+            "domain": {"const": "qualified_local_minima"},
+            "quantity": {"const": "plane_pc"}
+          }
+        },
+        {
+          "properties": {
+            "id": {"enum": ["Pc2D_Foster", "PcElrod", "PcCircle", "PcCircleWithConjData",
+                            "Pc_CovXCorr", "UsageViolationPc2D", "Pc2D_Hall", "Pc3D_Hall",
+                            "PcMultiStep", "PcMultiStepWithSDMC", "PcMultiStepWithPlots", "Pc_SDMC",
+                            "Pc_MC_Kep2body_parallel", "MC_Pc_limits", "FrisbeeMaxPc", "PcDilution",
+                            "DilutionMaxPc", "Uc2D_Credibility", "Uc3D_Credibility", "EphPc", "EphemerisPc"]},
+            "required": {"const": false},
+            "domain": {"const": "full_window"},
+            "quantity": {"const": "unavailable"}
+          }
+        }
+      ]
+    },
+    "method": {
+      "type": "object", "additionalProperties": false, "required": ["id", "required"],
+      "allOf": [
+        {
+          "if": {"properties": {"id": {"const": "conjkit.sampling.disk"}}},
+          "then": {"required": ["options"], "properties": {
+            "options": {"required": ["seed", "trials", "confidence"], "maxProperties": 3}
+          }}
+        },
+        {
+          "if": {"properties": {"id": {"const": "conjkit.pc.elrod"}}},
+          "then": {"properties": {"options": {
+            "propertyNames": {"enum": ["order", "max_order", "minimum_variance_m2"]}
+          }}}
+        },
+        {
+          "if": {"properties": {"id": {"const": "conjkit.pc.principal_circle"}}},
+          "then": {"properties": {"options": {
+            "propertyNames": {"enum": ["mode", "adaptive_fallback", "minimum_variance_m2"]}
+          }}}
+        },
+        {
+          "if": {"properties": {"id": {"pattern": "^conjkit[.]pc[.]foster[.]"}}},
+          "then": {"properties": {"options": {
+            "propertyNames": {"enum": ["zero_miss", "max_refinements", "relative_tolerance", "minimum_variance_m2"]},
+            "properties": {"max_refinements": {"maximum": 9}}
+          }}}
+        },
+        {
+          "if": {"properties": {"id": {"const": "conjkit.ephemeris_pc.evaluate"}}},
+          "then": {"properties": {"options": {
+            "propertyNames": {"enum": ["transport", "orbital", "probability", "max_step_s", "max_samples",
+                                      "max_nodes", "relative_tolerance", "absolute_tolerance", "max_refinements"]}
+          }}}
+        },
+        {
+          "if": {"properties": {"id": {"not": {"enum": [
+            "conjkit.sampling.disk", "conjkit.pc.elrod", "conjkit.pc.principal_circle",
+            "conjkit.pc.foster.circle", "conjkit.pc.foster.square", "conjkit.pc.foster.equal_area_square",
+            "conjkit.ephemeris_pc.evaluate"
+          ]}}}},
+          "then": {"properties": {"options": {"maxProperties": 0}}}
+        }
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/text"},
+        "revision": {"$ref": "#/$defs/text"},
+        "required": {"type": "boolean"},
+        "domain": {"enum": ["full_window", "qualified_local_minima"]},
+        "quantity": {"enum": ["expected_inward_entries", "plane_pc", "sample_fraction", "upper_bound", "unavailable"]},
+        "options": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "transport": {"const": "sampled"},
+            "orbital": {"const": false},
+            "probability": {"const": "count_only"},
+            "max_step_s": {"$ref": "#/$defs/positive"},
+            "max_nodes": {"$ref": "#/$defs/positiveInteger"},
+            "max_samples": {"type": "integer", "minimum": 1, "maximum": 1000001},
+            "relative_tolerance": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+            "absolute_tolerance": {"type": "number", "minimum": 0},
+            "max_refinements": {"type": "integer", "minimum": 1, "maximum": 20},
+            "seed": {"$ref": "#/$defs/unsigned"},
+            "trials": {"type": "integer", "minimum": 1, "maximum": 1000000},
+            "confidence": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+            "minimum_variance_m2": {"type": "number", "minimum": 0},
+            "zero_miss": {"enum": ["reject_square", "plane_axes"]},
+            "mode": {"type": "integer", "minimum": 1, "maximum": 65536},
+            "adaptive_fallback": {"type": "boolean"},
+            "order": {"type": "integer", "minimum": 4, "maximum": 65536},
+            "max_order": {"type": "integer", "minimum": 4, "maximum": 65536}
+          }
+        }
+      }
+    }
+  }
+}

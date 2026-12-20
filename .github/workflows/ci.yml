@@ -1,0 +1,185 @@
+## @file ci.yml
+# @brief Verify host, sanitized and flight configurations on Linux and macOS.
+# @author Watson
+name: C++23
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  documentation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Doxygen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y doxygen
+      - name: Check API documentation
+        run: |
+          mkdir -p build
+          doxygen Doxyfile
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+        mode: [host, cli, flight, ubsan, asan]
+        include:
+          - os: ubuntu-24.04
+            mode: gcc14
+          - os: ubuntu-24.04
+            mode: clang
+          - os: ubuntu-24.04
+            mode: cli-system
+    runs-on: ${{ matrix.os }}
+    env:
+      CONJKIT_PRESET: ${{ matrix.mode == 'flight' && 'flight' || startsWith(matrix.mode, 'cli') && 'cli' || 'validation' }}
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      ASAN_OPTIONS: halt_on_error=1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: matrix.mode != 'flight'
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements/*.lock
+      - name: Install the locked Python environment
+        if: matrix.mode != 'flight'
+        run: |
+          python -m venv build/checks
+          build/checks/bin/python -m pip install --only-binary=:all: --no-deps \
+            -r requirements/${{ matrix.mode == 'cli' && 'visualization' || 'validation' }}.lock
+          build/checks/bin/python -m pip check
+          echo "$PWD/build/checks/bin" >> "$GITHUB_PATH"
+          echo "VIRTUAL_ENV=$PWD/build/checks" >> "$GITHUB_ENV"
+      - name: Use GCC 14 and diagnose uninitialized reads
+        if: matrix.mode == 'gcc14'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-14
+          echo "CXX=g++-14" >> "$GITHUB_ENV"
+          echo "CXXFLAGS=-Werror=maybe-uninitialized" >> "$GITHUB_ENV"
+      - name: Use LLVM Clang with libc++
+        if: matrix.mode == 'clang'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 libc++-18-dev libc++abi-18-dev
+          echo "CXX=clang++-18" >> "$GITHUB_ENV"
+          echo "CXXFLAGS=-stdlib=libc++" >> "$GITHUB_ENV"
+      - name: Enable address instrumentation in the library and consumer
+        if: matrix.mode == 'asan'
+        run: echo "CXXFLAGS=-fsanitize=address -fno-omit-frame-pointer" >> "$GITHUB_ENV"
+      - name: Install Octave for synthetic capture
+        if: matrix.os == 'ubuntu-24.04' && matrix.mode == 'ubsan'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends octave
+          octave-cli --version
+      - name: Stage the pinned parsers for offline configuration
+        if: matrix.mode == 'cli-system'
+        run: |
+          cmake -S cmake/dependencies -B build/parsers -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/parsers --parallel 2
+          cmake --install build/parsers --prefix "$RUNNER_TEMP/parsers"
+      - name: Configure and check domain dependencies
+        run: |
+          options=()
+          case "${{ matrix.mode }}" in
+            cli) options+=(-DCONJKIT_DEPENDENCIES=FETCH) ;;
+            cli-system) options+=("-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/parsers") ;;
+          esac
+          cmake --preset "$CONJKIT_PRESET" -DBUILD_TESTING=ON "${options[@]}" \
+            -DCONJKIT_VALIDATION=${{ matrix.mode != 'flight' }} \
+            -DCONJKIT_UBSAN=${{ matrix.mode == 'ubsan' || matrix.mode == 'asan' }}
+          if [ "${{ matrix.mode }}" = cli-system ]; then
+            grep -qx 'CONJKIT_DEPENDENCIES:STRING=SYSTEM' build/presets/cli/CMakeCache.txt
+            test ! -d build/presets/cli/_deps
+          fi
+      - name: Build and test
+        run: |
+          cmake --build --preset "$CONJKIT_PRESET"
+          ctest --preset "$CONJKIT_PRESET"
+      - name: Generate independent numerical evidence
+        if: (matrix.mode == 'host' && matrix.os == 'macos-15') || matrix.mode == 'clang' || matrix.mode == 'gcc14'
+        run: |
+          cmake --build --preset validation --target conjkit_verify_portable
+          cat build/presets/validation/portable/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && ((matrix.mode == 'host' && matrix.os == 'macos-15') || matrix.mode == 'clang' || matrix.mode == 'gcc14')
+        with:
+          name: numerical-${{ matrix.os }}-${{ matrix.mode }}
+          path: build/presets/validation/portable/report.*
+          if-no-files-found: error
+      - name: Exercise offline reference tooling
+        if: matrix.mode != 'flight'
+        run: |
+          export CONJKIT_CANDIDATE="$PWD/build/presets/$CONJKIT_PRESET/conjkit_candidate"
+          python3 -B -m unittest discover -s validation -v
+      - name: Install and test a separate consumer
+        run: |
+          cmake --install "build/presets/$CONJKIT_PRESET" --prefix "$PWD/stage"
+          cmake -S tests/consumer -B build/consumer -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/stage" \
+            -DEXPECT_FLIGHT=${{ matrix.mode == 'flight' }}
+          cmake --build build/consumer
+          ctest --test-dir build/consumer --output-on-failure --no-tests=error
+      - name: Build each public example as a standalone project
+        if: matrix.mode == 'host'
+        run: |
+          for name in quickstart collision_probability native_trajectories cdm_assessment \
+                      catalog_screening maneuver_comparison monte_carlo visualization; do
+            cmake -S "examples/$name" -B "build/$name" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/stage"
+            cmake --build "build/$name" --parallel 2
+            ctest --test-dir "build/$name" --output-on-failure --no-tests=error
+          done
+      - name: Test the relocated study client
+        if: env.CONJKIT_PRESET == 'cli'
+        run: |
+          mv stage relocated
+          python3 -B tests/study/cli.py "$PWD/relocated/bin/conjkit"
+      - name: Check the installed plotting examples and synthetic fleet report
+        if: matrix.os == 'ubuntu-24.04' && matrix.mode == 'cli'
+        run: |
+          cmake -S examples/encounter_view -B build/view -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/relocated"
+          export CONJKIT_SAVED_STUDIES="$PWD/build/saved"
+          python3 -B tests/study/fixtures/build_cases.py --out build/cases
+          for name in plane transfer partial post; do
+            status=0
+            relocated/bin/conjkit run "build/cases/$name.yaml" --out "build/$name" || status=$?
+            if [ "$name" = partial ]; then test "$status" = 4; else test "$status" = 0; fi
+          done
+          mkdir "$CONJKIT_SAVED_STUDIES"
+          mv build/plane build/transfer build/partial build/post "$CONJKIT_SAVED_STUDIES/"
+          cmake --build build/view --parallel 2
+          python3 -B tests/study/schema.py
+          export CONJKIT_VIEW="$PWD/build/view/encounter_view"
+          export CONJKIT_MANEUVER="$PWD/build/view/maneuver"
+          python3 -B -m unittest discover -s examples/encounter_view -v
+      - name: Check the large synthetic fleet replay
+        if: matrix.os == 'ubuntu-24.04' && matrix.mode == 'host'
+        run: build/consumer/replay_study --stress
+      - name: Check an embedded build with parent-owned tests
+        if: matrix.mode == 'host'
+        run: |
+          cmake -S tests/subproject -B build/subproject -DBUILD_TESTING=OFF
+          cmake --build build/subproject
+          build/subproject/test_ephemeris_pc
+
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: numerical-*
+          path: results
+      - name: Compare fixed sweep results across toolchains
+        shell: bash
+        run: |
+          reports=(results/numerical-*/report.json)
+          test "${#reports[@]}" -eq 3
+          python3 -B validation/portable.py --compare "${reports[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

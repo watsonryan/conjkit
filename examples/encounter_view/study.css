@@ -1,0 +1,65 @@
+/**
+ * @file study.css
+ * @brief Responsive, script-free reading and print styles for authenticated saved studies.
+ * @author Watson
+ */
+:root{--ink:#112e45;--dim:#435e72;--line:#d3dfe6;--navy:#112e45;--alert:#932e15}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5f7;color:var(--ink);font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:var(--navy);color:white}
+nav,main{max-width:1100px;margin:auto;padding:0 30px}
+nav,.summary{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+nav{min-height:52px;font-size:14px}
+nav b{letter-spacing:2px;font-weight:740}
+nav span{color:#bcd4e6;padding-left:18px;border-left:1px solid #658298}
+nav a{margin-left:auto;color:white;text-underline-offset:4px}
+main{padding-top:26px;padding-bottom:42px}
+.summary{color:var(--dim);font-size:13px;gap:12px}
+.state{font-size:11px;letter-spacing:.075em;text-transform:uppercase;font-weight:720;padding:5px 9px}
+.ok{color:#124f64;background:#d9e9f0}.hold{background:#f9e0d4;color:var(--alert)}
+h1,h2,summary{line-height:1.2;letter-spacing:-.025em;overflow-wrap:anywhere}
+h1{font-size:clamp(26px,3vw,35px);margin:12px 0 8px}
+h2{font-size:22px;margin:24px 0 6px}
+p,dd,code{overflow-wrap:anywhere}p{color:var(--dim);margin:6px 0}
+.lead{font-size:16px;max-width:90ch}
+aside{color:var(--dim);font-size:13px;border-left:3px solid #ba521f;padding:3px 10px;margin:14px 0 18px}
+aside b{color:var(--alert)}
+.facts{display:flex;flex-wrap:wrap;gap:13px 35px;margin:12px 0 20px}
+dt{font-size:12px;color:var(--dim)}dd{font-weight:620;margin:2px 0 0}
+.scroll,figure,details{background:white;border:1px solid var(--line);margin:14px 0}
+.scroll{overflow:auto}
+figure{padding:18px 18px 10px}figure img{display:block;width:100%;max-width:880px;height:auto;margin:auto}
+figcaption{color:var(--dim);font-size:13px;text-align:center;margin:14px 0 4px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th,caption{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+caption{font-weight:660;font-size:16px}
+th{font-size:12px;background:#edf2f5;color:var(--dim);font-weight:630}
+td{overflow-wrap:anywhere;min-width:7rem}
+td:first-child{font-weight:570}tr:last-child td{border-bottom:0}
+main>.scroll td:nth-child(5),main>.scroll th:nth-child(5){text-align:right}
+main>.scroll td:nth-child(4){min-width:11rem}
+main>.scroll td:nth-child(6){min-width:10rem}
+details{margin:9px 0;padding:0 16px}
+summary{cursor:pointer;font-weight:620;font-size:16px;padding:14px 0}
+details td{font-size:13px;min-width:8rem}details .scroll{border-left:none;border-right:none}
+details th:last-child{min-width:11rem}
+code{font-size:13px}a:focus-visible,summary:focus-visible,.scroll:focus-visible{outline:2px solid #bf551f;outline-offset:2px}
+@media screen and (max-width:950px){
+ main>.scroll table,main>.scroll tbody,main>.scroll caption{display:block}
+ main>.scroll thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ main>.scroll tr{display:grid;grid-template-columns:1fr 1fr;gap:7px 16px;padding:12px;border-top:1px solid var(--line)}
+ main>.scroll td:nth-child(n){padding:0;border:0;min-width:0;text-align:left}
+ main>.scroll td:before{content:attr(data-label);display:block;color:var(--dim);font-size:11px;font-weight:420}
+ main>.scroll td:nth-child(-n+2){font-size:15px;font-weight:650}
+}
+@media(max-width:700px){
+  main,nav{padding-left:14px;padding-right:14px}nav{gap:10px;padding-block:10px}
+  nav span{display:none} .facts{gap:10px 18px} figure{padding:9px;overflow-x:auto}
+  figure img{min-width:650px}figcaption{min-width:650px}
+  td,th,caption{padding:9px}details{padding:0 10px}
+}
+@media print{
+  body{background:white}header{display:none}main{padding:0}
+  figure,.scroll{border:none;break-inside:avoid}figure img{width:100%}
+  figure{padding:0}details:not([open]){display:none}
+}

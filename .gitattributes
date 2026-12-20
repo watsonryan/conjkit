@@ -1,0 +1,4 @@
+## @file .gitattributes
+# @brief Keep canonical text and profile bytes stable across checkouts.
+# @author Watson
+* text=auto eol=lf

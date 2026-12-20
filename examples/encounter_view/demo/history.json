@@ -1,0 +1,153 @@
+{
+  "@file": "history.json",
+  "@brief": "Synthetic receipt archive and illustrative review policy for five independent encounters.",
+  "@author": "Watson",
+  "synthetic": true,
+  "as_of": "2024-02-28T12:00:00Z",
+  "tai_minus_utc": 37,
+  "shared": false,
+  "cut": 0.0001,
+  "max_age_s": 21600,
+  "max_tca_drift_s": 60,
+  "margins_s": {
+    "propagation": 900,
+    "trade": 1800,
+    "screening": 3600,
+    "coordination": 2700,
+    "uplink": 2700,
+    "execution": 900
+  },
+  "events": [
+    {
+      "id": "TEST-1A",
+      "radius_m": 30,
+      "latest_burn": "2024-02-28T23:30:00Z",
+      "revisions": [
+        {
+          "revision": 1,
+          "received": "2024-02-26T02:30:00Z",
+          "file": "cdms/TEST-1A-01.cdm",
+          "sha256": "19dc7f5e88b76ced411e2ab24b2d62e6585c1f59e5c5a033a7240cc5e663e715"
+        },
+        {
+          "revision": 2,
+          "received": "2024-02-26T14:30:00Z",
+          "file": "cdms/TEST-1A-02.cdm",
+          "sha256": "dd3e192d416678b4e8174bb768481e87edc80c15337fdb6f95bc98d64da7ac7c"
+        },
+        {
+          "revision": 3,
+          "received": "2024-02-27T05:30:00Z",
+          "file": "cdms/TEST-1A-03.cdm",
+          "sha256": "400d415ea991363aeb41598e980a3cd7b97b9bfdb1d23d3f963e1d07bd35ae54"
+        },
+        {
+          "revision": 4,
+          "received": "2024-02-27T16:30:00Z",
+          "file": "cdms/TEST-1A-04.cdm",
+          "sha256": "9867f8346daad8e1cb9ac7e99ab45e0709bbea0ad703fffe2e4478da3f4b2071"
+        },
+        {
+          "revision": 5,
+          "received": "2024-02-28T04:30:00Z",
+          "file": "cdms/TEST-1A-05.cdm",
+          "sha256": "7f67ddb9861c515a7daf57f0b442963805f21239ead9071f7613b187ed847bd8"
+        },
+        {
+          "revision": 6,
+          "received": "2024-02-28T11:30:00Z",
+          "file": "cdms/TEST-1A-06.cdm",
+          "sha256": "03cbb5c20abc4668b21578ea0c25d3d6b2613792cf9214305198a8f4410abca2"
+        }
+      ]
+    },
+    {
+      "id": "TEST-3A",
+      "radius_m": 15,
+      "latest_burn": "2024-02-29T05:30:00Z",
+      "revisions": [
+        {
+          "revision": 1,
+          "received": "2024-02-27T06:00:00Z",
+          "file": "cdms/TEST-3A-01.cdm",
+          "sha256": "d4cdac2d10456fd92e84870348e30992eb524ebbd5177fad64169163cf7d83ac"
+        },
+        {
+          "revision": 2,
+          "received": "2024-02-27T22:00:00Z",
+          "file": "cdms/TEST-3A-02.cdm",
+          "sha256": "326ba62d839ac63a524aa78fc3adb446b9d47c0368ff038823b1963ecdd1e108"
+        },
+        {
+          "revision": 3,
+          "received": "2024-02-28T10:00:00Z",
+          "file": "cdms/TEST-3A-03.cdm",
+          "sha256": "3df07eb56004e0073d7097d73ba8926bcc4b2694666e42aca05b15d84490be5a"
+        }
+      ]
+    },
+    {
+      "id": "TEST-5A",
+      "radius_m": 20,
+      "latest_burn": "2024-02-28T17:30:00Z",
+      "revisions": [
+        {
+          "revision": 1,
+          "received": "2024-02-27T11:00:00Z",
+          "file": "cdms/TEST-5A-01.cdm",
+          "sha256": "33500b95370afc488711aa60450d72177cd2a609923879d1d9d6e247b3126d6a"
+        },
+        {
+          "revision": 2,
+          "received": "2024-02-28T04:00:00Z",
+          "file": "cdms/TEST-5A-02.cdm",
+          "sha256": "583e6ce7beb9328b064e556c6140564edd3c4a2d75dfa0cb036f2b6178305310"
+        },
+        {
+          "revision": 3,
+          "received": "2024-02-28T10:30:00Z",
+          "file": "cdms/TEST-5A-03.cdm",
+          "sha256": "675c7b4a5ba428a49ca94a7845d86d3ad6c0581516688f84f4496890f8e7521f"
+        }
+      ]
+    },
+    {
+      "id": "TEST-7A",
+      "radius_m": 10,
+      "latest_burn": "2024-02-28T21:30:00Z",
+      "revisions": [
+        {
+          "revision": 1,
+          "received": "2024-02-27T19:00:00Z",
+          "file": "cdms/TEST-7A-01.cdm",
+          "sha256": "7c393ddea043a78895b3b8fc5647a824d6862c7527d05a4da6c32fd8d3d61f11"
+        },
+        {
+          "revision": 2,
+          "received": "2024-02-28T11:00:00Z",
+          "file": "cdms/TEST-7A-02.cdm",
+          "sha256": "984f1fc39c5e2aab8db805544441034cb27602a98e1c060f3403d67a1a1fcd73"
+        }
+      ]
+    },
+    {
+      "id": "TEST-9A",
+      "radius_m": 18,
+      "latest_burn": "2024-02-29T17:30:00Z",
+      "revisions": [
+        {
+          "revision": 1,
+          "received": "2024-02-27T03:00:00Z",
+          "file": "cdms/TEST-9A-01.cdm",
+          "sha256": "27f2dcfafb5c524ee4352cb59cc8d5c661df829f163c41723abdcf75b0f5770d"
+        },
+        {
+          "revision": 2,
+          "received": "2024-02-28T09:00:00Z",
+          "file": "cdms/TEST-9A-02.cdm",
+          "sha256": "551fcde7009a8c7b1453e38b696439046f754e0f479eecea6989fde111b14355"
+        }
+      ]
+    }
+  ]
+}

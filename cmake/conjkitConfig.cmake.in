@@ -1,0 +1,22 @@
+## @file conjkitConfig.cmake.in
+# @brief Resolve requested components before importing this build's installed targets.
+# @author Watson
+set(conjkit_FOUND TRUE)
+unset(conjkit_NOT_FOUND_MESSAGE)
+set(_conjkit_components "@conjkit_components@")
+foreach(_conjkit_component IN LISTS conjkit_FIND_COMPONENTS)
+  if(_conjkit_component IN_LIST _conjkit_components)
+    set(conjkit_${_conjkit_component}_FOUND TRUE)
+  else()
+    set(conjkit_${_conjkit_component}_FOUND FALSE)
+    if(conjkit_FIND_REQUIRED_${_conjkit_component})
+      set(conjkit_FOUND FALSE)
+      set(conjkit_NOT_FOUND_MESSAGE "This installation does not provide conjkit::${_conjkit_component}")
+    endif()
+  endif()
+endforeach()
+unset(_conjkit_component)
+unset(_conjkit_components)
+if(conjkit_FOUND)
+  include("${CMAKE_CURRENT_LIST_DIR}/conjkitTargets.cmake")
+endif()

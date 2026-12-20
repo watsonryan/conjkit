@@ -1,0 +1,283 @@
+<!doctype html>
+<!--
+@file orbit.html
+@brief Inspect the nominal relative orbit in a fixed primary RTN frame, offline.
+@author Watson
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Conjkit · Relative motion</title>
+<style>
+:root{--ink:#132e44;--blue:#185c96;--teal:#006d65;--rust:#b43b0b;--muted:#506777;--line:#cfdde4}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#f3f7f9;font:15px/1.45 system-ui,sans-serif}
+main{max-width:1150px;margin:auto;padding:24px}
+header,.row,.tools,.legend,.views{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+header{margin:0 0 18px}
+.kicker,dt{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.kicker{color:var(--teal)}
+h1{font:normal 32px/1.2 Georgia,serif;letter-spacing:-.6px;margin:.15em 0}
+p{margin:8px 0;color:var(--muted);font-size:13px}
+button,select{border:1px solid #b9cbd6;border-radius:5px;padding:8px 13px;background:white;color:var(--ink);font:600 13px system-ui;cursor:pointer}
+select{width:100%;font-size:15px;padding:10px}
+label{display:block;width:min(490px,100%);min-width:0}
+button:hover,button[aria-pressed=true]{background:#e5f1f9;color:var(--blue);border-color:var(--blue)}
+button:disabled{opacity:.55;cursor:default}
+article{background:white;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.scene{display:grid;grid-template-columns:minmax(0,1fr) 294px}
+figure{margin:0;min-width:0}
+.tools{justify-content:space-between;padding:15px 16px 0}
+.views{gap:4px}.views button{padding:7px 11px}
+canvas{display:block;width:100%;height:clamp(340px,49vh,560px);touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+.legend{justify-content:center;gap:20px;padding:4px 12px 16px;font-size:12px}
+.legend b{font-size:16px;vertical-align:middle}
+aside{border-left:1px solid var(--line);padding:20px}
+dl{margin:0}dt{margin-top:13px}dt:first-child{margin-top:0}
+dd{margin:1px 0;font-size:15px}
+#distance{font:32px Georgia,serif;color:var(--rust)}
+table,.nums,output{font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px}
+td,th{padding:6px 0;border-bottom:1px solid var(--line);text-align:right}
+th{text-align:left;font-weight:500}
+.playhead{border-top:1px solid var(--line);padding:16px 20px 12px}
+.risk{padding:13px 20px;border-bottom:1px solid var(--line);background:#f9fbfd}
+.risk strong{color:var(--blue)}.risk p{margin:3px 0 0;color:var(--ink)}
+output{font-weight:700;font-size:20px}
+input{display:block;width:100%;margin:12px 0 3px;accent-color:var(--blue);cursor:ew-resize}
+.ends{color:var(--muted);font-size:12px}
+#peak{color:var(--teal)}
+footer{padding:4px 2px}
+@media(max-width:760px){
+ main{padding:12px}.scene{display:block}aside{border:0;border-top:1px solid var(--line);padding:14px}
+ dl{display:grid;grid-template-columns:auto auto;align-items:center;gap:5px}dt,dd{margin:0}
+ dd{text-align:right}#distance{font-size:22px}.tools{padding:12px 10px 0}.views button{padding:7px 9px}
+ canvas{height:335px}.legend{gap:8px}.playhead{padding:12px}h1{font-size:28px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><div class="kicker">Conjkit &nbsp; / &nbsp; Ground analysis</div><h1>Relative motion</h1></div>
+<label><span class="kicker">Encounter</span><select id="event"></select></label>
+</header>
+<article>
+<section class="risk nums" aria-live="polite">
+<div class="row"><strong id="values"></strong><span id="method" class="kicker"></span></div>
+<p id="status"></p>
+</section>
+<div class="scene">
+<figure>
+<div class="tools">
+<div class="views" aria-label="View direction">
+<button id="oblique">3D</button><button id="rt">R–T</button><button id="rn">R–N</button><button id="tn">T–N</button>
+</div>
+<div class="views"><button id="out" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="in" aria-label="Zoom in">+</button></div>
+</div>
+<canvas id="path" tabindex="0" aria-label="Nominal secondary motion relative to the primary. Use arrow keys to rotate and plus or minus to zoom."></canvas>
+<figcaption class="legend">
+<span><b style="color:var(--teal)">◉</b> Primary &amp; combined radius</span>
+<span><b style="color:var(--rust)">●</b> Secondary</span>
+<span><b style="color:var(--blue)">→</b> Nominal path</span>
+</figcaption>
+</figure>
+<aside class="nums">
+<dl>
+<dt>Reported TCA</dt><dd id="epoch"></dd>
+<dt>3D separation</dt><dd id="distance"></dd>
+<dt>Combined radius</dt><dd id="radius"></dd>
+</dl>
+<table aria-label="Relative position in primary axes">
+<tr><th scope="row">R · Radial</th><td id="r"></td></tr>
+<tr><th scope="row">T · Transverse</th><td id="t"></td></tr>
+<tr><th scope="row">N · Normal</th><td id="n"></td></tr>
+</table>
+<div class="kicker" id="model"></div>
+<p id="note"></p>
+<p>The peak marks the highest sampled inward crossing rate. Check 3D separation against the combined radius for nominal contact.</p>
+</aside>
+</div>
+<section class="playhead">
+<div class="row">
+<div><div class="kicker">Time from reported closest approach</div><output id="clock" for="time"></output></div>
+<div class="views"><button id="zero">Jump to TCA</button><button id="peak">Jump to peak</button></div>
+</div>
+<input type="range" id="time" aria-label="Time from reported TCA" step="any">
+<div class="row ends nums"><span id="start"></span><span id="end"></span></div>
+</section>
+</article>
+<footer>
+<p>Drag to rotate. Scroll to zoom about the primary. The three axes share one scale. The combined hard-body sphere is drawn to scale. Object markers are symbolic.</p>
+<p>The viewer interpolates linearly between two-body samples. The primary's radial, transverse and normal axes stay fixed at the reported time of closest approach (TCA). This view cannot establish clearance.</p>
+<p>The slider changes the displayed position. Collision probability (Pc) applies to the whole encounter. Converting a Hall entry count to Pc assumes a single entry.</p>
+</footer>
+</main>
+<script>
+"use strict";
+const encounters = /*CONJKIT_DATA*/[];
+const $ = id => document.getElementById(id);
+const canvas = $("path"), ctx = canvas.getContext("2d"), slider = $("time");
+const views = {oblique:[32,28], rt:[0,90], rn:[0,0], tn:[90,0]};
+let current, extent, azimuth, elevation, zoom, drag;
+
+/** @brief Format time offsets with additional resolution on fast encounters. */
+function elapsed(s){
+  const k = Math.max(Math.abs(+slider.min), Math.abs(+slider.max)) < 1 ? 1000 : 1;
+  return (s > 0 ? "+" : "") + (s*k).toFixed(k === 1000 ? 4 : 3) + (k === 1000 ? " ms" : " s");
+}
+/** @brief Format one physical distance without rounding small radii to zero. */
+function lengthText(m){
+  return Math.abs(m) >= 1000 ? Number((m/1000).toPrecision(6))+" km" : Number(m.toPrecision(6))+" m";
+}
+/** @brief Interpolate only between the two samples bracketing the selected time. */
+function position(time){
+  const p = current.track;
+  let i = 1;
+  while(i < p.length-1 && p[i][0] < time) ++i;
+  const a = p[i-1], b = p[i], u = (time-a[0])/(b[0]-a[0]);
+  return [1,2,3].map(j => a[j]+u*(b[j]-a[j]));
+}
+/** @brief Draw an orthographic projection with a constant pixel-to-meter ratio. */
+function render(){
+  if(!current?.track.length) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight, d = window.devicePixelRatio || 1;
+  if(!w || !h) return;
+  canvas.width = Math.round(w*d); canvas.height = Math.round(h*d);
+  ctx.setTransform(d,0,0,d,0,0);
+  const t = +slider.value, r = position(t), origin = [w/2,h/2];
+  $("clock").textContent = elapsed(t);
+  slider.setAttribute("aria-valuetext",elapsed(t));
+  $("distance").textContent = lengthText(Math.hypot(...r));
+  ["r","t","n"].forEach((key,i) => $(key).textContent = lengthText(r[i]));
+  const scale = Math.min(w,h)*.42*zoom/extent;
+  const a = azimuth*Math.PI/180, e = elevation*Math.PI/180;
+  /** @brief Project a fixed-RTN position onto the two camera axes. */
+  function project([x,y,z]){
+    return [w/2+scale*(x*Math.cos(a)+y*Math.sin(a)),
+            h/2-scale*((y*Math.cos(a)-x*Math.sin(a))*Math.sin(e)+z*Math.cos(e))];
+  }
+  /** @brief Connect projected points. */
+  function line(points,color,width=1,dash=[]){
+    ctx.strokeStyle=color; ctx.lineWidth=width; ctx.setLineDash(dash);
+    ctx.beginPath(); points.forEach(p => ctx.lineTo(...p)); ctx.stroke(); ctx.setLineDash([]);
+  }
+  /** @brief Draw a scale-accurate shell or a fixed-size symbolic marker. */
+  function dot(p,radius,fill,edge){
+    ctx.beginPath(); ctx.arc(...p,radius,0,2*Math.PI);
+    ctx.fillStyle=fill; ctx.fill(); ctx.lineWidth=1.4; ctx.strokeStyle=edge; ctx.stroke();
+  }
+  /** @brief Label a projected axis or scale. */
+  function text(label,x,y){
+    ctx.fillStyle="#36586f"; ctx.font="600 12px system-ui"; ctx.fillText(label,x,y);
+  }
+  const reach = Math.min(w,h)*.38/scale;
+  // A faint R–T grid gives a depth cue. Omit it when seen nearly edge-on.
+  const target = 80/scale, unit = 10**Math.floor(Math.log10(target));
+  const size = unit*(target >= 5*unit ? 5 : target >= 2*unit ? 2 : 1);
+  if(Math.abs(Math.sin(e))>.2){
+    const side = Math.floor(.83*reach/size);
+    for(let i=-side;i<=side;++i){
+      if(!i) continue;
+      const x=i*size, y=side*size;
+      line([project([x,-y,0]),project([x,y,0])],"#dce8ed",.8);
+      line([project([-y,x,0]),project([y,x,0])],"#dce8ed",.8);
+    }
+  }
+  for(let j=0;j<3;++j){
+    const v = [0,0,0]; v[j]=reach;
+    const tip = project(v), base = project(v.map(x => -x));
+    if(Math.hypot(tip[0]-base[0], tip[1]-base[1]) < 60) continue;
+    line([base,origin],"#bccdd7",1,[4,4]); line([origin,tip],"#8da7b8");
+    text("RTN"[j],tip[0]+6,tip[1]-4);
+  }
+  const points = current.track.map(row => project(row.slice(1)));
+  const marker = project(r);
+  line([origin,marker],"#b43b0b",1,[3,4]);
+  line(points,"#185c96",2.5);
+  // The open arrow follows increasing time along the projected trajectory.
+  const k=Math.floor(.8*(points.length-1));
+  const [ax,ay]=points[k], [bx,by]=points[k+1];
+  if(Math.hypot(bx-ax,by-ay)>.1){
+    const angle=Math.atan2(by-ay,bx-ax);
+    const wing=offset=>[ax-10*Math.cos(angle+offset),ay-10*Math.sin(angle+offset)];
+    line([wing(-.55),[ax,ay],wing(.55)],"#185c96",2.4);
+  }
+  dot(origin,current.radius_m*scale,"rgba(0,109,101,.12)","#006d65");
+  dot(origin,4.5,"#006d65","white"); dot(marker,6,"#b43b0b","white");
+  const x = 20, y = h-16;
+  line([[x,y-5],[x,y],[x+size*scale,y],[x+size*scale,y-5]],"#36586f",1.5);
+  text(lengthText(size),x,y-10);
+  if(marker[0]<0 || marker[0]>w || marker[1]<0 || marker[1]>h)
+    text("Secondary outside view",16,20);
+}
+/** @brief Orient the view while keeping the time and magnification. */
+function orient(x,y,preset){
+  azimuth=x; elevation=Math.max(-90,Math.min(90,y));
+  for(const key in views) $(key).setAttribute("aria-pressed",String(key===preset));
+  render();
+}
+/** @brief Zoom around the primary, preserving equal physical scale. */
+function magnify(factor){
+  zoom=Math.max(.5,Math.min(1e5,zoom*factor)); render();
+}
+/** @brief Reset to the reported TCA and guard against extrapolating to an unavailable peak. */
+function load(){
+  current=encounters[$("event").selectedIndex];
+  const p=current.track, peak=current.peak_s;
+  for(const node of document.querySelectorAll(".scene,.playhead,footer")) node.style.display=p.length?"":"none";
+  $("values").textContent="Pc     /     "+current.values.join("    ·    ");
+  $("method").textContent="Selected   /   "+current.method;
+  $("status").textContent=current.status+(current.cut ? " Example level "+current.cut+"." : "");
+  if(!p.length){
+    $("status").textContent+=" Reported TCA "+current.tca;
+    return;
+  }
+  slider.min=p[0][0]; slider.max=p[p.length-1][0]; slider.value=0;
+  $("start").textContent=elapsed(+slider.min); $("end").textContent=elapsed(+slider.max);
+  $("epoch").textContent=current.tca;
+  $("radius").textContent=lengthText(current.radius_m);
+  $("model").textContent=current.rate_status==="disabled" ? "Rate diagnostic disabled" :
+    current.rate_status==="failed" ? "Rate history unavailable" :
+    current.forced ? "Separate 3D diagnostic" : "3D integration";
+  const outside=peak < +slider.min || peak > +slider.max;
+  $("peak").disabled=peak===null || outside;
+  $("note").textContent=peak===null ? "No peak rate available." :
+    "Peak rate at "+elapsed(peak)+(outside ? " (outside displayed interval)." : ".");
+  extent=Math.max(current.radius_m,...p.map(row=>Math.hypot(...row.slice(1))));
+  zoom=1; orient(...views.oblique,"oblique");
+}
+for(const key in views) $(key).onclick=()=>orient(...views[key],key);
+$("fit").onclick=()=>{ zoom=1; render(); };
+$("in").onclick=()=>magnify(1.5); $("out").onclick=()=>magnify(1/1.5);
+$("zero").onclick=()=>{ slider.value=0; render(); };
+$("peak").onclick=()=>{ slider.value=current.peak_s; render(); };
+slider.oninput=render;
+canvas.onpointerdown=e=>{ canvas.setPointerCapture(e.pointerId); drag=[e.clientX,e.clientY]; };
+canvas.onlostpointercapture=()=>{ drag=null; };
+canvas.onpointermove=e=>{
+  if(!drag) return;
+  orient(azimuth+(e.clientX-drag[0])*.5,elevation+(e.clientY-drag[1])*.5);
+  drag=[e.clientX,e.clientY];
+};
+canvas.addEventListener("wheel",e=>{
+  e.preventDefault(); magnify(Math.exp(-.002*e.deltaY));
+},{passive:false});
+canvas.onkeydown=e=>{
+  const move={ArrowLeft:[-5,0],ArrowRight:[5,0],ArrowDown:[0,-5],ArrowUp:[0,5]}[e.key];
+  if(move) orient(azimuth+move[0],elevation+move[1]);
+  else if(["+","=","-"].includes(e.key)) magnify(e.key==="-" ? 1/1.5 : 1.5);
+  else return;
+  e.preventDefault();
+};
+window.addEventListener("resize",render);
+$("event").onchange=load;
+for(const item of encounters) $("event").add(new Option(item.title));
+if(encounters.length) load();
+else $("note").textContent="Generate this view with the encounter plotting script.";
+</script>
+</body>
+</html>

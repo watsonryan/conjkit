@@ -1,0 +1,9 @@
+## @file .gitignore
+# @brief Keep local build artifacts and user settings out of version control.
+# @author Watson
+/build*/
+/stage/
+/CMakeUserPresets.json
+/.cache/
+.DS_Store
+__pycache__/

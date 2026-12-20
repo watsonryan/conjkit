@@ -1,0 +1,142 @@
+<!--
+@file multistep.md
+@brief Execute all orbital stages conditionally on one common set of physical inputs.
+@author Watson
+-->
+
+# Automatic orbital study
+
+`multistep::run` starts with a supplied or computed disk probability and
+can request Hall calculations or Monte Carlo trials for the same encounter. Inspect
+`trace.review`, `trace.adopted` and `trace.pc` together. A selected
+Hall result can be an expected entry count with no probability. If a later
+stage fails, the trace can retain an earlier estimate for diagnosis.
+
+Link `conjkit::multistep` and include [multistep.hpp](../probability/include/conjkit/multistep.hpp).
+The [installed example](../examples/visualization/orbital_study.cpp) runs the default
+selector, then requests both Hall stages to compare estimates. It can
+render the sampled history as a self-contained SVG.
+
+```sh
+build/consumer/orbital_study
+build/consumer/orbital_study --svg > build/crossings.svg
+```
+
+Supply a `Study` with a common TAI epoch, inertial frame and
+[Hall encounter](hall.md). For an existing CDM use the overload taking the
+parsed message, a covering UTC offset table, and explicit independence or
+a full inertial cross covariance. The CDM needs a combined HBR and both
+6×6 RTN covariances. The projection uses the original position blocks.
+The orbital stages transform all six coordinates. Provider scale factors
+and density comments remain unapplied unless the caller opts in.
+
+```cpp
+#include <conjkit/multistep.hpp>
+
+// message and offsets are verified inputs from conjkit::io.
+conjkit::multistep::Options options;
+options.orbit.probability = conjkit::rates::Probability::single_entry;
+const auto result = conjkit::multistep::run(
+    message, offsets, conjkit::encounter::Independent{}, options);
+```
+
+By default, Hall returns only an expected entry count. The example's
+single-entry model equates that count with the probability of an entry
+by assuming each realization enters the sphere at most once. A Poisson
+model is also available. See [entry counts](rates.md) for the assumptions.
+
+## Shared density uncertainty
+
+When the two marginal covariances already include density uncertainty,
+use the original message sensitivities to specify a shared driver.
+The default correlation is one. Set it explicitly when the physical
+model calls for a different value in [−1, 1].
+
+```cpp
+auto density = conjkit::multistep::density_from_cdm(message);
+if (!density) return std::unexpected(density.error());
+conjkit::multistep::Options settings;
+settings.density = *density;
+return conjkit::multistep::run(
+    message, offsets, conjkit::encounter::Independent{}, settings);
+```
+
+This example returns `std::expected<conjkit::multistep::Result,
+conjkit::multistep::Error>`. The independence argument declares zero
+additional cross covariance. A density model and a nonzero supplied
+cross block cannot both apply. Missing metadata on either object or
+incompatible frames produce an error. To inspect the single response
+available on a partially populated message, use
+`density_driver(object, encounter::Basis::inertial)`. The independent
+calculation still accepts a message with only one density response.
+
+The helper retains each object's RTN components. The plane calculation
+rotates and scales the sensitivities with compensated arithmetic before
+factoring the joint covariance. The orbital stages use the inertial
+six-component responses. Position and velocity are instantaneous
+projections in their respective RTN axes. Hand-built `Density` values
+default to inertial axes for compatibility. Use `basis = encounter::Basis::rtn`
+only for unrotated inputs.
+
+The trailing `basis` field changes the layout of `Density` and `Options`.
+Rebuild consumers compiled against older headers when updating the library.
+
+## Selection and evidence
+
+- `hall::assess` supplies the duration, offset, accuracy, log correction and
+  available diagnostic proxy. Keep the corresponding plan inputs empty.
+  [Selection controls](sequence.md) cover supplied estimates, recomputation,
+  proxy diagnostics, exact cutoffs, force, prevent and extended windows.
+- Set `plan.integral` to `sequence::Mode::force` to request both Hall
+  stages. Use `plan.recompute` to recalculate a supplied plane estimate.
+  Covariance and adoption rules still apply. Set `plan.full_window` for an
+  explicit segment choice or `orbit.window` for exact time limits.
+  Each attempted stage retains its result or error. Skipped stages are empty.
+  `integral_work` preserves the attempted window and the quadrature cost
+  even when the integral failed.
+- To request a rate history for a plot, supply `diagnostic_samples` as a
+  separate positive cap. The selector runs once. If it already attempted
+  integration, use its result and cost. Otherwise a separate calculation
+  on the prepared distribution populates `diagnostic` and `diagnostic_work`
+  when the inputs permit it. These fields cannot change the trace. A plan
+  preventing integration conflicts with a diagnostic request.
+- An all-zero cross block specifies independence. Prescribed primary-row
+  cross terms enter the common covariance. Alternatively supply `density`
+  with both six-component response vectors, their basis and fractional
+  uncertainties. This checks the residual covariance of each object and
+  records the derived cross block. Stage switches permit controlled
+  comparisons with independence. The precision and distribution assumptions
+  for a supplied prior remain the caller's responsibility.
+- To enable sampling, specify a policy and a fixed workload.
+  For example, use `plan.sample = sequence::Mode::force` with
+  `sampling = multistep::Trials{.seed = 17, .trials = 100000}`.
+  Set an explicit trial window or inherit the requested integration window.
+  Otherwise the study expands the analytical interval threefold with
+  a 180-second minimum span and clips to the available orbital segment.
+  A flagged 3D result requests the whole segment. A failed integration and
+  unusable reduction can require an explicit window.
+- [Simple dynamics](sdmc.md) uses an equinoctial Gaussian for each Kepler
+  orbit by default. Setting `orbital_elements = false` draws Cartesian errors.
+  The two linear modes draw Cartesian errors. Coordinate choice affects
+  the nonlinear distribution, particularly for large along-track spreads.
+  [Numerical simulation](simulation.md) uses a Cartesian ensemble with the
+  requested force and integration settings. Both record hits, central and
+  marginal limits and timing diagnostics. The common precision policy
+  `plan.sample_relative_target` overrides the native trial option when
+  specified. Otherwise the native option supplies the target.
+- For an [external simulation](bfmc.md), independently pin the ordered
+  archive IDs, event and manifest digest in `identity`. The selector compares
+  them with the request and checks the TCA and combined radius. The
+  product reader checks the bytes against the pinned digest and validates
+  the trial window and counts.
+  The caller is responsible for associating archive IDs with physical objects
+  and verifying the manifest's meaning.
+- Set `plan.sample_relative_target` explicitly for imported counts. Only a
+  positive fraction meeting the central interval criterion can replace the
+  previous selection. `trace.precision` records the outcome. For one trial
+  with no hits the fraction is zero and the one-sided 95% upper limit is
+  0.95. The analytical result remains in the trace, and review is required.
+
+See the [coverage record](coverage.md) for the external routing comparison.
+The [integrated tests](../tests/multistep.cpp) cover stage errors, count-only
+results, shared uncertainty, empirical precision and external product binding.

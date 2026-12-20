@@ -1,0 +1,111 @@
+{
+  "version": 4,
+  "cmakeMinimumRequired": { "major": 3, "minor": 23, "patch": 0 },
+  "vendor": {
+    "conjkit.local/metadata/1.0": {
+      "@file": "CMakePresets.json",
+      "@brief": "Configure, build and test each Conjkit profile in its own directory.",
+      "@author": "Watson"
+    }
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build/presets/${presetName}",
+      "installDir": "${sourceDir}/build/presets/${presetName}/install",
+      "cacheVariables": {
+        "BUILD_TESTING": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "debug",
+      "displayName": "Debug",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "release",
+      "displayName": "Release",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "relwithdebinfo",
+      "displayName": "Release with debug information",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    {
+      "name": "minsizerel",
+      "displayName": "Release optimized for size",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "MinSizeRel" }
+    },
+    {
+      "name": "cli",
+      "displayName": "Release with study CLI",
+      "inherits": "release",
+      "cacheVariables": { "CONJKIT_BUILD_CLI": "ON" }
+    },
+    {
+      "name": "validation",
+      "displayName": "Release with validation drivers",
+      "inherits": "release",
+      "cacheVariables": { "CONJKIT_VALIDATION": "ON" }
+    },
+    {
+      "name": "ubsan",
+      "displayName": "UndefinedBehaviorSanitizer",
+      "inherits": "relwithdebinfo",
+      "cacheVariables": { "CONJKIT_UBSAN": "ON" },
+      "environment": { "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1" }
+    },
+    {
+      "name": "asan",
+      "displayName": "AddressSanitizer",
+      "inherits": "relwithdebinfo",
+      "environment": {
+        "CXXFLAGS": "$penv{CXXFLAGS} -fsanitize=address -fno-omit-frame-pointer",
+        "ASAN_OPTIONS": "halt_on_error=1"
+      }
+    },
+    {
+      "name": "flight",
+      "displayName": "Restricted reporting build",
+      "inherits": "release",
+      "cacheVariables": { "CONJKIT_FLIGHT": "ON" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "base", "hidden": true, "jobs": 4, "configuration": "Release" },
+    { "name": "debug", "inherits": "base", "configurePreset": "debug", "configuration": "Debug" },
+    { "name": "release", "inherits": "base", "configurePreset": "release" },
+    { "name": "relwithdebinfo", "inherits": "base", "configurePreset": "relwithdebinfo", "configuration": "RelWithDebInfo" },
+    { "name": "minsizerel", "inherits": "base", "configurePreset": "minsizerel", "configuration": "MinSizeRel" },
+    { "name": "cli", "inherits": "base", "configurePreset": "cli" },
+    { "name": "validation", "inherits": "base", "configurePreset": "validation" },
+    { "name": "ubsan", "inherits": "base", "configurePreset": "ubsan", "configuration": "RelWithDebInfo" },
+    { "name": "asan", "inherits": "base", "configurePreset": "asan", "configuration": "RelWithDebInfo" },
+    { "name": "flight", "inherits": "base", "configurePreset": "flight" }
+  ],
+  "testPresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "configuration": "Release",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 2, "noTestsAction": "error" }
+    },
+    { "name": "debug", "inherits": "base", "configurePreset": "debug", "configuration": "Debug" },
+    { "name": "release", "inherits": "base", "configurePreset": "release" },
+    { "name": "relwithdebinfo", "inherits": "base", "configurePreset": "relwithdebinfo", "configuration": "RelWithDebInfo" },
+    { "name": "minsizerel", "inherits": "base", "configurePreset": "minsizerel", "configuration": "MinSizeRel" },
+    { "name": "cli", "inherits": "base", "configurePreset": "cli" },
+    { "name": "validation", "inherits": "base", "configurePreset": "validation" },
+    { "name": "ubsan", "inherits": "base", "configurePreset": "ubsan", "configuration": "RelWithDebInfo" },
+    { "name": "asan", "inherits": "base", "configurePreset": "asan", "configuration": "RelWithDebInfo" },
+    { "name": "flight", "inherits": "base", "configurePreset": "flight" }
+  ]
+}

@@ -1,0 +1,107 @@
+/**
+ * @file guide.dox
+ * @brief Guide to the public APIs and installed examples.
+ * @author Watson
+ */
+
+/**
+ * @mainpage conjkit
+ *
+ * Conjkit screens supplied satellite trajectories, estimates collision
+ * probability (Pc) and replays near-Earth reporting criteria. Each result
+ * depends on the supplied data, model and time interval. Use these
+ * experimental algorithms for ground research only.
+ *
+ * @section install Using the CMake package
+ *
+ * @code{.cmake}
+ * find_package(conjkit 0.4 CONFIG REQUIRED COMPONENTS probability)
+ * target_link_libraries(my_app PRIVATE conjkit::probability)
+ * @endcode
+ *
+ * Use SI units in the numerical APIs. Supply explicit TAI instants and
+ * resolve the UTC offset for each input epoch. The checked measurement types
+ * in @ref conjkit distinguish an exact decimal, a binary point estimate and
+ * an enclosure.
+ *
+ * @section observe Replaying a message
+ *
+ * 1. Read a Conjunction Data Message (CDM) with @ref conjkit::io. Preserve
+ *    its bytes, archive identifier and receipt time.
+ * 2. Use @ref conjkit::analysis::observation to assemble a provider event.
+ *    Call @ref conjkit::reporting::replay for the two reporting decisions.
+ * 3. Use @ref conjkit::history::replay to inspect what was available at a
+ *    particular cutoff. Ambiguous local matches remain separate.
+ *
+ * @section geometry Screening trajectories
+ *
+ * - @ref conjkit::screen::linear checks a full constant-velocity interval.
+ * - @ref conjkit::screen::refine encloses contacts on a relative cubic.
+ * - @ref conjkit::ephemeris::contacts screens a pair of sampled ephemerides
+ *   such as Orbit Ephemeris Messages (OEMs).
+ * - @ref conjkit::fleet::scan visits every pair and time slab in pages.
+ *   @ref conjkit::index::scan skips the detailed contact test for pairs
+ *   whose spatial bounds establish separation over the slab.
+ * - @ref conjkit::rescreen::scan compares replacement trajectories with the
+ *   nominal trajectory against every secondary.
+ *
+ * @section probability Studying a local encounter
+ *
+ * For a single short encounter, @ref conjkit::probability::disk returns
+ * a typed probability and both projection and quadrature diagnostics.
+ * To reuse the plane, call @ref conjkit::encounter::prepare with an explicit dependence model,
+ * or @ref conjkit::analysis::estimate for a decoded inertial CDM.
+ * The integration region affects Pc. @ref conjkit::pc::disk uses a circle,
+ * @ref conjkit::pc::principal_square aligns a square with the covariance
+ * axes and @ref conjkit::pc::foster supports miss-aligned regions.
+ * @ref conjkit::methods::evaluate records each estimate or failure.
+ * @ref conjkit::sampling sets trial counts and @ref conjkit::scaling
+ * varies covariance scales. @ref conjkit::assessment::evaluate assigns
+ * review priority. A local estimate cannot change a received alert.
+ *
+ * @section campaigns Comparing supplied trajectories
+ *
+ * Supply paths with maneuvers already applied. @ref conjkit::trajectory::NativeProduct
+ * accepts SI states and TAI epochs directly. @ref conjkit::study::prepare
+ * freezes the inventory. @ref conjkit::study::execute retains all results.
+ * @ref conjkit::study::execute_streaming delivers one row at a time to a
+ * @ref conjkit::study::ResultWriter and checks the inventory before commit.
+ *
+ * A pair can enter a volume more than once. @ref conjkit::study::Row::measurement
+ * distinguishes an expected count from a probability. Use
+ * @ref conjkit::study::Row::disk_point for scoped circular estimates.
+ *
+ * @section additional Advanced ground studies
+ *
+ * - @ref conjkit::io prepares provider data and checks supplied transformations.
+ * - @ref conjkit::schedule covers rotating volumes with explicit gaps and impulses.
+ * - @ref conjkit::dispersion screens variations of an impulsive burn against the catalog.
+ * - @ref conjkit::uncertainty tests a common driver and alternative covariance scales.
+ * - @ref conjkit::rates and @ref conjkit::ephemeris_pc estimate inward entry counts.
+ * - @ref conjkit::credibility reports a separate Gaussian credibility diagnostic.
+ * - @ref conjkit::orbital_sampling propagates sampled pairs under two-body dynamics.
+ * - @ref conjkit::bfmc ingests fixed-size trials from an external simulation.
+ * - @ref conjkit::pc::elrod evaluates paired conditional Gaussian chords.
+ * - @ref conjkit::hall propagates the full distributions and computes orbital counts.
+ * - @ref conjkit::sdmc samples simple dynamics with continuous contact detection.
+ * - @ref conjkit::simulation propagates perturbed numerical ensembles.
+ * - @ref conjkit::multistep runs native stages from a pair of orbits or a CDM.
+ * - @ref conjkit::sequence conditionally selects and traces ground studies.
+ * - @ref conjkit::manifest and @ref conjkit::digest identify immutable runs.
+ * - @ref conjkit::shards verifies partitioned fleet work.
+ * - @ref conjkit::audit measures retention at a common information cutoff.
+ * - @ref conjkit::reporting::cycle bounds reporting work and retains pending jobs.
+ *
+ * @section examples Installed examples
+ *
+ * - @ref quickstart.cpp checks the closed-form mass of a centered Gaussian.
+ * - @ref maneuver_comparison.cpp compares expected entries on two supplied trajectories.
+ * - @ref monte_carlo.cpp checks a fixed-size disk sample and its confidence interval.
+ * - @ref replay.cpp reproduces public reporting criteria.
+ * - @ref encounter_pc.cpp projects radial, transverse and normal covariance blocks and integrates an elongated Gaussian.
+ * - @ref conjunction.cpp checks a synthetic message and two probability regions.
+ * - @ref orbital_study.cpp compares orbital estimates and renders the sampled entry rate.
+ * - @ref rate_study.cpp compares three methods and exports sampled rates.
+ * - @ref replay_study.cpp detects an omitted contact in partitioned screening.
+ * - @ref fleet_study.cpp detects a new encounter on a supplied candidate trajectory.
+ */

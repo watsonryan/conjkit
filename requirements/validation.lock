@@ -1,0 +1,14 @@
+## @file validation.lock
+# @brief Pin numerical and schema checks for CPython 3.9 through 3.12.
+# @author Watson
+miss-hit-core==0.9.44
+numpy==1.26.4
+jsonschema==4.23.0
+PyYAML==6.0.3
+
+# Transitive dependencies of jsonschema.
+attrs==25.3.0
+jsonschema-specifications==2025.9.1
+referencing==0.36.2
+rpds-py==0.27.1
+typing-extensions==4.15.0

@@ -1,0 +1,111 @@
+/**
+ * @file native.cpp
+ * @brief Run a supplied campaign across the TAI epoch with no UTC schedule or serialized product.
+ * @author Watson
+ */
+#include "../reporting/check.hpp"
+#include <conjkit/study.hpp>
+#include <cmath>
+#include <type_traits>
+
+namespace {
+using namespace conjkit;
+using namespace std::chrono_literals;
+namespace tr = trajectory;
+namespace st = study;
+
+/// @brief Two 1 ms intervals with a centered crossing at 7 ns TAI.
+/// @param id The primary follows the y axis. The secondary crosses it at 12 km/s.
+/// @return An owned native product with independent position variance 0.5 m² per axis.
+st::Product product(unsigned id) {
+    st::ProductMetadata p;
+    p.id = id;
+    p.revision = 1;
+    p.created = p.received = Instant{-2'000'000};
+    p.expires = Instant{2'000'000};
+    p.trusted = true;
+    p.error = schedule::ErrorBounds{0., 0.};
+    p.conditioning = "independent";
+    tr::NativeProduct track;
+    track.object_id = id == 1 ? "A" : "B";
+    p.source = digest::sha256(track.object_id);
+    track.created = p.created;
+    auto& segment = track.segments.emplace_back();
+    segment.frame = tr::Frame::gcrf;
+    segment.profile = tr::Profile::cubic;
+    const double speed = id == 1 ? 0. : 12000.;
+    for (int i : {-1, 0, 1}) {
+        const Instant epoch{7 + i * 1'000'000};
+        segment.samples.push_back(
+            {epoch, {{7.e6 + speed * i / 1000., 7.5 * i, 0.}, {speed, 7500., 0.}}});
+        auto& cov = segment.covariances.emplace_back(tr::NativeCovariance{epoch, segment.frame});
+        for (int k = 0; k < 3; ++k)
+            cov.matrix_si[k][k] = .5;
+    }
+    return st::Product::from_native(std::move(p), std::move(track)).value();
+}
+} // namespace
+
+/// @brief Check the crossing against the isotropic Gaussian disk and reject ambiguous products.
+/// @return Nonzero if a native input, its ownership or its declared source was mishandled.
+int main() {
+    static_assert(!std::is_default_constructible_v<st::Product>);
+    static_assert(std::is_same_v<st::Product::Input, std::variant<io::Oem, tr::NativeProduct>>);
+    static_assert(
+        std::is_same_v<decltype(std::declval<st::Product&>().input()), const st::Product::Input&>);
+    st::Campaign c;
+    c.catalog = {product(1), product(2)};
+    c.scenarios = {{"coast"}};
+    c.protected_id = 1;
+    c.cutoff = Instant{-1'500'000};
+    c.window = {Instant{-999'993}, Instant{1'000'007}, tr::Frame::gcrf, 1ms};
+    c.radius_m = 1.;
+    c.screen_m = 5.;
+    c.refinement = {1.e-7, 40, 8191};
+    c.dependence = st::Dependence::independent;
+    using M = methods::Method;
+    st::PreparationIssue issue;
+    auto prepare = [&] {
+        return st::prepare(
+            {c, {{{M::ephemeris_pc_evaluate}, true, {.max_step_s = 5.e-6}}, {{M::disk}}}}, &issue);
+    };
+    auto& first = c.catalog.front();
+    CHECK(first.object_id() == "A" && std::holds_alternative<tr::NativeProduct>(first.input()));
+    auto altered = std::get<tr::NativeProduct>(first.input());
+    altered.created = Instant{-3'000'000};
+    CHECK(st::Product::from_native(first, altered) ==
+          std::unexpected(st::Error::unavailable_revision));
+    altered.object_id.clear();
+    CHECK(st::Product::from_native(first, altered, &issue) ==
+          std::unexpected(st::Error::invalid_inventory));
+    CHECK(issue.input == "object_id" && issue.object == first.id && issue.reason &&
+          st::error_name(*issue.reason) == "invalid_inventory");
+    first.created = Instant{-3'000'000};
+    const auto inconsistent = prepare();
+    CHECK(inconsistent == std::unexpected(st::Error::unavailable_revision));
+    CHECK(!inconsistent && issue.reason == inconsistent.error() && issue.object == first.id &&
+          issue.epoch == Instant{-2'000'000} && issue.input == "native.created");
+    first.created = first.received;
+    first.received = Instant{c.cutoff.tai_ns + 1};
+    CHECK(prepare() == std::unexpected(st::Error::unavailable_revision));
+    CHECK(issue.reason == st::Error::unavailable_revision && issue.object == first.id &&
+          issue.epoch == first.received && issue.input == "received");
+    first.received = first.created;
+    const auto frozen = prepare();
+    CHECK(frozen && frozen->duties().size() == 1);
+    CHECK(!issue.reason && issue.input.empty() && !issue.object && !issue.epoch);
+    c.catalog.clear();
+    if (!frozen) return finish();
+    st::Workspace w;
+    const auto result = st::execute(*frozen, w);
+    CHECK(result && result->complete() && result->rows.size() == 2);
+    if (!result || result->rows.size() != 2) return finish();
+    const auto& rate = result->rows[0];
+    const auto& plane = result->rows[1];
+    const double center = -std::expm1(-.5);
+    CHECK(rate.intervals == 2 && rate.measurement() &&
+          std::abs(std::get<st::ExpectedEntryCount>(*rate.measurement()).value - center) <= 1.e-6);
+    CHECK(plane.visit == 0 && plane.disk_point() &&
+          std::abs(plane.disk_point()->probability.value - center) <= center * 1.e-12);
+    return finish();
+}

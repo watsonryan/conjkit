@@ -1,0 +1,99 @@
+## @file domains.cmake
+# @brief Declare ground components from leaf kernels to application services.
+# @author Watson
+
+# Independent numerical kernels and statistics.
+conjkit_ground_component(encounter screening/encounter/encounter.cpp)
+conjkit_ground_component(pc probability/planar/pc.cpp)
+conjkit_ground_component(screen screening/refinement/screen.cpp)
+conjkit_ground_component(sampling probability/monte_carlo/sampling.cpp)
+conjkit_ground_component(assessment assessment/policy/assessment.cpp)
+conjkit_ground_component(elrod probability/planar/elrod.cpp conjkit::pc)
+conjkit_ground_component(diagnostics probability/planar/diagnostics.cpp conjkit::encounter conjkit::pc)
+conjkit_ground_component(foster probability/planar/foster.cpp conjkit::pc)
+conjkit_ground_component(scaling probability/planar/scaling.cpp conjkit::pc)
+conjkit_ground_component(methods probability/methods.cpp conjkit::pc conjkit::elrod conjkit::foster conjkit::sampling conjkit::scaling)
+conjkit_ground_component(rates probability/orbital/rates.cpp)
+conjkit_ground_component(credibility probability/uncertainty/credibility.cpp conjkit::rates)
+conjkit_ground_component(orbital_sampling probability/monte_carlo/orbital_sampling.cpp conjkit::sampling)
+conjkit_ground_component(hall probability/orbital/hall.cpp conjkit::rates conjkit::pc)
+conjkit_ground_component(sdmc probability/monte_carlo/sdmc.cpp conjkit::orbital_sampling)
+conjkit_ground_component(simulation probability/monte_carlo/simulation.cpp conjkit::sdmc)
+
+# Geometry, fixed-frame screening and candidate comparisons.
+conjkit_ground_component(refine screening/refinement/refine.cpp conjkit::screen)
+conjkit_ground_component(fleet screening/fleet/fleet.cpp conjkit::screen)
+conjkit_ground_component(schedule screening/refinement/schedule.cpp conjkit::refine)
+conjkit_ground_component(index screening/indexing/index.cpp conjkit::fleet conjkit::schedule)
+conjkit_ground_component(rescreen screening/fleet/rescreen.cpp conjkit::index)
+conjkit_ground_component(dispersion screening/fleet/dispersion.cpp conjkit::rescreen)
+
+# Identity, uncertainty, selection and assessment.
+conjkit_ground_component(digest core/digest.cpp)
+conjkit_ground_component(manifest assessment/evidence/manifest.cpp conjkit::digest)
+conjkit_ground_component(uncertainty probability/uncertainty/uncertainty.cpp conjkit::pc conjkit::encounter conjkit::rates conjkit::foster)
+conjkit_ground_component(conditional probability/uncertainty/conditional.cpp conjkit::uncertainty conjkit::digest)
+conjkit_ground_component(sequence probability/sequence.cpp conjkit::rates conjkit::sampling conjkit::digest)
+conjkit_ground_component(evidence assessment/evidence/evidence.cpp conjkit::assessment conjkit::sequence)
+conjkit_ground_component(bfmc probability/monte_carlo/bfmc.cpp conjkit::sequence)
+conjkit_ground_component(history assessment/reporting/history.cpp conjkit::reporting)
+conjkit_ground_component(audit assessment/evidence/audit.cpp conjkit::assessment conjkit::digest conjkit::evidence)
+
+# Trajectory normalization, catalog screening and partitioned work.
+add_subdirectory(io)
+list(APPEND conjkit_install conjkit_io)
+conjkit_ground_component(trajectory trajectory/normalization.cpp conjkit::digest)
+target_sources(conjkit_trajectory
+  PRIVATE trajectory/transition.cpp trajectory/interpolation.cpp
+  PUBLIC FILE_SET HEADERS BASE_DIRS trajectory/include FILES
+    trajectory/include/conjkit/trajectory/states.hpp
+    trajectory/include/conjkit/trajectory/covariance.hpp)
+add_library(conjkit_oem_trajectory STATIC io/src/oem_trajectory.cpp)
+add_library(conjkit::oem_trajectory ALIAS conjkit_oem_trajectory)
+set_target_properties(conjkit_oem_trajectory PROPERTIES EXPORT_NAME oem_trajectory)
+target_sources(conjkit_oem_trajectory PUBLIC FILE_SET HEADERS BASE_DIRS io/include
+               FILES io/include/conjkit/io/trajectory.hpp)
+target_link_libraries(conjkit_oem_trajectory PUBLIC conjkit::trajectory conjkit::io)
+conjkit_configure_target(conjkit_oem_trajectory)
+list(APPEND conjkit_install conjkit_oem_trajectory)
+if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
+  add_executable(test_native_client examples/native_trajectories/trajectory.cpp)
+  target_link_libraries(test_native_client PRIVATE conjkit::trajectory)
+  conjkit_configure_target(test_native_client)
+  add_test(NAME trajectory.native_client COMMAND test_native_client)
+endif()
+
+conjkit_ground_component(orbital_fleet screening/fleet/orbital_fleet.cpp conjkit::index conjkit::oem_trajectory)
+target_sources(conjkit_orbital_fleet PRIVATE screening/fleet/visit_minimum.cpp screening/fleet/tiles.cpp
+               PUBLIC FILE_SET HEADERS BASE_DIRS screening/include FILES screening/include/conjkit/tiles.hpp)
+conjkit_ground_component(ephemeris screening/refinement/ephemeris.cpp conjkit::io conjkit::refine conjkit::trajectory)
+if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
+  target_link_libraries(test_ephemeris PRIVATE conjkit::oem_trajectory)
+endif()
+conjkit_ground_component(shards screening/indexing/shards.cpp conjkit::index conjkit::digest)
+conjkit_ground_component(orbital_shards screening/indexing/orbital_shards.cpp conjkit::orbital_fleet conjkit::shards)
+conjkit_ground_component(orbital_rescreen screening/fleet/orbital_rescreen.cpp conjkit::orbital_shards conjkit::manifest)
+
+# Composite estimators and reporting from decoded products.
+conjkit_ground_component(analysis study/analysis.cpp conjkit::io conjkit::encounter conjkit::pc conjkit::reporting)
+conjkit_ground_component(ephemeris_pc probability/orbital/ephemeris_pc.cpp conjkit::rates conjkit::encounter conjkit::uncertainty
+                         conjkit::bfmc conjkit::hall conjkit::oem_trajectory)
+conjkit_ground_component(multistep probability/multistep.cpp conjkit::hall conjkit::simulation conjkit::encounter
+                         conjkit::bfmc conjkit::io conjkit::uncertainty)
+
+# Application services depend on numerical and evidence contracts.
+conjkit_ground_component(ground study/ground.cpp conjkit::orbital_rescreen conjkit::multistep conjkit::analysis
+                         conjkit::history conjkit::audit)
+conjkit_ground_component(study study/preparation.cpp conjkit::orbital_fleet conjkit::ephemeris_pc conjkit::methods
+                         conjkit::multistep conjkit::diagnostics conjkit::credibility conjkit::evidence)
+target_sources(conjkit_study PRIVATE study/adapters.cpp study/comparison.cpp
+               study/execution.cpp
+               PUBLIC FILE_SET HEADERS BASE_DIRS study/include FILES study/include/conjkit/adapters.hpp)
+
+# Convenience targets add no object code or dependencies to the individual kernels.
+conjkit_domain(probability conjkit::methods conjkit::diagnostics conjkit::multistep
+               conjkit::ephemeris_pc conjkit::credibility conjkit::conditional)
+target_sources(conjkit_probability INTERFACE FILE_SET HEADERS BASE_DIRS probability/include
+               FILES probability/include/conjkit/probability.hpp)
+conjkit_domain(screening conjkit::rescreen conjkit::ephemeris conjkit::orbital_rescreen
+               conjkit::dispersion)
