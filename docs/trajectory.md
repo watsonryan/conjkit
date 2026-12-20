@@ -4,8 +4,9 @@
 
 # Shared trajectory domain
 
-[`trajectory::normalize`](../trajectory/include/conjkit/trajectory.hpp) puts native
-trajectories and Orbit Ephemeris Messages (OEMs) on a common TAI grid.
+[`trajectory::normalize`](../trajectory/include/conjkit/trajectory.hpp) puts
+native SI samples on a common TAI grid. The [OEM adapter](#oem-and-mixed-inputs)
+adds support for Orbit Ephemeris Messages (OEMs) and mixed catalogs.
 Reuse the ledger for [geometry](ephemeris.md) and [entry rates](ephemeris_pc.md)
 to preserve the same original sample brackets.
 
@@ -172,15 +173,16 @@ can establish compatibility for diagnostic counts. Full covariance
 verification requires a declared conditioning history and a jump model.
 `delta_checked` records the separate kinematic check.
 
-For a modeled impulse, provide the state Jacobian J, execution mapping G,
+To check an impulse, provide the state Jacobian J, execution mapping G,
 execution covariance Q and the full cross covariance C of state and
 execution error. Supply a zero C explicitly when justified. The joint
 matrix with diagonal blocks P⁻ and Q and upper off-diagonal block C, as
 well as each one-sided covariance, must be positive semidefinite. Checks
 use outward Schur elimination with an exact signed-minor fallback for
-uncertain pivots, including singular inputs. Prediction uses the full
-matrix product [J G] Cov(state, error) [J G]ᵀ. The position rows of J
-must be the original position coordinates and those of G must vanish.
+uncertain pivots, including singular inputs. The ledger compares the supplied
+post-impulse covariance with [J G] Cov(state, error) [J G]ᵀ. It leaves the
+supplied states and covariances unchanged. The position rows of J must
+be the original position coordinates and those of G must vanish.
 
 `Boundary::allowance` contains combined absolute allowances for declared
 source precision and transformation error. Derive them in the common

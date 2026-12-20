@@ -197,10 +197,11 @@ struct Report {
  * @param secondary Second object's inertial samples.
  * @param window Positive-duration TAI study window.
  * @param radius_m Combined hard-body radius in meters.
- * @param independent Explicit declaration that position errors are independent at each time.
+ * @param independent Declare the two objects' errors independent at each time.
  * @param options Source spacing, model assumptions and work limits.
  * @return Ordered report retaining gaps and numerical faults, or a structural fault.
- * @note The mean follows Hermite cubics. The default requires full state covariances.
+ * @note By default the mean follows Hermite cubics and both tracks need full state
+ *       covariances. Orbital mode uses five-knot interpolation for the mean.
  *       Select Transport::position_only only when all used covariances are position marginals.
  *       This assumes linear covariance and deterministic conditional velocity at each position.
  */

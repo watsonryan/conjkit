@@ -56,12 +56,16 @@ Transform each position covariance by congruence. Given an optional inertial
 cross-covariance X, form the relative covariance C = C₁ + C₂ − X − Xᵀ.
 An explicit `encounter::Independent{}` sets X to zero. A missing dependence
 choice returns `missing_dependence`. Check the individual matrices, the
-joint six-dimensional matrix, and the result using
-Cholesky on unit-variance coordinates. Normalized pivots at or below 64 binary64
-machine epsilons fail. This rejects some nearly singular valid cases. No implicit
-clipping or covariance repair occurs. Scaling a nonzero covariance entry
-to zero or encountering a subnormal variance raises a numerical range
-error. Products at those scales can lose significant bits before summation.
+joint six-dimensional matrix and the result using Cholesky on
+unit-variance coordinates. By default, normalized pivots at or below
+64 binary64 machine epsilons fail. This rejects some nearly singular
+valid cases. For methods that [condition the projected plane](pc.md#fixed-order-and-covariance-policy),
+`encounter::Limits::allow_semidefinite` also accepts exact zero pivots
+with zero remaining column. A zero variance requires its entire row and
+column to be zero. Projection itself never clips eigenvalues.
+Scaling a nonzero covariance entry to zero or encountering a subnormal
+variance raises a numerical range error. Products at those scales can
+lose significant bits before summation.
 For nearly radial motion, the RTN basis check fails if the squared sine
 of the angle between position and velocity is at most one binary64
 epsilon or if the orthogonality error exceeds 64 epsilons.

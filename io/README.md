@@ -49,7 +49,8 @@ The policy is bound to the evidence. It does not relax revision checks.
 
 ### Pinned decoder comparison
 
-In the [decoder comparison](tests/decoder_diff.py) against `141560e`,
+In the [archived SI decoder comparison](../docs/verification/141560e.md#r05--si-decoding-and-identity)
+against `141560e`,
 seven of 636 Cartesian fields changed by one binary64 step across
 53 CDMs. Those changes affected 19 selected values. All 159 calls
 retained their adoption codes, review status, reason flags and decisions
@@ -71,9 +72,11 @@ from the original source. That control reproduced every revised trace.
 | 46 | 2 X | `415907901afea376` | `415907901afea377` | plane, reduced | plane, reduced | plane, reduced, integrated |
 | 50 | 2 Y | `c147e4384385fad2` | `c147e4384385fad3` | plane, reduced | plane, reduced | plane, reduced, integrated |
 
-Use the two validation builds and the original handoff and CDM directory.
-Keep the frozen binary as a separate validation input. The last argument
-must be a fresh directory.
+To repeat the [comparison](tests/decoder_diff.py), use the frozen
+`141560e` driver in `BASE_HOST`, the decoder revision's driver in `HOST`
+and the original handoff and CDM directory. Substituting a newer driver
+also tests later changes to covariance handling and method selection.
+The last argument must be a fresh directory.
 
 ```sh
 python3 -B io/tests/decoder_diff.py "$BASE_HOST/conjkit_orbital" \
@@ -289,6 +292,13 @@ a position-velocity angle with absolute sine at most 10⁻⁸. A rotating-frame
 coordinate derivative would require its own basis derivative. An ITRF
 state cannot be used to infer the inertial RTN basis directly.
 
+`inertial_cartesian` rejects singular covariance by default. When a
+velocity component is explicitly deterministic, pass
+`allow_deterministic = true` to accept its zero row and column. Rotation
+preserves the rank deficiency even if all rotated variances are positive.
+The [multistep selector](../docs/multistep.md) enables this option and
+checks the original RTN velocity terms before attempting orbital methods.
+
 `transport` accepts a Cartesian state and optional Cartesian covariance at
 the exact rotation epoch. R maps source column vectors to target axes. D is
 its derivative per SI second. Position, velocity and covariance follow
@@ -303,7 +313,7 @@ P' = J P Jᵀ
 
 Only rotations about a shared origin are supported. Distinct realized
 frames are required. A bare ITRF label must be resolved by the caller.
-The reader checks proper handedness, row orthogonality within 10⁻¹² and
+`transport` checks proper handedness, row orthogonality within 10⁻¹² and
 the derivative of orthogonality within 10⁻¹³ per second. Source and target
 covariances must be finite and exactly symmetric with positive diagonal.
 Cholesky pivots of the correlation matrix must exceed 10⁻¹². This is a
@@ -323,16 +333,17 @@ translation, realization scale, acceleration or EOP uncertainty transport.
 
 ## Verification
 
-Run the reader and transport tests from the repository root. Omit
+Run the reader, [decimal unit](tests/units.cpp) and transport tests
+from the repository root. Omit
 `CONJKIT_CDM_CORPUS` and the `test_io_corpus` target to use only
-synthetic inputs. The separate [decimal unit checks](tests/units.cpp)
-use the `test_io_units` target and CTest name `f5.units`.
+synthetic inputs.
 
 ```sh
 cmake -S . -B build/io-check -DCMAKE_BUILD_TYPE=Release -DCONJKIT_UBSAN=ON \
   -DCONJKIT_CDM_CORPUS=/path/to/PcTestCaseCDMs
-cmake --build build/io-check --target test_io test_io_transport test_io_corpus --parallel
-ctest --test-dir build/io-check -R '^conjkit[.]io' --output-on-failure
+cmake --build build/io-check --parallel 2 \
+  --target test_io test_io_units test_io_transport test_io_corpus
+ctest --test-dir build/io-check -R '^(conjkit[.]io|f5[.]units$)' --output-on-failure
 ```
 
 [Reader](tests/products.cpp) and [transport](tests/transport.cpp) tests

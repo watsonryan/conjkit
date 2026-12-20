@@ -10,6 +10,8 @@ Hall estimates the number of inward crossings under two-body motion.
 Use `two_dimensional` for a local approximation around one density peak.
 Use `three_dimensional` to integrate rates over a finite window that can
 include several peaks. Both report an expected count, which can exceed one.
+For an entry count along supplied trajectories, use
+[ephemeris integration](ephemeris_pc.md).
 
 Link `conjkit::hall` and include [hall.hpp](../probability/include/conjkit/hall.hpp).
 Supply SI states at one epoch near conjunction. Rotate both position and
@@ -20,24 +22,30 @@ columns. Zero (default) assumes independence.
 ```cpp
 #include <conjkit/hall.hpp>
 #include <cmath>
+#include <cstdio>
 
 namespace h = conjkit::hall;
-h::Encounter e{};
-const double speed = std::sqrt(e.mu_m3_s2 / 7e6);
-e.primary   = {{7e6, 0, 0}, {0,  speed, 0}};
-e.secondary = {{7e6, 0, 0}, {0, -speed, 0}};
-for (int i = 0; i < 6; ++i) {
-    const double variance = i < 3 ? 50. : 1e-5;
-    e.primary_covariance[i][i] = variance;
-    e.secondary_covariance[i][i] = variance;
+int main() {
+    h::Encounter e{};
+    const double speed = std::sqrt(e.mu_m3_s2 / 7e6);
+    e.primary   = {{7e6, 0, 0}, {0,  speed, 0}};
+    e.secondary = {{7e6, 0, 0}, {0, -speed, 0}};
+    for (int i = 0; i < 6; ++i) {
+        const double variance = i < 3 ? 50. : 1e-5;
+        e.primary_covariance[i][i] = variance;
+        e.secondary_covariance[i][i] = variance;
+    }
+    e.radius_m = 5.;
+    const auto applicability = h::assess(e);
+    const auto reduced = h::two_dimensional(e);
+    const auto integrated = h::three_dimensional(e);
+    if (!applicability || !reduced || !integrated) return 1;
+    std::printf("Expected entries, 2D %.8g, 3D %.8g\n",
+                reduced->evidence.nc, integrated->evidence.nc);
 }
-e.radius_m = 5.;
-const auto applicability = h::assess(e);
-const auto reduced = h::two_dimensional(e);
-const auto integrated = h::three_dimensional(e);
 ```
 
-Check each `std::expected`. These circular orbits intersect at the epoch.
+These circular orbits intersect at the epoch.
 With 10 m relative position deviation per axis, both counts approach the
 straight-line disk mass `-std::expm1(-0.125)` ≈ 0.1175031.
 
@@ -59,6 +67,9 @@ uses a floor of \((10^{-4}R)^2\) m² on each independent object's position
 eigenvalues. The sum of the two inverse position covariances has a separate
 floor of \(10^{-12}(10^{-4}R)^2\) m⁻² after conversion from CARA's kilometer
 units. Correlated objects retain the joint overlap calculation.
+Flooring cannot guarantee convergence. In the [overlap regression](../tests/hall.cpp),
+a 10 km combined radius and position variances of 10¹³ m² on all axes
+of both objects give `Error::overlap`.
 
 The [density peak](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Utils/PeakOverlapMD2.m#L37-L49)
 and [3D flux](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Pc3D_Hall.m#L878-L896)
@@ -192,10 +203,12 @@ The selector escalates to 3D. Rows 53 and 54 peak near −1514 and
 ### Reproducing the row 52 peak search
 
 Set `CARA` to the [pinned checkout](https://github.com/nasa/CARA_Analysis_Tools/tree/4d1d54e69f8c425084c6b9dba0ff76ed9201badd).
-Build `conjkit_orbital` and use Python 3.9+, Git and GNU Octave.
+Use Python 3.9+, Git and GNU Octave.
 
 ```sh
-python3 validation/peak_reference.py "$CARA" build/conjkit_orbital
+cmake --preset validation
+cmake --build --preset validation --target conjkit_orbital
+python3 -B validation/peak_reference.py "$CARA" build/presets/validation/conjkit_orbital
 ```
 
 The [verifier](../validation/peak_reference.py) stages verified sources

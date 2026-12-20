@@ -5,17 +5,21 @@
 -->
 # Sample trajectories from orbit determination states
 
-Use `conjkit::astro::make_source` when the samples start as Cartesian states and
-vehicle parameters. It integrates both objects in memory and hands the resulting
-paths to `trajectory_mc::run` for continuous contact screening. If you already
-have realized paths, supply them directly to Conjkit. The adapter adds no gravity
-term, maneuvers or state resets.
+Use this optional C++ adapter when you have Cartesian states, vehicle
+parameters and a force model. `conjkit::astro::make_source` returns a
+callback that integrates both objects for each draw requested by
+`trajectory_mc::run`. Supply every acceleration term, including gravity,
+in the force stack. The adapter applies no maneuvers or state resets.
+
+The CLI and installed Conjkit libraries build independently of this
+adapter. For existing trajectories, use [paired realizations or joint
+error factors](../../docs/advanced_pc.md#contact-over-a-time-window)
+with any maneuver effects already present in the paths.
 
 ## Build
 
-The adapter has a separate CMake project. Conjkit builds and installs independently.
-From the Conjkit source directory, set these paths to an installed Conjkit and
-local copies of the two upstream projects.
+From the Conjkit source directory, set these paths to an installed
+Conjkit package and local copies of the two upstream projects.
 
 ```sh
 cmake -S adapters/astro -B build/astro -DCMAKE_BUILD_TYPE=Release \

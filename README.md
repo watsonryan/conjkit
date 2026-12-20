@@ -11,6 +11,10 @@ conjunction assessment. It reads CSV time series, Orbit Ephemeris Messages
 (OEMs), [Orbit Comprehensive Messages](docs/ocm.md) (OCMs) and Conjunction
 Data Messages (CDMs).
 
+Supply each trajectory with maneuvers already applied. Within each file,
+state epochs must increase strictly across all segments. Conjkit screens
+the interpolated paths over their shared interval.
+
 | Command | Use it to |
 | --- | --- |
 | [`inspect`, `closest`](docs/geometry_cli.md) | Check a trajectory or find the minimum separation without choosing a threshold. |
@@ -24,8 +28,8 @@ Data Messages (CDMs).
 ## Build and run
 
 Use CMake 3.23+, a C++23 toolchain with `std::expected` and IEEE binary64,
-system zlib headers and Python 3.9+ for tests. Run these commands from the repository root
-in a macOS or Linux shell.
+system zlib headers and Python 3.9+ for tests. Run these commands from the
+repository root in a macOS or Linux shell.
 
 ```sh
 cmake --preset cli -DCONJKIT_DEPENDENCIES=FETCH
@@ -49,7 +53,10 @@ conjkit screen examples/screen/A.csv examples/screen/B.csv \
 ```
 
 The objects pass **30 m apart at 5 s** with a relative speed of 100 m/s.
-The 100 m threshold applies to the distance between their centers.
+The 100 m threshold applies to the distance between their centers. For your
+own data, see the [CSV columns, frames and covariance formats](docs/pair_screen.md).
+Use `--start` and `--stop` to request a window. Add `--require-full-coverage`
+to make a clipped window return exit code 4.
 
 ### Compare Pc methods
 
@@ -59,19 +66,20 @@ conjkit pc examples/screen/A.oem examples/screen/B.oem \
   --independent --methods foster,elrod,disk,principal_circle
 ```
 
-The OEMs include covariance. With independent Gaussian errors and a 5 m
+The OEMs include 6×6 state covariance. With independent Gaussian errors and a 5 m
 combined radius, all four methods give **Pc ≈ 0.00169977** for this visit.
 Use local 2D Pc when relative motion is nearly straight and covariance
-changes negligibly during the encounter. Use [`--method auto` or `--methods all`](docs/advanced_pc.md)
-with `conjkit pc` to review method selection and uncertainty.
-Local Pc accepts 3×3 position or 6×6 state covariance. The ephemeris entry
-count in `all` requires 6×6 by default. With position covariance alone,
-the CLI keeps the local results and returns exit code 4.
-Foster, Elrod and principal circle use their respective [CARA covariance
-rules](docs/pair_screen.md) by default. Use `--covariance-policy strict`
-to disable clipping. For synchronized 6×6 ephemerides, `--method ephemeris
---ephemeris-model cara` selects [orbital covariance transport](docs/ephemeris_pc.md)
-along the supplied trajectories.
+changes negligibly during the encounter. A 3×3 position covariance also
+suffices for local Pc. Foster, Elrod and principal circle apply their own
+[CARA covariance rules](docs/pair_screen.md#choose-a-pc-method).
+Use `--covariance-policy strict` to disable clipping.
+
+[`--method auto`](docs/advanced_pc.md#local-selection) selects a local integral.
+`--methods all` adds projected Monte Carlo and the [expected number of inward
+crossings](docs/advanced_pc.md#expected-inward-entries) to the four integrals.
+The count can exceed one. It requires 6×6 covariance on both paths by default.
+For two 3×3 inputs, review the assumptions of `--ephemeris-model position-only`
+before selecting it.
 
 ### Estimate contact over a time window
 
@@ -107,8 +115,10 @@ conjkit benchmark tracss --results fleet-run --reference examples/tracss/synthet
   --covariance-units m2 --out comparison --open
 ```
 
-Expect one match at 30 m with Pc ≈ 0.00169977. The [TraCSS guide](docs/tracss.md)
-covers the separate NOAA dataset, file formats and comparison limits.
+Expect one match at 30 m with Pc ≈ 0.00169977. Both files are clipped
+to **8 seconds of shared coverage** within the requested week.
+[Fleet screening](docs/operator.md#screen-all-pairs) reports local minima.
+The [TraCSS guide](docs/tracss.md) covers the separate NOAA dataset.
 
 ### Compare trajectories
 
@@ -117,18 +127,18 @@ conjkit compare-trajectories examples/screen/A.csv examples/screen/proposed.csv 
   --against examples/screen/catalog --screen-radius-m 100 --compute-pc never
 ```
 
-Supply both trajectories with any maneuvers already applied. Conjkit
-interpolates the supplied states and covariances. It never applies a burn
-or generates the proposed trajectory. In this example the proposed path
-is offset by 2 km, removing a 30 m approach to B and introducing one to C.
+The proposed path is offset by 2 km, removing a 30 m approach to B and introducing one to C.
 Each comparison uses the time interval shared by both paths and the secondary.
 Conjkit checks that both primary ephemerides [identify the same spacecraft](docs/pair_screen.md#spacecraft-identity).
 If either path is a CSV, you make that determination.
 
-`screen`, `pc`, `catalog` and `compare-trajectories` accept `--json` for standard output and `--out NEW_DIR`
-for saved reports. Add `--html` to include the interactive viewer. Exit code 4 means required results are incomplete.
-The [trajectory guide](docs/pair_screen.md) covers CSV columns, frames,
-covariance files, individual radii and coverage gaps.
+### Save and review results
+
+For `screen`, `pc`, `catalog` and `compare-trajectories`, use `--json` for
+standard output or `--out NEW_DIR` to save a report. Add `--html` for the
+offline viewer or `--open` to launch it. **Exit code 4 means required work
+is incomplete.** Inspect the retained results and coverage gaps before
+interpreting an empty event list.
 
 ## Use the installed package
 
@@ -158,10 +168,19 @@ target_link_libraries(my_app PRIVATE conjkit::probability)
 
 ## Verification
 
-At 10⁻¹² relative tolerance, the circular Gaussian integral agrees with
-181 of 181 independent calculations and 3 of 53 archived NASA CARA
-workbook values for forced Pc2D. See the [comparison](docs/coverage.md#planar-comparison),
-[verification record](docs/verification.md) and [known limitations](docs/roadmap.md).
+After configuring the CLI, build the test targets and run the suite.
+
+```sh
+cmake --build --preset cli --parallel 2
+ctest --preset cli
+```
+
+At 10⁻¹² relative tolerance, forced Pc2D agrees with the [independent
+calculation](docs/coverage.md#planar-comparison) on 53/53 CDMs and 128/128
+synthetic cases. It matches 3/53 archived NASA CARA workbook values.
+The separate [orbital selector](docs/coverage.md#orbital-comparison) matches
+32/53 workbook values and 212/212 threshold decisions. See the
+[verification record](docs/verification.md) and [open issues](docs/roadmap.md).
 
 ## License
 

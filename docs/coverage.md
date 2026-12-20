@@ -14,9 +14,10 @@ the workbook on 32/53 values and 212/212 threshold decisions. The
 identifies failures and missing evidence.
 
 The [inventory](method_inventory.md) lists 34 callable C++ adapters and
-21 external reference identifiers. The [CLI](study.md) accepts 11 native
+21 external reference identifiers. [YAML studies](study.md) accept 11 native
 methods across two input profiles. The [study API](study.md#use-the-other-native-study-sources)
-supports five owned source types.
+supports five owned source types. For two trajectories, [`conjkit pc`](advanced_pc.md)
+separates local Pc, contact anywhere in the window and expected entries.
 
 The C++23 ground package implements all methods below. No orbital method
 has flight or operational qualification.
@@ -26,13 +27,14 @@ has flight or operational qualification.
 | [Circular Gaussian integral](pc.md) | Independent disk series, 181/181 | 3/53 forced Pc2D values match the workbook at 10⁻¹² relative tolerance |
 | [Principal-axis rules and diagnostics](pc.md) | Checked order 64, circumscribed and equal-area squares, 181/181 each | Independent geometry comparison 17/17 fields and one invalid covariance rejected |
 | [Foster regions](foster.md) | Circle and both oriented squares, 181/181 each | Separate covariance policy, unnormalized area and tolerance checks |
-| [Elrod](elrod.md) | Paired quadrature, 181/181 | Rotated inputs, tails, reverse factor and opt-in repair |
+| [Elrod](elrod.md) | Paired quadrature, 181/181 | Rotated inputs, tails, reverse factor, CARA variance floor and strict mode |
 | [Hall 2D-Nc](hall.md) | Rayleigh limit, orbital propagation and competing reductions | 26/26 selected and 52/53 forced values match the workbook within 0.1%. On row 52 the two reductions use different density peaks |
 | [Instantaneous 3D flux](rates.md) | Analytical inward speed, conditioning, sphere quadrature and convergence errors | Tests distinguish unresolved tails from physical zero |
 | [Time-integrated rates](rates.md) | Straight passages, split intervals, peak brackets and repeated entries | An expected count can exceed one |
 | [Hall 3D-Nc](hall.md) | Propagated orbital covariance, endpoint peaks, history and integration | 53/53 forced and 3/3 selected against the workbook with independent errors. [With density correlation](verification.md#correlated-3d-counts), 3/3 agree with direct nonlinear integration and 1/3 agree with CARA in Octave within 0.1% |
 | [Ephemeris assessment](ephemeris_pc.md) | Merged OEMs, full covariance, passages, coverage gaps and mesh refinement | 6/6 against independently integrated source rates, 0/6 against rounded historical values |
 | [2D Monte Carlo](sampling.md) | Known probabilities, exact seeded counts, interval inversion and partition checks | Confidence limits depend on the trial model |
+| [Contact over a window](advanced_pc.md#contact-over-a-time-window) | [Joint Gaussian paths](../tests/path_sampling_cli.py) against an analytic normal integral and [paired realizations](../tests/trajectory_mc_cli.py) against known contacts | Counts each draw once. A sampling interval requires independent, identically distributed draws |
 | [3D Kepler Monte Carlo](orbital_sampling.md) | Both Kepler solvers and chord test on 3,000 elliptic passes | 1,451 analytical contacts. Equinoctial first-entry study passes 8/8 published tests |
 | [Simple dynamics Monte Carlo](sdmc.md) | Orbital, rectilinear and position-only dynamics, seeded partitions and central limits | Two-sample consistency 53/53. Precision 5/53 at 524,288 trials. The [long run](#monte-carlo-precision) stopped with 50 passes, one failure and two unfinished cases |
 | [Numerical brute-force simulation](simulation.md) | 200 orbital comparisons, force balances and an independent perturbed trajectory | External high-fidelity simulation equivalence remains unverified |
@@ -112,8 +114,11 @@ native values to within 6.6 × 10⁻¹⁵ relative.
 The [reference selector tests](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/UnitTests/PcMultiStep_UnitTest.m)
 use relative tolerances of 10⁻¹² for the plane and 10⁻³ for both Hall methods.
 The [driver](../validation/orbital.py) assumes independent errors, runs
-automatic selection under the single-entry assumption, then forces each
-analytical stage. It records raw counts and capped estimates separately
+automatic selection under the single-entry assumption, then requests all
+analytical stages. The [forced comparison](../validation/native_trace.md)
+allows zero position–velocity cross blocks. The default [orbital selector](multistep.md)
+stops after the plane for such inputs and requires review.
+The driver records raw counts and capped estimates separately
 and checks the three usage bits, method family, review state and value.
 The workbook flags identify the family only. Native codes are in tenths
 (25 denotes 2.5).

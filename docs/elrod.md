@@ -1,6 +1,6 @@
 <!--
 @file elrod.md
-@brief Integrate paired miss-aligned chords with optional covariance repair.
+@brief Integrate paired miss-aligned chords under the selected covariance policy.
 @author Watson
 -->
 

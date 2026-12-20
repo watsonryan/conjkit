@@ -99,14 +99,19 @@ trusted pins. It cannot authenticate a producer, certify the manifest or
 prove statistical independence, duration coverage or global minimality.
 
 ```cpp
-const auto product = conjkit::bfmc::read(bytes, request);
-if (product) {
-    engines.sample = [sample = product->sample] { return sample; };
+#include <conjkit/bfmc.hpp>
+
+auto load_trials(std::string_view bytes, const conjkit::bfmc::Request& request,
+                 conjkit::sequence::Engines& engines) {
+    auto product = conjkit::bfmc::read(bytes, request);
+    if (product) engines.sample = [sample = product->sample] { return sample; };
+    return product;
 }
 ```
 
-Here `engines` is a fresh `conjkit::sequence::Engines`. Keep the entire
-product for provenance. Its owned scope includes the manifest hash, and
+Use fresh `engines` for each study. Check the result before running the
+selector and keep the entire product for provenance. Its owned scope
+includes the manifest hash, and
 `sample.external` contains the verified product digest. Later mutations
 to the caller's input buffer or request do not affect the result. The
 sequence plan controls whether sampling is attempted. Declare the relative
@@ -133,12 +138,12 @@ supports only the text format above. Native binary dumps, MAT files,
 weighted trials, adaptive studies, aggregated counts, shard merging and
 alternate geometries fall outside this contract.
 
-Run the standalone checks from the repository root.
+Run the reader tests from the repository root.
 
 ```sh
-c++ -std=c++23 -O2 -Icore/include -Iprobability/include -Iscreening/include probability/monte_carlo/bfmc.cpp core/digest.cpp probability/sequence.cpp \
-  probability/monte_carlo/sampling.cpp probability/orbital/rates.cpp tests/bfmc.cpp -o /tmp/conjkit-bfmc-local
-/tmp/conjkit-bfmc-local
+cmake --preset release
+cmake --build --preset release --target test_bfmc
+ctest --preset release -R '^conjkit\.bfmc$'
 ```
 
 The checks cover individual metadata and trial mutations with repinned

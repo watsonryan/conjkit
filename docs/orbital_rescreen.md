@@ -27,9 +27,13 @@ the raw products. The library cannot detect an update omitted from both
 the caller's declared requirements and the manifest.
 
 Use `trajectory::normalize` for the complete nominal and each complete
-replacement catalog. Represent both sides of burns independently. Put
-all shape changes, segment boundaries and state and covariance knots on
-a common timeline. One method is to collect the union of all normalized
+replacement catalog. File inputs require strictly increasing epochs,
+including across segments. For an instantaneous velocity jump at a shared
+epoch, supply [one-sided states in memory](trajectory.md#time-and-support)
+and declare the impulse.
+
+Put all shape changes, segment boundaries and state and covariance knots
+on a common timeline. One method is to collect the union of all normalized
 edges and then pass the additional interior instants through
 `trajectory::Request::splits` when producing the final ledgers.
 Recompute the shape sweeps for these edges. Preserve the original

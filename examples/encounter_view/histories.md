@@ -19,9 +19,15 @@ the principal standard deviations change between revisions.
 
 The archive sets a 20:00 UTC review deadline for TEST-1A. Revision 6
 expires at 17:15 UTC, so the noon report flags a refresh before review.
+At noon only TEST-1A and TEST-3A exceed the Pc cut. All five events
+receive **Escalate** because their latest CDMs have all-zero
+position–velocity blocks. The [velocity check](../../docs/multistep.md)
+flags each plane estimate for review. The queue lists TEST-5A first
+because its deadline is earliest.
 
-After [building the examples](README.md), run these commands from the
-repository root. Use a fresh output directory for each cutoff.
+After [building the viewer and setting `CONJKIT_VIEW`](README.md#try-the-public-example),
+run these commands from the repository root. Use a fresh output directory
+for each cutoff.
 
 ```sh
 python3 -B examples/encounter_view/review.py \

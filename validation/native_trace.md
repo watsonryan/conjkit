@@ -57,6 +57,13 @@ have bit comparisons without an imposed physical error allowance.
 | crossOff | Fresh automatic selector under independent errors |
 | forcedThree | Independent errors, require reduction and integration, disable sampling |
 
+`rawDefault` and `crossOff` use the [default velocity checks](../docs/multistep.md).
+For either object, three zero velocity variances or nine zero position–velocity
+covariances stop selection after the plane. The [trace driver](orbital_trace.hpp)
+sets `VelocityCheck::diagonal` for `forcedThree` and the peak study. This
+retains the variance check while allowing synthetic inputs with independent
+position and velocity errors. Forcing a stage alone leaves both checks active.
+
 Translation along the relative velocity leaves the exact projected mean
 unchanged. Both native disk calls retain compensated geometry. For rows 8 and 46
 the `projection` diagnostic maps engine axes into the native basis, compares
@@ -155,9 +162,10 @@ native and engine calls, attempted stages, flags, search windows, counts,
 probability interpretations, adopted estimates and all four policy cuts.
 Missing fields stay unknown. Window diagnostics describe the intervals and
 work reported by each algorithm. Their differences alone do not measure
-the error in a probability. The native disk rejects a nonpositive covariance
-without repair. Separate engine fields record remediation and eigenvalue
-fallback where exposed.
+the error in a probability. The `rawPlane` and `adjustedPlane` calls use
+`pc::disk`, which requires a positive-definite covariance. The orbital
+selector uses [PcCircle conditioning](../docs/pc.md#fixed-order-and-covariance-policy).
+Separate engine fields record remediation and eigenvalue fallback where exposed.
 
 The `ablation` section begins with an independent Decimal disk integral
 from the SI inputs. It next isolates engine decoding, then replaces the

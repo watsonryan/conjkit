@@ -134,7 +134,7 @@ window choice, covariance model and numerical controls.
 These independent diagnostics use the objectives described in the
 [pinned credibility methods](https://github.com/nasa/CARA_Analysis_Tools/tree/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/CredibilityOfCollision).
 The caller chooses the dimensional model and provides the orbit and
-covariance. The library performs no orbit fitting or covariance repair.
+covariance. These credibility calculations neither fit an orbit nor repair covariance.
 The comparisons below test the specified objectives. They do not qualify
 the methods for flight or establish operational decision criteria.
 

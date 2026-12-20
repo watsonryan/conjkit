@@ -6,6 +6,11 @@
 
 # Compare supplied trajectories
 
+For a direct comparison against a catalog, use
+[`conjkit compare-trajectories`](../README.md#compare-trajectories).
+Use a study to compare revisions at a fixed receipt cutoff, preserve
+the inputs and methods, and verify results against a reference.
+
 The [C++ comparison](../examples/trajectory_comparison/trajectory_comparison.cpp)
 and [CLI fixture](../tests/study/fixtures/build_cases.py) use the same
 4 ms transfer case. A 10 m shift along the y-axis removes two A–B visits and introduces
@@ -32,6 +37,8 @@ position offset, both B passes share the same transverse error. The
 probability of any overlap is about 0.39347, from 1 − exp(−1/2).
 A crossing on each pass contributes two entries. Adding the two local
 probabilities would double-count almost every overlap.
+To estimate the fraction of trials with at least one contact, use
+[paired trajectories or joint error factors](advanced_pc.md#contact-over-a-time-window).
 
 ## Build the optional application
 
@@ -149,13 +156,13 @@ done
   receipt of the reconstruction. Use a trusted archive to authenticate
   these records.
 * Each reconstruction replaces one object's trajectory for a command
-  executed by the start of the prediction window. It excludes unflown parent changes. Separate measurements do
-  not imply a joint reconstruction.
+  executed by the start of the prediction window. It excludes unflown
+  parent changes. Separate measurements do not imply a joint reconstruction.
 
 ## Use the other native study sources
 
 YAML exposes `Plane` and `Campaign`. The [C++ study API](../study/include/conjkit/study.hpp)
-also accept three other `StudySpec` alternatives.
+accepts three additional `StudySpec` alternatives.
 
 | Source | Use |
 |---|---|
@@ -234,6 +241,9 @@ target_link_libraries(my_client PRIVATE conjkit::study)
 
 1. Pass [native or OEM products](trajectory.md) to [`study::prepare`](../study/include/conjkit/study.hpp)
    through `StudySpec`. Use a separate `Workspace` for each concurrent run.
+   Each replacement must match the baseline catalog ID and `object_id()`.
+   Increase its revision, change the source digest and keep creation and
+   receipt times at or after those of the product it replaces.
 2. For independent coverage, populate `Campaign::required_executions`
    before preparation. Pin the protected object, cutoff, window, baseline
    revisions and digests. Include each alternative's parent, history digest
@@ -272,13 +282,15 @@ and maximum integration step. The fixture uses TAI − UTC = 37 s. Keep screenin
 hard-body radii distinct. The rate model requires independent errors.
 Request a full-window count even for pairs with no geometric visits.
 
-Each synthetic product sample can supply a symmetric `covariance_si`
+Supply at least two samples in strictly increasing UTC order, including
+both ends of `support_utc`. Each can supply a symmetric `covariance_si`
 matrix with either three position coordinates or six state coordinates
 in Cartesian position then velocity order. Both support local Pc.
 The study's sampled entry model needs 6×6 at both ends of each bracket.
 A 3×3 input leaves the count null with status `missing_velocity_covariance`.
 The affected segments record `covariance_mismatch` as two flags in primary,
-secondary order. Missing covariance altogether gives `missing_covariance`.
+secondary order. Missing covariance gives `missing_covariance`. The reader
+keeps gaps explicit even when a later sample includes a matrix.
 
 ## Inspect a published directory
 

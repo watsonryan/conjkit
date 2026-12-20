@@ -12,18 +12,12 @@ the omission. Exhaustive replay identifies the affected range for retry.
 
 The default CTest case uses 32 objects. `--stress` uses 4,096. Both link
 the installed `conjkit::manifest`, `conjkit::shards` and `conjkit::audit`
-libraries. Run from the repository root with a single-configuration
-CMake generator.
+libraries. After [building the examples](../examples/README.md), run
+these commands from the repository root.
 
 ```sh
-cmake -S . -B build/study -DCMAKE_BUILD_TYPE=Release
-cmake --build build/study --parallel
-cmake --install build/study --prefix "$PWD/build/study/prefix"
-cmake -S tests/consumer -B build/study/consumer -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_PREFIX_PATH="$PWD/build/study/prefix"
-cmake --build build/study/consumer --target replay_study
-build/study/consumer/replay_study
-build/study/consumer/replay_study --stress
+build/examples/bin/replay_study
+build/examples/bin/replay_study --stress
 ```
 
 ## Known contacts

@@ -52,8 +52,9 @@ case. Select a single encounter before running the comparison.
 
 - Updates sort by UTC creation time. Equal times make the sequence ambiguous.
   For analysis by receipt time, see [provider replay](history.md).
-- The originator and both objects' ordered catalog, designator and
-  international designator must agree. The span from earliest to latest
+- Each revision must preserve the originator and object order. Catalog,
+  designator and international designator must match exactly for each
+  object, including any leading zeros. The span from earliest to latest
   reported TCA must fit `--max-tca-shift-s` (default 60 seconds). These
   checks cannot distinguish encounters that share the same identifiers
   and close TCAs.
@@ -83,11 +84,13 @@ conjkit history --predictions predictions.yaml --out forecast --html
 Pair paths resolve relative to the manifest. Each pair YAML supplies its
 own ephemerides, screening radius, maximum sample gap, physical radii and
 Pc settings. Keep the same ordered object IDs in all revisions. The
-command checks OEM and OCM source IDs even when a YAML label overrides a
-name. It also checks catalog and international designators across revisions.
+command checks the original OEM and OCM IDs even when a YAML label overrides
+a name. It resolves catalog and international designators across the full
+history. A later revision can establish a link missing from an earlier file.
 Matching local IDs from separate catalogs need a shared international
-designator. Set explicit IDs for CSV. If both tracks use elapsed seconds, include
-`origin_utc` alongside `created_utc` and `pair` to anchor zero elapsed time.
+designator. Set explicit IDs for CSV. Include `origin_utc` alongside
+`created_utc` and `pair` to anchor zero elapsed time for `t_s` tracks.
+Omit `origin_utc` for absolute epochs.
 
 For overlapping inputs, the row includes the full pair `screen` with
 coverage, visits and Pc diagnostics. Disjoint inputs produce a `no_overlap`
@@ -100,8 +103,9 @@ includes the outer bounds of all retained minimum brackets.
 
 `--json` prints ordered `rows`. CDM rows include UTC labels, SI states, RTN covariance
 matrices and position standard deviations in radial, transverse and normal
-order. A missing Pc is `null`. A reported zero stays zero. Exact provider
-tokens remain available even when a value exceeds binary64 range.
+order. A missing Pc is `null`. A reported zero stays zero. If a nonzero
+probability rounds to zero in binary64, `provider_pc` and `pc_difference`
+are `null`. Read `provider_pc_token` for the original value.
 
 `--out NEW_DIR` writes `cdm.json` and `cdm.csv` or `history.json` and
 `history.csv`, plus checksums. Add `--html` for a local report or `--open`

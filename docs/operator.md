@@ -33,11 +33,16 @@ conjkit fleet tracks --screen-radius-m 100 --combined-radius-m 5 \
   --independent --jobs 2 --progress --out all-pairs --html
 ```
 
-`fleet` reads CSV, OEM and [KVN OCM](ocm.md) files recursively. Keep the
-input directory separate from previous results and reference files. A CSV
-uses its filename stem as the object ID. Put a separate covariance series
-for `A.csv` in `A_cov.csv` in the same directory. Use one time convention
-and one inertial frame throughout. Each trajectory of the
+`fleet` reads CSV, OEM and [KVN OCM](ocm.md) files recursively. Extract
+archives first and supply at least two trajectories. Keep reports and
+reference files outside the input directory. Broken links and directory
+symlinks stop the run with exit 3.
+
+A CSV uses its filename stem as the object ID. For `A.csv`, `A.oem` or
+a single-segment `A.ocm` without embedded covariance, put any [separate
+covariance series](pair_screen.md#trajectories-and-covariance) in `A_cov.csv`
+in the same directory. Use one time convention and one inertial frame
+throughout. Each trajectory of the
 [same spacecraft](pair_screen.md#spacecraft-identity) is screened against
 other spacecraft. Alternatives never screen against each other. CSVs with
 the same stem in separate directories count as alternatives. If distinct
@@ -48,33 +53,41 @@ decimal table keys and OCM IDs without a catalog name ignore leading zeros.
 If that would give two distinct spacecraft the same table key, the run
 stops before screening.
 
-With `--volumes`, list every ID admitted to screening. Give a primary
-three positive [half widths](tracss.md#screen-the-ephemerides) in km.
-Leave all three blank for a secondary-only object. A pair needs at least
-one primary. An omitted row stops the run with exit 2. Each half width
-must cover the combined known radii of the primary and its largest partner.
-With `--radii`, supply a radius for every admitted ID. With `--volumes`,
-the radius column may be blank unless Pc is required.
+For physical radii, choose one source for the fleet.
 
-The default screen radius is 10 km. Each event is a local minimum inside
-the volume. A pair already inside at the window boundary with its minimum
+| Option | Radius in meters |
+| --- | --- |
+| `--radius-m` | Same radius for each object. The combined radius is twice this value. |
+| `--combined-radius-m` | Same combined radius for every pair. |
+| `--radii` | [YAML catalog](pair_screen.md#save-a-configuration) with one radius per admitted ID. |
+| `--volumes` | [CSV table](tracss.md#screen-the-ephemerides) with each object's radius and screening half widths. Radii may be blank unless Pc is required. |
+
+With `--volumes`, list every ID admitted to screening. Give each primary
+three positive half widths in km. Leave all three blank for a secondary-only
+object. Each pair needs at least one primary. An omitted row stops the run
+with exit 2. Each half width must cover the combined known radii of the
+primary and its largest partner. Omit `--screen-radius-m` for this mode.
+
+The default spherical screen radius is 10 km. Each event is a local minimum
+inside the volume. A pair already inside at the window boundary with its minimum
 outside the window does not count. For contact anywhere in a time interval,
 use `screen`. Optionally set `--start`, `--stop` and `--require-full-coverage`.
-By default each pair uses its available overlap. `pairs` counts trajectory
-pairs with positive-duration overlap. `no_overlap_pairs` counts otherwise
-eligible pairs that share no interval, including those touching at one
-epoch. These missing intervals, interior gaps, unresolved minima and
-missing required Pc produce exit 4. Resolved events remain available.
+By default each pair uses its available overlap. `pairs` counts eligible
+file pairs with positive-duration overlap. `no_overlap_pairs` counts
+eligible file pairs that share no interval, including those touching at one
+epoch. Both counts exclude same-object alternatives and pairs of secondary-only
+objects. The run returns exit 4 for zero overlapping pairs, any disjoint pair,
+interior gaps, unresolved minima or missing required Pc. Resolved events
+remain available.
 
 `clipped` and `outside_window` count trajectories that cover only part
 of the request or none of it. Either condition produces exit 4 with
-`--require-full-coverage`. The TraCSS age filter excludes expired files
-before screening. `excluded_od_age` counts those files.
+`--require-full-coverage`. `excluded_od_age` counts files rejected by the
+[TraCSS age filter](tracss.md#screen-the-ephemerides) before screening.
 
-Use `--radius-m` for the same physical radius per object, `--combined-radius-m`
-for a pair or `--radii` for a [YAML catalog](pair_screen.md). Set `--independent`
-only when the object errors can be treated as independent. Use
-`--compute-pc required` to require an estimate for every event.
+Set `--independent` only when the object errors can be treated as independent.
+With radii and independence specified, use `--compute-pc required` to require
+an estimate for every event.
 
 `fleet.json` reports coverage, costs and the first 100 events. Each line of
 `results.jsonl` holds a full event with source files, both directional flags,
@@ -96,10 +109,10 @@ At an exact sample epoch the report retains that sample's dimension.
 Older rows without dimensions can contain 15 padding zeros after the six
 position entries. Conjkit treats those rows as position only.
 
-`--jobs` limits concurrent search workers. The CLI stores
+`--jobs` limits concurrent search workers to 1–256 (default 1). The CLI stores
 compressed trajectory slices in a temporary file and loads one time tile at
-a time. Reduce `--tile-s` from 600 to reduce the number of simultaneous arcs
-at the cost of duplicating more boundary samples.
+a time. `--tile-s` takes an integer from 1 to 86,400 seconds (default 600).
+Shorter tiles hold fewer simultaneous arcs but duplicate more boundary samples.
 
 See [TraCSS comparisons](tracss.md) for the reference CSV workflow.
 
@@ -131,11 +144,11 @@ catalog:
 
 Use `--config FILE` explicitly. Keys use underscores for option names.
 Command-line values take precedence over the command section, followed
-by applicable `defaults`. Use `compare-trajectories` as the section name
-for path comparisons. Covariance and radii files resolve relative to the
-configuration file, as do screening volume tables. Supply `--out` and
-`--open` on the command line. Set `fleet.independent` and `fleet.radius_m`
-in the fleet section when using those options.
+by applicable `defaults`. Use `compare-trajectories` for path comparisons
+and `benchmark` for `benchmark tracss`. Covariance files, joint factors,
+radii and screening volume tables resolve relative to the configuration file.
+Supply `--out` and `--open` on the command line. Set `independent` and
+`radius_m` in the `fleet` section to apply those options to fleet runs.
 
 A [pair YAML](pair_screen.md#save-a-configuration) owns its trajectories,
 screen and physical assumptions. Conjkit lists skipped science settings
@@ -179,12 +192,14 @@ See [time and coverage](geometry_cli.md#select-the-interval).
 
 ## Inspect a saved report
 
-Add `--out NEW_DIR --html` to `screen`, `pc`, `catalog`,
-`compare-trajectories`, `cdm` or `history`. Use `--open` in place of
+Add `--out NEW_DIR --html` to `screen`, `pc`, `catalog`, `compare-trajectories`,
+`cdm`, `history`, `fleet` or `benchmark tracss`. Use `--open` in place of
 `--html` to launch the system browser after publication. Output directories
 must be new. `render` checks the saved files against their checksums and
 writes a separate `index.html`. It uses the saved results without reading
 the original trajectories. The HTML embeds the data, including object IDs.
+Fleet and benchmark reports show a sample of up to 100 rows. Read
+`results.jsonl` or `comparison.csv` for the full event list.
 
 Select a catalog row or timeline point to review its visits. Drag the
 relative trajectory to rotate it. The slider moves the time cursor on

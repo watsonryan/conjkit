@@ -63,7 +63,8 @@ Each comparison uses the time interval shared by both paths and the secondary.
   --review                     Prioritize unresolved coverage, new visits and missing Pc
   --top N                      Limit console rows only, preserving unresolved evidence
   --jobs N --progress          Bound workers (default 1) and show ETA on stderr
-  A member named B.csv or B.oem may have a B_cov.csv covariance file.
+  Pair B.csv, B.oem or B.ocm with B_cov.csv if there is no embedded covariance.
+  An OCM with a separate covariance file must have exactly one segment.
 )";
     if (command != "screen")
         std::cout << "\n  --screen-radius-m M          Screening radius in meters (default 1000)\n";
@@ -75,7 +76,7 @@ Each comparison uses the time interval shared by both paths and the secondary.
     if (!batch) std::cout << "  --secondary-covariance FILE  Separate covariance CSV for B\n";
     std::cout
         << R"(  --max-gap-s S                Maximum original sample spacing in seconds (default 60)
-  --frame GCRF|EME2000         CSV frame or required OEM frame (CSV default GCRF)
+  --frame GCRF|EME2000         CSV frame or required OEM/OCM frame (CSV default GCRF)
   --independent                Assert independent Gaussian errors for local plane Pc
   --covariance-policy POLICY   cara (method defaults) or strict (disable remediation)
   --start TIME --stop TIME     Requested interval in UTC or shared elapsed seconds
@@ -98,7 +99,8 @@ Each comparison uses the time interval shared by both paths and the secondary.
 
 Input: OEM 2.0 KVN/XML, OCM 3.0 KVN or CSV t_s,x_m,y_m,z_m[,vx_mps,vy_mps,vz_mps].
 Use a shared elapsed origin or replace t_s with tai_ns or utc for absolute time.
-To mix CSV and OEM, use absolute epochs and matching inertial axes.
+Use strictly increasing state epochs across segments. To mix CSV with OEM or OCM,
+use absolute epochs and matching inertial axes.
 Local 2D Pc needs both radii, velocities, covariance support and --independent.
 Only the overlap is screened. Exit 4 indicates missing or unresolved required work.
 )";

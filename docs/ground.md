@@ -16,16 +16,14 @@ To compare propagated paths alone, use the [study interface](study.md).
 
 ## Run the installed example
 
-From the source directory, use a fresh Release installation.
+After [installing the host libraries](../README.md#use-the-installed-package),
+build the example from the source directory.
 
 ```sh
-cmake -S . -B build/demo -DCMAKE_BUILD_TYPE=Release
-cmake --build build/demo --parallel
-cmake --install build/demo --prefix "$PWD/build/demo/prefix"
-cmake -S tests/consumer -B build/client -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_PREFIX_PATH="$PWD/build/demo/prefix"
-cmake --build build/client --target ground_replay
-build/client/ground_replay examples/synthetic.cdm
+cmake -S examples -B build/examples -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$PWD/stage"
+cmake --build build/examples --target ground_replay --parallel 2
+build/examples/bin/ground_replay examples/synthetic.cdm
 ```
 
 Use `find_package(conjkit CONFIG REQUIRED)` and link `conjkit::ground`
@@ -61,9 +59,14 @@ assumptions and external workflow records.
    stages (automatic, forced or prevented), integration sample budget,
    planning and post limits, deadline and maximum provider time discrepancy.
    The selector recomputes the plane estimate and retains its trace.
+   `Policy::covariance_policy` defaults to `cara`. The default
+   [velocity check](multistep.md) stops after the plane and requires review
+   if either CDM object has all zero velocity variances or an all-zero
+   position–velocity block. The [synthetic replay](../examples/ground_cases.hpp)
+   sets `velocity_check` to `diagonal` because its model assumes independent
+   position and velocity errors.
    Ground replay requires a selected plane estimate, zero TCA correction
    and no unresolved warnings for readiness. Other methods require review.
-   [Multistep](multistep.md) supports simulation and external sampling.
 5. **Independent evidence.** Bind once with `ground::prepare(request)`
    and call `prepared->scope(event, scenario)` for every duty, including
    non-alerts. Use `ground::scope(request, event, scenario)` for a single

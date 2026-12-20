@@ -23,7 +23,8 @@ For two spheres the **combined hard-body radius** is the sum of their
 radii, here 5 m. Conjkit tests both thresholds over the common interval.
 A 30 m miss enters the screen and leaves 25 m of nominal surface clearance.
 Increasing the screening radius changes which visits are retained.
-The Pc integration uses the physical radius.
+The Pc integration uses the combined hard-body radius. The screening radius
+must be at least that large.
 
 Use [screening windows and catalog controls](operator.md#review-a-catalog)
 to limit the analysis interval, require complete coverage or rank results.
@@ -45,17 +46,20 @@ state and covariance series, before either grid is merged.
   them to SI and preserves segment gaps. The reader accepts more interpolation
   declarations than the [screening model](ephemeris.md#interpolation-model)
   can evaluate. Unsupported spans remain unclassified.
+- **OCM** accepts the [OCM 3.0 KVN subset](ocm.md) with Earth-centered
+  states in GCRF or EME2000. The reader checks any interpolation declaration
+  against cubic Hermite and excludes padding outside the usable interval.
 - **CSV** uses GCRF unless you specify `--frame EME2000`. The first column
   is `t_s` for elapsed SI seconds from a shared epoch, `tai_ns` for integer
   nanoseconds since 1970-01-01 00:00:00 TAI, or `utc` for an ISO timestamp
   such as `2025-01-01T00:00:05Z`. Use up to nine decimal places. Only
-  absolute CSV times can be paired with an OEM. UTC conversion uses the
+  absolute CSV times can be paired with OEM or OCM. UTC conversion uses the
   [pinned offset history](../apps/conjkit/screen_input.cpp) from January 1,
   1972 through June 27, 2027.
 - **Interpolation** uses cubic Hermite for position and velocity samples,
-  and straight chords for positions alone. Each CSV represents one continuous
-  arc. Split at discontinuities such as an impulsive burn. The input paths
-  must already include any maneuvers.
+  and straight chords for positions alone. Each state CSV needs at least two
+  samples on one continuous arc. Split at discontinuities such as an impulsive
+  burn. The input paths must already include any maneuvers.
 
 Use one of these headers in a [state CSV](../examples/screen/A.csv).
 Lines beginning with `#` are comments.
@@ -65,11 +69,12 @@ t_s,x_m,y_m,z_m
 t_s,x_m,y_m,z_m,vx_mps,vy_mps,vz_mps
 ```
 
-For each object, choose one covariance source. Use embedded OEM covariance,
-append covariance columns after the CSV velocities, or supply a [separate
-file](../examples/screen/A_cov.csv) on its own time grid. Its time column
-follows the same convention as the trajectory. Both CSV layouts accept
-either set of covariance columns.
+For each object, choose one covariance source. Use embedded OEM or OCM
+covariance, append columns after the CSV velocities, or supply a [separate
+CSV](../examples/screen/A_cov.csv) on its own time grid. Match elapsed or
+absolute time to the trajectory and keep epochs within its segments. An OCM
+with a separate covariance file must have exactly one segment. Both inline
+and separate CSVs accept either set of covariance columns.
 
 ```text
 t_s,xx_m2,xy_m2,xz_m2,yy_m2,yz_m2,zz_m2
@@ -82,14 +87,18 @@ covariance in X, Y, Z, VX, VY, VZ order. Units are m², m²/s and m²/s²
 for position, cross and velocity blocks. Use covariances expressed in
 the same inertial axes as the states. An unsupported covariance frame
 cannot supply Pc. The screen never infers covariance from the sample spacing.
-Both layouts support local Pc. A six-value row supplies no velocity
-uncertainty. The default [ephemeris entry count](advanced_pc.md#expected-inward-entries)
-requires the 21-value layout or full covariance embedded in each product.
+Both layouts support local Pc. A six-value row leaves velocity uncertainty
+unknown. Use zeros in a 6×6 covariance only for entries assumed to be zero.
+The default [ephemeris entry count](advanced_pc.md#expected-inward-entries)
+requires full 6×6 covariance on both paths. The same guide describes the
+additional sampling requirements for `--ephemeris-model cara` and the
+assumptions for `--ephemeris-model position-only` with two 3×3 inputs.
 
 ## Choose a Pc method
 
-Use `--pc-method` with `screen`, `catalog` or `compare-trajectories`, or `assessment.pc_method` in
-[YAML](../examples/screen/encounter.yaml). The short names and their
+Use `--pc-method` with `screen`, `catalog`, `compare-trajectories` or
+[`fleet`](operator.md#screen-all-pairs). In a [pair YAML](../examples/screen/encounter.yaml),
+set `assessment.pc_method`. The short names and their
 [registry identifiers](../probability/methods.cpp) select the same kernels.
 
 | Short name | Identifier | Calculation |
@@ -116,9 +125,11 @@ projects their sum into the encounter plane. Supplied velocity covariance
 and cross blocks are checked but do not enter this local integral. The
 command has no model for inter-object correlation.
 
-`screen` and `pc` default to `--covariance-policy cara`. After projection,
-[Foster](foster.md) and [principal_circle](pc.md#fixed-order-and-covariance-policy)
-apply a variance floor of `(1e-4 * combined_radius_m)²`.
+Local methods default to `--covariance-policy cara`. Set the policy on the
+command line or with `covariance_policy` in [`--config`](operator.md#reuse-settings).
+After projection, [Foster](foster.md) and
+[principal_circle](pc.md#fixed-order-and-covariance-policy) apply a
+variance floor of `(1e-4 * combined_radius_m)²`.
 [Elrod](elrod.md) leaves positive-definite planes unchanged. Use
 `--covariance-policy strict` to disable clipping. The native `disk` always
 uses the unmodified plane. A clipped estimate describes a changed Gaussian.
@@ -153,11 +164,12 @@ must allow Pc. See [method selection](advanced_pc.md) for `--method auto`,
 Projected Monte Carlo rows include hits, trials, seed and interval limits.
 Expected entry counts appear in `analysis.ephemeris`. For contact across a
 window use [joint factors or paired draws](advanced_pc.md#contact-over-a-time-window).
-Exit 4 preserves
-available results if a required estimator fails or
-no comparison can be made. With no visits, `no_screening_visit` means
+
+Exit 4 preserves available results if a required estimator fails or a requested
+local comparison has no visits. In that case, `no_screening_visit` means
 the trajectories stayed outside the screen. `incomplete_screen` means
-coverage was insufficient. Neither supplies a zero Pc.
+coverage was insufficient. Neither supplies a zero Pc. An ephemeris-only
+calculation can still integrate the covered window without a local visit.
 
 ## Screen a directory
 
@@ -170,8 +182,9 @@ tracks=examples/screen
 
 Keep primary files outside the secondary directory. Both commands read
 direct children with `.oem`, `.ocm`, `.xml`, `.kvn` or `.csv` extensions in filename
-order. Extensions are case insensitive. The text and JSON reports
-list ignored entries. Completeness covers the selected tracks only.
+order. Extensions are case insensitive. A matching entry must resolve to
+a readable regular file or the run stops with exit 3. The text and JSON
+reports list ignored entries. Completeness covers the selected tracks only.
 Each secondary needs a unique file stem and object ID. The ID comes from
 the OEM `OBJECT_ID`, OCM `OBJECT_DESIGNATOR` or CSV file stem.
 
@@ -181,8 +194,8 @@ must cover every secondary ID, for example
 `objects: [{id: B, radius_m: 3}, {id: C, radius_m: 4}]`.
 For separate covariance series, pass `--primary-covariance FILE` and,
 when applicable, `--proposed-covariance FILE`. A secondary file named
-`B_cov.csv` supplies covariance for `B.csv` or `B.oem`. An unmatched
-series or a second source of covariance is an input error.
+`B_cov.csv` supplies covariance for `B.csv`, `B.oem` or a single-segment
+`B.ocm`. An unmatched series or a second source of covariance is an input error.
 
 ### Spacecraft identity
 
@@ -270,18 +283,19 @@ missing coverage elsewhere. Inspect `complete`, `gaps` and `nominal_contact`.
 These decisions concern the nominal interpolants. No physical motion error
 bounds or operational clearance are implied.
 
-By default the screen covers the available overlap. If a requested boundary
-falls outside it, `full_coverage` is false. With `--require-full-coverage`,
-that clipping also sets `screen_complete` and `complete` to false. A confirmed
-visit or physical contact still stands. Exclusions become `indeterminate`
-because the missing interval could contain a closer approach. A missing
-required Pc alone sets `complete` to false while preserving the geometry.
+By default the screen covers the available overlap. `full_coverage` is false
+if the screen is incomplete or a requested boundary falls outside the overlap.
+With `--require-full-coverage`, clipping also sets `screen_complete` and
+`complete` to false. A confirmed visit or physical contact still stands.
+Exclusions become `indeterminate` because the missing interval could
+contain a closer approach. A missing required Pc alone sets `complete`
+to false while preserving the geometry.
 
 `--out` requires a new directory. `screen.json` includes the settings,
 both object IDs, interval counts and diagnostics. `encounters.csv` contains
 one row per retained candidate. Check the JSON for overall completion.
-`range.svg` shows separation over the
-overlap and, when available, a closer view of the nearest resolved visit.
+`range.svg` shows separation over the overlap and, when available, a closer
+view of the nearest resolved visit.
 `checksums.json` covers these three files. `--json` also prints the full
 result on standard output.
 

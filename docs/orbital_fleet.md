@@ -16,8 +16,10 @@ Link `conjkit::orbital_fleet` and include `<conjkit/orbital_fleet.hpp>`.
 
 1. Call [`trajectory::normalize`](trajectory.md) with versions, pinned time conversion, TAI interval,
    common inertial frame and maximum original spacing. Use `Request::splits`
-   for shape changes or comparison grids. Include burn instants and
-   independently propagated limits on each side. Preserve gaps.
+   for shape changes or comparison grids. Supply trajectories that
+   already include any maneuvers. File inputs require strictly increasing
+   epochs across segments. In-memory C++ products can supply [one-sided
+   states](trajectory.md) at declared boundaries. Preserve gaps.
 2. Give each object a deterministic norm bound and nonzero bound identity.
    Cover every original interval before restriction, including frame,
    observation, interpolation and physical errors. Zero assumes an exact
@@ -33,16 +35,21 @@ Link `conjkit::orbital_fleet` and include `<conjkit/orbital_fleet.hpp>`.
 Compare both traversals for a fixed 1 km sphere with digest `profile_hash`.
 
 ```cpp
-using namespace conjkit;
-const screen::Sphere sphere{1000.};
-std::vector<std::optional<schedule::Sweep>> volumes(
-    ledger.edges().size() - 1, schedule::Sweep{sphere, sphere});
-const orbital_fleet::Plan plan{ledger, volumes, profile_hash, {1e-4, 40, 8191}};
-auto full = orbital_fleet::scan(plan, orbital_fleet::Mode::exhaustive);
-auto indexed = orbital_fleet::scan(plan);
+#include <conjkit/orbital_fleet.hpp>
+#include <utility>
+
+auto compare(const conjkit::trajectory::Ledger& ledger, conjkit::digest::Hash profile_hash) {
+    using namespace conjkit;
+    const screen::Sphere sphere{1000.};
+    std::vector<std::optional<schedule::Sweep>> volumes(
+        ledger.edges().size() - 1, schedule::Sweep{sphere, sphere});
+    const orbital_fleet::Plan plan{ledger, volumes, profile_hash, {1e-4, 40, 8191}};
+    return std::pair{orbital_fleet::scan(plan, orbital_fleet::Mode::exhaustive),
+                     orbital_fleet::scan(plan)};
+}
 ```
 
-Check `std::expected` for structural errors. Allocation and vector length
+Check both `std::expected` results for structural errors. Allocation and vector length
 exceptions can propagate. Use nontrapping binary64, round to nearest,
 gradual underflow and no implicit contraction or reassociation.
 
@@ -63,7 +70,7 @@ total = tested + pruned = outside + hits + unresolved + missing + faults
 A hit proves at least one point on or inside the volume, possibly an
 endpoint. Visits can cross slabs and a slab can hold multiple visits.
 Inspect `detail.visits`, `detail.boundaries`, `detail.cells` and
-`detail.limited` for candidate intervals, burn limits, unresolved geometry
+`detail.limited` for candidate intervals, one-sided limits, unresolved geometry
 and work that stopped at a limit.
 `classified()` requires definite slab contact decisions and a confirmed
 point in every candidate visit. Timing and contact multiplicity can
@@ -217,7 +224,7 @@ m/s⁴. Position, velocity and control budgets of 10⁻⁵ m, 10⁻⁸ m/s and
 120 s spacing. A 3 km out-of-plane offset proves a miss.
 
 ```sh
-cmake -S . -B build/orbital -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-cmake --build build/orbital --target test_orbital_fleet test_schedule test_index
-ctest --test-dir build/orbital --output-on-failure -R '^conjkit\.(orbital_fleet|schedule|index)$'
+cmake --preset release
+cmake --build --preset release --target test_orbital_fleet test_schedule test_index
+ctest --preset release -R '^conjkit\.(orbital_fleet|schedule|index)$'
 ```

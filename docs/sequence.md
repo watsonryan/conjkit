@@ -16,10 +16,12 @@ The [installed rate example](../examples/rate_study.cpp) links a projected disk,
 an analytic time reduction and a finite rate history. For its straight pass
 all three estimates are about 0.393469340287. A constant random position
 offset along each straight path allows at most one entry.
+After [building the examples](../examples/README.md), run these commands
+from the repository root.
 
 ```sh
-build/consumer/rate_study
-build/consumer/rate_study --csv > build/rates.csv
+build/examples/bin/rate_study
+build/examples/bin/rate_study --csv > build/rates.csv
 ```
 
 Use the CSV to inspect the sampled curve, mesh order and refinement changes.
@@ -60,7 +62,11 @@ The trace records each stage's actual domain and which later stage, if
 any, resolved each review issue. A warning about shared covariance survives
 a successful reduction. If the covariance is unusable, the selector skips
 stages that depend on it. An independent sampling engine may still run
-when `engines.independent_sample` is true.
+when `engines.independent_sample` is true. The [velocity covariance
+check](multistep.md) has a separate stop condition. When
+`engines.invalid_velocity_covariance` is true, the selector retains
+available plane evidence for review and skips all later stages,
+including forced sampling.
 
 ## Reading the trace
 

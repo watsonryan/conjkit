@@ -21,16 +21,23 @@ synthetic OCMs and a one-row key. The relative position in meters is
 isotropic position variances sum to 100 m² per axis. For a combined radius
 of 5 m, the [independent calculation](../tests/screen_cli.py) evaluates the
 noncentral chi-square CDF at 0.25 with two degrees of freedom and
-noncentrality 9. The example checks the calculation and report formats.
-Agreement with the official TraCSS data remains unverified.
+noncentrality 9. Expect one match at a 30 m miss distance with local disk
+Pc ≈ 0.00169977. Agreement with the official TraCSS data remains unverified.
+
+The two synthetic files share 8 s of usable coverage. With `--tracss`,
+`fleet.json` and `benchmark.json` report `clipped: 2` and `complete: true`
+for that overlap. Add `--require-full-coverage` to the fleet command to
+require the entire week. Both commands then return exit 4 and retain the match.
 
 ## Screen the ephemerides
 
 Extract the [OCM](ocm.md) files under `ephemerides/`. Keep answer keys and
 reports outside that directory. `--tracss` uses EME2000 and a UTC window
-from noon January 1 to noon January 8, 2025. It retains files whose
-`OD_EPOCH` differs from the start by less than 14 days. Candidate trajectories
-with the same satellite ID each participate against other objects.
+from noon January 1 to noon January 8, 2025. Each OCM must provide
+`OD_EPOCH`. The filter retains files whose epoch differs from the window
+start by strictly less than 14 days in either direction. Each trajectory
+of the [same spacecraft](pair_screen.md#spacecraft-identity) participates
+against other objects.
 
 For the 10 km sphere, the guide specifies a constant 0.5 m hard-body radius
 without saying whether it applies to the pair or each object. This example
@@ -129,8 +136,9 @@ square errors for available measurements, plus the first 100 rows. `complete`
 requires complete fleet coverage under the selected window policy and
 local Pc for every matched event with a reference Pc. Review the
 [coverage counts](operator.md#screen-all-pairs) before interpreting a match.
-The example pair covers only part of the TraCSS week. Check missing and
-extra counts, directional flag disagreements and numerical errors separately.
+A null `no_overlap_pairs` means the saved fleet run predates this count.
+Check missing and extra counts, directional flag disagreements and numerical
+errors separately.
 
 Exit 4 indicates incomplete evidence. Otherwise exit 5 indicates a missing
 or extra event, mismatched screening flags or a Pc threshold crossing.

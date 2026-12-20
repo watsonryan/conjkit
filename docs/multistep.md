@@ -11,15 +11,17 @@ can request Hall calculations or Monte Carlo trials for the same encounter. Insp
 `trace.review`, `trace.adopted` and `trace.pc` together. A selected
 Hall result can be an expected entry count with no probability. If a later
 stage fails, the trace can retain an earlier estimate for diagnosis.
+The [CLI's `pc --method auto`](advanced_pc.md#local-selection) selects
+only among local encounter-plane integrals.
 
 Link `conjkit::multistep` and include [multistep.hpp](../probability/include/conjkit/multistep.hpp).
-The [installed example](../examples/visualization/orbital_study.cpp) runs the default
-selector, then requests both Hall stages to compare estimates. It can
-render the sampled history as a self-contained SVG.
+The [orbital example](../examples/visualization/orbital_study.cpp) runs the default
+selector, then requests both Hall stages to compare estimates. After
+[building the examples](../examples/README.md), run it from the repository root.
 
 ```sh
-build/consumer/orbital_study
-build/consumer/orbital_study --svg > build/crossings.svg
+build/examples/bin/orbital_study
+build/examples/bin/orbital_study --svg > build/crossings.svg
 ```
 
 Supply a `Study` with a common TAI epoch, inertial frame and
@@ -30,7 +32,11 @@ a full inertial cross covariance. The CDM needs a combined HBR and both
 The orbital stages transform all six coordinates. Provider scale factors
 and density comments remain unapplied unless the caller opts in.
 
-The plane uses the [PcCircle covariance policy](pc.md#fixed-order-and-covariance-policy).
+Set `Options::covariance_policy` once for the [PcCircle plane](pc.md#fixed-order-and-covariance-policy),
+Hall stages and Kepler sampling. It defaults to `pc::CovariancePolicy::cara`
+and overrides `orbit.conditioning`. Check `Result::covariance` for the
+computed plane's variance changes.
+
 The default [PcMultiStep velocity check](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/PcMultiStep.m#L967-L1017)
 stops after the plane if either object has three zero velocity variances
 or nine zero position–velocity covariances. The check uses exact zeros in
@@ -47,11 +53,12 @@ checks. Each method still enforces its numerical input requirements.
 ```cpp
 #include <conjkit/multistep.hpp>
 
-// message and offsets are verified inputs from conjkit::io.
-conjkit::multistep::Options options;
-options.orbit.probability = conjkit::rates::Probability::single_entry;
-const auto result = conjkit::multistep::run(
-    message, offsets, conjkit::encounter::Independent{}, options);
+auto analyze(const conjkit::io::Cdm& message, const conjkit::io::OffsetTable& offsets) {
+    conjkit::multistep::Options options;
+    options.orbit.probability = conjkit::rates::Probability::single_entry;
+    return conjkit::multistep::run(
+        message, offsets, conjkit::encounter::Independent{}, options);
+}
 ```
 
 By default, Hall returns only an expected entry count. The example's
@@ -67,16 +74,20 @@ The default correlation is one. Set it explicitly when the physical
 model calls for a different value in [−1, 1].
 
 ```cpp
-auto density = conjkit::multistep::density_from_cdm(message);
-if (!density) return std::unexpected(density.error());
-conjkit::multistep::Options settings;
-settings.density = *density;
-return conjkit::multistep::run(
-    message, offsets, conjkit::encounter::Independent{}, settings);
+#include <conjkit/multistep.hpp>
+
+namespace ms = conjkit::multistep;
+std::expected<ms::Result, ms::Error>
+analyze_density(const conjkit::io::Cdm& message, const conjkit::io::OffsetTable& offsets) {
+    auto density = ms::density_from_cdm(message);
+    if (!density) return std::unexpected(density.error());
+    ms::Options settings;
+    settings.density = *density;
+    return ms::run(message, offsets, conjkit::encounter::Independent{}, settings);
+}
 ```
 
-This example returns `std::expected<conjkit::multistep::Result,
-conjkit::multistep::Error>`. The independence argument declares zero
+The independence argument declares zero
 additional cross covariance. A density model and a nonzero supplied
 cross block cannot both apply. Missing metadata on either object or
 incompatible frames produce an error. To inspect the single response

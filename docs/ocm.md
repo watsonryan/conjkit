@@ -7,18 +7,21 @@
 
 Use a CCSDS OCM 3.0 key-value notation (KVN) file wherever a trajectory command
 takes a file. The first keyword must be `CCSDS_OCM_VERS`. The reader preserves
-leading zeros in `OBJECT_DESIGNATOR`. Run `inspect` to check the usable span,
-interpolation, covariance coverage and optional orbit determination epoch.
+leading zeros in `OBJECT_DESIGNATOR`. Run this example from the repository
+root to check the usable span, covariance coverage and orbit determination
+epoch before screening.
 
 ```sh
-conjkit inspect primary.ocm --json
-conjkit closest primary.ocm secondary.ocm
-conjkit screen primary.ocm secondary.ocm --screen-radius-m 1000 \
+tracks=examples/tracss/tracks
+conjkit inspect "$tracks/001.ocm" --json
+conjkit closest "$tracks/001.ocm" "$tracks/002.ocm"
+conjkit screen "$tracks/001.ocm" "$tracks/002.ocm" --screen-radius-m 1000 \
   --primary-radius-m 2 --secondary-radius-m 3 --independent --json
 ```
 
-The example assumes independent object errors and a 5 m combined hard-body
-radius. Use the radii and error model appropriate for your objects.
+The usable interval runs from 1 to 9 s after `EPOCH_TZERO`. The minimum
+separation is 30 m at 5 s. With independent object errors and a 5 m combined
+hard-body radius, the local disk Pc is about 0.00169977.
 
 ## Supported data
 
@@ -28,8 +31,9 @@ radius. Use the radii and error model appropriate for your objects.
   covers 1972-01-01 through 2027-06-27.
 - Supply Earth-centered `CARTPV` or `CARTPVA` states in GCRF or EME2000. Units
   are km, km/s and km/s². Conjkit uses cubic Hermite interpolation of position
-  and velocity. It checks acceleration fields but does not use them. An explicit
-  interpolation declaration must agree with this model.
+  and velocity for screening. It checks acceleration fields but does not use
+  them. If present, `INTERPOLATION` must be `HERMITE` and
+  `INTERPOLATION_DEGREE` must be `3`.
 - State epochs must increase strictly across all `TRAJ` sections, including
   padding and samples outside the screening window. A repeated epoch is
   invalid even when both states agree. States must already include any maneuvers.
@@ -41,6 +45,8 @@ radius. Use the radii and error model appropriate for your objects.
   by 10⁶ to obtain m², m²/s and m²/s². `CARTP` supplies only the position
   covariance. Either layout supports local Pc. The default [ephemeris
   entry count](advanced_pc.md#expected-inward-entries) requires `CARTPV`.
+  For two `CARTP` inputs, `--ephemeris-model position-only` assumes zero
+  relative velocity dispersion conditional on relative position.
 - Use the state frame or frozen `RSW_INERTIAL` or `TNW_INERTIAL` covariance axes.
   At each sample, the first axis follows position (RSW) or velocity (TNW).
   The third follows position crossed with velocity. Conjkit rotates all

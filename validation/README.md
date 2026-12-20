@@ -393,7 +393,11 @@ python3 -B validation/orbital.py "$b/conjkit_orbital" "$HANDOFF" "$fixtures" "$b
 
 With both external variables set, the plane target writes both corpora
 under `build/check/evidence`. The [orbital worker](orbital.cpp) reads the
-provider bytes from standard input. The [workbook comparator](orbital.py)
+provider bytes from standard input. Automatic selection uses the default
+[velocity covariance checks](../docs/multistep.md). The forced run accepts
+zero position–velocity cross blocks while retaining the check for three
+zero velocity variances on either object. The [trace profiles](native_trace.md)
+record these comparisons separately. The [workbook comparator](orbital.py)
 runs `--trials` draws per row. The `--focus` option uses separate seeds
 for the three [fixed-size studies](../docs/coverage.md#monte-carlo-precision)
 on rows 2, 3 and 26.

@@ -29,12 +29,23 @@ ctest --test-dir build/examples --output-on-failure
 ```sh
 build/examples/bin/conjunction examples/synthetic.cdm
 build/examples/bin/trajectory_comparison
+build/examples/bin/ground_replay examples/synthetic.cdm
 build/examples/bin/orbital_study --svg > build/crossings.svg
 ```
 
 The CDM calculation assumes independent errors and unit covariance
 multipliers. The disk estimate is below the 10⁻⁴ planning threshold.
 A separate emergency notification still triggers review.
+
+The [ground replay](../docs/ground.md) checks the CDM against the catalog
+and independent evidence. The low and high cases are ready for review.
+The ambiguous case needs more evidence.
+
+For [trajectory files](../docs/pair_screen.md), the CLI examples include
+[two paired scenarios](screen/trials.yaml) for `ensemble` and
+[one shared Gaussian factor](screen/modes.yaml) for `trajectory_mc`.
+Both [window methods](../docs/advanced_pc.md#contact-over-a-time-window)
+screen the supplied paths with all maneuver effects already included.
 
 For interactive reports and SciencePlots figures, use the
 [encounter viewer](encounter_view/README.md).

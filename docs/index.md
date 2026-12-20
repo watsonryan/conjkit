@@ -54,8 +54,9 @@ controls are **absolute** inertial positions in meters. Use
 `schedule::hermite_error` for each object's cubic Hermite model when its
 smoothness, endpoint errors and fourth derivative bounds are justified.
 Include all numerical control construction error. Use an absent arc
-where a defensible trajectory or bound is unavailable. Place all burns
-and discontinuities on grid edges and flag impulses on the new arcs.
+where a defensible trajectory or bound is unavailable. Put discontinuities
+on grid edges. Supply the motion on each side of an impulse and flag the
+outgoing arc. The flag records a boundary and leaves the controls unchanged.
 
 Provide at least two distinct nonzero object IDs. If a protected ID is
 selected, it must appear in the catalog. Keep all input spans alive and

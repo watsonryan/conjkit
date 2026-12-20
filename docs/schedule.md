@@ -15,7 +15,8 @@ Supply one more TAI grid instant than there are input slabs. Split the grid
 at burns, invalid spans, product changes, model changes and discontinuities.
 Each slab is closed on both sides and has its own relative motion and shape.
 Use an absent model to represent a gap. Mark an impulse on the slab
-starting at the burn epoch.
+starting at the burn epoch. Supply the motion on each side yourself.
+The flag records a discontinuity and applies no velocity change.
 
 ## Model and uncertainty
 

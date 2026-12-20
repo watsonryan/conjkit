@@ -7,7 +7,8 @@
 
 Run these commands from the repository root after [building the CLI](../README.md#build-and-run).
 The [input guide](pair_screen.md#trajectories-and-covariance) describes the
-CSV columns, supported OEM subset, common inertial frame and optional covariance.
+CSV columns, OEM and [OCM](ocm.md) subsets, common inertial frame and
+optional covariance.
 
 ## Check a single file
 
@@ -21,12 +22,14 @@ tracks=examples/screen
 Both examples have three state samples with steps of 4 and 6 seconds.
 `inspect` reports the object ID, format, axes, time span, interpolation,
 and counts of segments, state samples and covariance samples. The step
-range covers all original state samples within segments. A gap between
-OEM segments is recorded separately. Clipping the analysis interval
+range covers all original state samples within segments. Gaps between
+segments are recorded separately. Clipping the analysis interval
 leaves these source counts and spacings unchanged. In JSON,
 `covariance_dimensions` lists the matrix sizes present in the source.
 `position_covariances` counts 3×3 samples and `state_covariances` counts
-6×6 samples.
+6×6 samples. To check [spacecraft identity](pair_screen.md#spacecraft-identity),
+review `identity_basis`, `originator`, `catalog` and `international_designator`.
+For OCM, `od_epoch_utc` gives the orbit determination epoch when supplied.
 
 The covariance interval count shows how much of the selected grid has
 bracketing covariance. Missing covariance alone permits a complete geometry
@@ -56,16 +59,16 @@ interpolant. At a shared knot with two equal minima, the preceding
 interval supplies the one-sided velocity. When the primary state defines
 radial, transverse and normal axes, `rtn_m` gives the displacement in
 those axes. Use [screen](pair_screen.md) to test an actual threshold,
-obtain certified visit brackets or assess collision probability.
+obtain entry and exit brackets or assess collision probability.
 
 ## Select the interval
 
 Use either or both inclusive limits `--start` and `--stop`. For elapsed
 `t_s` inputs, supply decimal seconds from the shared origin, with up to
-nine fractional digits. For OEM, `utc` or `tai_ns` inputs, supply UTC
+nine fractional digits. For OEM, OCM, `utc` or `tai_ns` inputs, supply UTC
 timestamps within the [pinned offset schedule](../apps/conjkit/screen_input.cpp).
-Use `--frame EME2000` to declare those CSV axes or require them on an
-OEM. The default CSV frame is GCRF.
+Use `--frame EME2000` to declare those CSV axes or require them on OEM
+or OCM inputs. The default CSV frame is GCRF.
 
 ```sh
 "$cli" closest "$tracks/A.csv" "$tracks/B.csv" --start -1 --stop 3
@@ -83,7 +86,7 @@ window inside a longer rejected step still lacks coverage.
 | --- | --- |
 | All selected intervals usable | 0 with `complete: true` |
 | Requested boundary clipped | 0 with `full_coverage: false`, or 4 if full coverage was required |
-| Interior gap or numerical limit | 4 with `complete: false`, reasons and any available minimum |
+| Interior gap or numerical limit | 4 with `complete: false`, `full_coverage: false`, reasons and any available minimum |
 | No positive-duration overlap | 4 with a diagnostic |
 | Invalid time, inconsistent axes or reversed limits | 2 with a diagnostic |
 

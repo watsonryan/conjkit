@@ -35,6 +35,17 @@
  *
  * @section geometry Screening trajectories
  *
+ * Supply the realized path of each object, including any maneuvers.
+ * State epochs must increase strictly across all segments of each file.
+ * In memory, separate blocks may supply both one-sided states at a
+ * declared discontinuity.
+ * Use @ref conjkit::trajectory::normalize to build a common TAI grid.
+ * @ref conjkit::CartesianCovariance preserves the distinction between
+ * a 3×3 position covariance and a 6×6 state covariance.
+ *
+ * - @ref conjkit::pair_screen::evaluate screens two normalized tracks.
+ *   Check coverage and gaps alongside the geometric decision. Each visit
+ *   can carry local Pc estimates when the inputs support them.
  * - @ref conjkit::screen::linear checks a full constant-velocity interval.
  * - @ref conjkit::screen::refine encloses contacts on a relative cubic.
  * - @ref conjkit::ephemeris::contacts screens a pair of sampled ephemerides
@@ -54,15 +65,31 @@
  * The integration region affects Pc. @ref conjkit::pc::disk uses a circle,
  * @ref conjkit::pc::principal_square aligns a square with the covariance
  * axes and @ref conjkit::pc::foster supports miss-aligned regions.
+ * @ref conjkit::pc::CovariancePolicy controls method-specific clipping.
+ * Inspect @ref conjkit::pc::CovarianceAudit for changes to the plane.
  * @ref conjkit::methods::evaluate records each estimate or failure.
  * @ref conjkit::sampling sets trial counts and @ref conjkit::scaling
  * varies covariance scales. @ref conjkit::assessment::evaluate assigns
  * review priority. A local estimate cannot change a received alert.
  *
+ * @section window Estimating contact over a window
+ *
+ * @ref conjkit::trajectory_mc::run counts each pair of paths once if it
+ * touches or overlaps at any time. Supply paired realizations or use
+ * @ref conjkit::trajectory_mc::gaussian with a joint error factor across
+ * objects and epochs. Marginal covariances alone leave that dependence
+ * unknown. @ref conjkit::trajectory_mc::refine compares the same draws
+ * under two numerical settings.
+ *
+ * @ref conjkit::ephemeris_pc::evaluate estimates the number of inward
+ * crossings. Initial occupancy contributes no entry and repeated entries
+ * can raise the count above one. The default uses full state covariance
+ * on both paths. Position-only transport requires an explicit choice.
+ *
  * @section campaigns Comparing supplied trajectories
  *
- * Supply paths with maneuvers already applied. @ref conjkit::trajectory::NativeProduct
- * accepts SI states and TAI epochs directly. @ref conjkit::study::prepare
+ * @ref conjkit::trajectory::NativeProduct accepts SI states and TAI
+ * epochs directly. @ref conjkit::study::prepare
  * freezes the inventory. @ref conjkit::study::execute retains all results.
  * @ref conjkit::study::execute_streaming delivers one row at a time to a
  * @ref conjkit::study::ResultWriter and checks the inventory before commit.
@@ -77,15 +104,17 @@
  * - @ref conjkit::schedule covers rotating volumes with explicit gaps and impulses.
  * - @ref conjkit::rescreen compares complete supplied trajectories against the same catalog.
  * - @ref conjkit::uncertainty tests a common driver and alternative covariance scales.
- * - @ref conjkit::rates and @ref conjkit::ephemeris_pc estimate inward entry counts.
+ * - @ref conjkit::rates computes instantaneous and integrated inward flux.
  * - @ref conjkit::credibility reports a separate Gaussian credibility diagnostic.
- * - @ref conjkit::orbital_sampling propagates sampled pairs under two-body dynamics.
+ * - @ref conjkit::orbital_sampling propagates sampled initial states under two-body dynamics.
  * - @ref conjkit::bfmc ingests fixed-size trials from an external simulation.
  * - @ref conjkit::pc::elrod evaluates paired conditional Gaussian chords.
  * - @ref conjkit::hall propagates the full distributions and computes orbital counts.
  * - @ref conjkit::sdmc samples simple dynamics with continuous contact detection.
  * - @ref conjkit::simulation propagates perturbed numerical ensembles.
  * - @ref conjkit::multistep runs native stages from a pair of orbits or a CDM.
+ *   Inspect @c quality_stop in @ref conjkit::multistep::Result to see
+ *   whether the velocity covariance checks stopped selection after the plane.
  * - @ref conjkit::sequence conditionally selects and traces ground studies.
  * - @ref conjkit::manifest and @ref conjkit::digest identify immutable runs.
  * - @ref conjkit::shards verifies partitioned fleet work.

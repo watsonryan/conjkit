@@ -120,7 +120,7 @@ limit. Set `adaptive_fallback` to false to return `no_convergence` instead.
 
 `principal_circle` follows the [CARA PcCircle rule](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/PcCircle.m#L430-L457).
 At least one principal variance must be positive. The default policy raises
-each smaller variance to `(1e-4 * radius_m)²`, in m². This changes the
+any variance below `(1e-4 * radius_m)²` to that value in m². This changes the
 probability distribution. Inspect `result->covariance.audit` for the
 original and adjusted variances in descending order, the threshold,
 input positive definiteness and whether either variance changed.
@@ -137,19 +137,23 @@ moments unchanged. For separate projected object ellipses use
 
 Link `conjkit::diagnostics` and include
 [diagnostics.hpp](../probability/include/conjkit/diagnostics.hpp) to evaluate the
-circle and the underlying geometry in a single call.
+circle and the underlying geometry in a single call. This example assumes
+independent errors, a minimum speed of 0.01 m/s and a maximum absolute
+time correction of 60 s.
 
 ```cpp
-const auto study = conjkit::diagnostics::circle(
-    primary, secondary, conjkit::encounter::Independent{}, {.01, 60.}, radius_m);
-if (study) {
-    const double probability = study->principal.estimate.probability;
-    const auto& sigmas = study->principal.estimate.sigma_m;
-    const auto& deviations = study->rtn_sigma_m;
-    // Inspect study->clock_deg and study->miss_sigma_m before dereferencing.
+#include <conjkit/diagnostics.hpp>
+
+auto analyze(const conjkit::encounter::Object& primary,
+             const conjkit::encounter::Object& secondary, double radius_m) {
+    return conjkit::diagnostics::circle(
+        primary, secondary, conjkit::encounter::Independent{}, {.01, 60.}, radius_m);
 }
 ```
 
+Check the result before reading `principal.estimate.probability`,
+`principal.estimate.sigma_m` or `rtn_sigma_m`. The `clock_deg` and
+`miss_sigma_m` fields are optional.
 Both [encounter objects](geometry.md#encounter-projection) must refer
 to the same epoch. The primary defines a stable radial, transverse and
 normal frame. The RTN standard deviations and spectral condition numbers

@@ -7,7 +7,8 @@
 # Conjunction review
 
 Use the [3D viewer](#try-the-public-example) for one encounter and the
-[fleet review](#review-a-fleet) for CDM revisions. To compare two paths,
+[fleet review](#review-a-fleet) for CDM revisions. The viewer reconstructs
+relative motion from the two states in each message. To compare two paths,
 [supply the nominal and proposed trajectories](../../README.md#compare-trajectories)
 or [plot a saved study](#plot-a-saved-v1-study). Both trajectories must
 already include any maneuver effects.
@@ -53,7 +54,12 @@ covariances. The reader preserves the CDMs and leaves covariances unscaled.
 | `--radius-m` | Override every message's combined radius |
 | `--shared` | Require both density responses, assume unit correlation of their common driver and compare independent errors |
 | `--cut` | Add a review line |
-| `--rate-samples 8193` | Request a separate integration if the selector skipped it |
+| `--rate-samples 8193` | Request a diagnostic integration if the selector skipped it and the covariance checks pass |
+
+The example CDM has zero position–velocity covariance for both objects.
+The [default velocity check](../../docs/multistep.md) keeps the plane Pc,
+flags it for review and skips the orbital calculations. Increasing
+`--rate-samples` cannot produce a rate history for this input.
 
 The viewer uses the selector's rate history by default. The native export
 includes the fixed RTN track, range, both joint contour maps, source text,
@@ -139,8 +145,9 @@ Set `CONJKIT_BROWSER` to a Chromium executable to test the offline controls.
   symbolic. Axes use equal scales in the primary radial, transverse and
   normal frame frozen at reported closest approach. If markers overlap
   in the projection, check 3D separation. The viewer interpolates 321
-  evenly spaced two-body samples. The ±1 h display limit applies only
-  to the plot.
+  evenly spaced two-body samples for display. The ±1 h limit applies
+  only to the plot. [Trajectory screening](../../docs/pair_screen.md)
+  uses the supplied ephemerides.
 * **[Encounter plane](../../docs/geometry.md#encounter-projection).**
   The orange disk shows the combined radius. The diamond marks the
   rectilinear mean at closest approach. The vertical axis follows the

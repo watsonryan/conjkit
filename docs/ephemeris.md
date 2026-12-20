@@ -7,19 +7,27 @@
 [`ephemeris::contacts`](../screening/include/conjkit/ephemeris.hpp) bounds contact
 and the sign of the range derivative for two Earth-centered orbit
 ephemeris messages (OEMs). Decode both with the [product readers](../io/README.md).
+Each file must use strictly increasing state epochs, even across segments.
 The adapter [refines a relative cubic](refine.md) on each usable interval
-and reports gaps separately. Check `coverage->unavailable` before drawing
+and reports gaps separately. After a successful call, check
+`coverage->unavailable` and `coverage->unresolved_cells` before drawing
 conclusions about the whole timeline.
 
 ## Shared domain
 
 Use the [trajectory ledger](trajectory.md) with a verified UTC offset
 table when comparing geometry and collision probability, when clipping a
-request across offset changes or when preserving one-sided burn states.
-For a two-object ledger in primary then secondary order, allocate one
-record per common interval and choose the refinement budget.
+request across offset changes or when preserving [one-sided states supplied
+in memory](trajectory.md#time-and-support).
+Link `conjkit::ephemeris`. This fragment takes a normalized
+`conjkit::trajectory::Ledger` named `ledger` with two tracks in primary,
+secondary order. Allocate one record per interval.
 
 ```cpp
+#include <conjkit/ephemeris.hpp>
+#include <array>
+#include <vector>
+
 std::vector<conjkit::ephemeris::Interval> intervals(ledger.edges().size() - 1);
 std::array<conjkit::screen::Cell, 4096> cells{};
 auto coverage = conjkit::ephemeris::contacts(
@@ -51,9 +59,10 @@ separate deterministic bounds.
   secondary product cannot compensate for an excessive primary spacing.
   Set the time tolerance and depth and node limits for each refinement.
 
-This example screens validated products `a` and `b` against a sphere
-of radius 100 m with a 60 s spacing limit. `offsets_a` and `offsets_b`
-give each sample's TAI minus UTC offset in seconds.
+This fragment screens a 100 m sphere with a 60 s spacing limit. Supply
+decoded `conjkit::io::Oem` objects `a` and `b` in EME2000. Pass
+`offsets_a` and `offsets_b` as spans of `const std::chrono::seconds`,
+one TAI minus UTC offset per sample.
 
 ```cpp
 #include <conjkit/ephemeris.hpp>
@@ -84,9 +93,9 @@ on an otherwise identical grid. Only [2, 8] is eligible for refinement.
 A window of zero duration contributes no refinable interval.
 
 Equal UTC labels must map to the same TAI instant, and TAI must
-increase strictly across the merged grid. A single common epoch has no
-positive duration and returns `Error::no_interval`. An isolated sample cannot
-establish a trajectory on either side.
+increase strictly across the merged grid. If the merged grid has only one
+epoch, the call returns `Error::no_interval`. If two longer products share
+only an endpoint, the call reports the uncovered intervals on either side.
 
 If `contacts` returns an error, ignore both output buffers. For offset-only source
 sample counts \(N_1,N_2\) and \(B\) declared usable boundaries across both

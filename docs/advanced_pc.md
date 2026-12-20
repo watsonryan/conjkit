@@ -21,8 +21,8 @@ pair=examples/screen/encounter.yaml
 
 The [pair input guide](pair_screen.md) covers OEM, CSV, separate covariance
 series, elapsed time and absolute epochs. Use the same Earth-centered
-inertial frame for both objects. The local and ephemeris methods need both physical radii and
-an explicit assertion of independent Gaussian errors. Use `--independent`
+inertial frame for both objects. The local and ephemeris methods need both
+physical radii and an explicit assertion of independent Gaussian errors. Use `--independent`
 for direct files or `assessment.dependence: independent` in the pair YAML
 only when that model is justified.
 
@@ -37,10 +37,10 @@ only when that model is justified.
 | `all` | Four disk integrals, projected `mc` and `ephemeris` | Separate results for visits and entries |
 
 Use `--method NAME` for one selection or `--methods LIST` for an ordered,
-comma-separated comparison. Use `auto`, `all`, `trajectory_mc` and `ensemble` individually. Without a
-selector the original four-method comparison runs in the order Foster,
-Elrod, disk and principal circle. Duplicate method names, including
-aliases, are input errors. The name `monte_carlo` also selects `mc`.
+comma-separated comparison. Use `auto`, `all`, `trajectory_mc` and `ensemble`
+individually. Without a selector, `pc` compares Foster, Elrod, disk and
+principal circle in that order. Duplicate names, including aliases, are
+input errors. The name `monte_carlo` also selects `mc`.
 
 ## Local selection
 
@@ -52,12 +52,16 @@ nearly constant during the pass. Satisfying the default 1 m/s speed
 threshold alone cannot establish these conditions.
 
 The default `--covariance-policy cara` applies [method-specific variance
-floors](pair_screen.md). Check `covariance.remediated` before interpreting
-a difference between methods as quadrature error. Clipping changes the
-distribution used by the integral. The original eigenvalues and adjusted
-values are in m². `--covariance-policy strict` disables clipping.
+floors](pair_screen.md#choose-a-pc-method) to Foster, Elrod and principal
+circle. Disk and projected Monte Carlo use the original plane. Check
+`visits[].estimates[].covariance.remediated` where the covariance record
+is present. Clipping changes the distribution, so a difference between
+methods can reflect more than quadrature error. Original and adjusted
+variances are in m². `--covariance-policy strict` disables clipping.
 
-`auto` prefers the [adaptive disk integral](pc.md), which also has a
+`auto` selects among local integrals only. The [C++ multistep study](multistep.md)
+has separate rules for orbital stages. The CLI prefers the
+[adaptive disk integral](pc.md), which also has a
 closed form for a centered isotropic Gaussian. If it fails, the first
 successful calculation in the order [Elrod](elrod.md), [Foster](foster.md)
 and principal circle supplies the estimate. The other successful estimates
@@ -133,8 +137,9 @@ after tightening integration tolerances and reducing output spacing.
 `--out`. External trials retain each decision. Generated trials identify
 individual failures by zero-based index. Any missing coverage, failed draw or
 unresolved contact suppresses the fraction and interval and returns exit 4.
-No trial is dropped. The former `orbital` selector is retired because it replaced
-the supplied motion with a two-body orbit.
+No trial is dropped. For studies that used the retired `orbital` selector,
+provide paired realizations with `ensemble` or a joint error factor with
+`trajectory_mc`.
 
 ## Sampling uncertainty
 
@@ -158,18 +163,21 @@ at each end of both objects' covariance brackets. A 3×3 matrix leaves
 velocity covariance and position–velocity cross-covariance unknown.
 Explicit zeros in a 6×6 matrix declare zero values for those entries.
 
-Use `--method ephemeris --ephemeris-model cara` for the orbital calculation.
-Each continuous arc needs at least five synchronized Cartesian states and
-6×6 covariances per object, with no conflicting interpolation declaration.
-The supplied states define the mean motion, including any maneuvers. A
-two-body state transition transports the **covariance** between samples.
+Select `--method ephemeris --ephemeris-model cara` explicitly for the
+[orbital calculation](ephemeris_pc.md#orbital-interpolation-and-screening).
+The covariance policy alone leaves the transport model unchanged. Each
+continuous arc needs at least five Cartesian states with 6×6 covariances
+at matching epochs per object. OEM interpolation must be undeclared.
+The example OEMs above declare cubic Hermite and have only three and
+four states, so use `full-state` for that pair. The orbital model
+interpolates the supplied states and uses a two-body state transition
+to transport **covariance** between samples.
 The JSON record `analysis.ephemeris.covariance` counts search interpolation
 choices, eigenvalue changes and directional velocity limits. A failed
 orbital calculation leaves the count unavailable.
 
-If both objects have only 3×3 covariances, use the following command
-only when the [position-only error model](ephemeris_pc.md#position-only-error-model)
-fits the encounter.
+For two 3×3 inputs, use the following command when the
+[position-only error model](ephemeris_pc.md#position-only-error-model) fits the encounter.
 
 ```sh
 dir=examples/screen
@@ -183,11 +191,12 @@ This model interpolates position covariance linearly and assumes zero
 relative velocity dispersion conditional on relative position. Position samples
 alone cannot establish that assumption. The equivalent `--config` setting
 is `pc: {ephemeris_model: position-only}`. Mixed 3×3 and 6×6 inputs can
-support local Pc. Neither entry model can use a mixed bracket.
+support local Pc. All entry models require a consistent covariance
+dimension on both objects throughout each bracket.
 
 JSON records `analysis.ephemeris.covariance_model` and `analysis.assumptions`.
-For each unavailable interval, `gaps[].objects` gives separate reasons
-for the primary and secondary when their inputs are missing or incompatible.
+For each unavailable interval, `analysis.ephemeris.gaps[].objects` identifies
+which object has missing or incompatible inputs when the cause is known.
 `missing_velocity_covariance` means full-state transport needs more data.
 `unexpected_velocity_covariance` means the reduced model would discard
 supplied velocity information.

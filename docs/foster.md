@@ -87,7 +87,7 @@ halvings, `evaluations` is bounded by \(5(16\cdot2^n+1)\), at most 40,965.
 | --- | --- |
 | `invalid_input` | Nonfinite inputs, nonpositive radius, unknown options, `relative_tolerance` outside (0,1), or `max_refinements` outside 1 through 9. |
 | `undefined_axis` | A square at zero miss without an explicit orientation. |
-| `covariance` | Covariance fails positive definiteness or has minor-to-major eigenvalue ratio at or below \(10^{-10}\). |
+| `covariance` | After applying the selected policy, the covariance fails positive definiteness or its minor-to-major eigenvalue ratio is at or below \(10^{-10}\). |
 | `numerical_range` | Unsupported scales, overflow, underflow or saturation. |
 | `no_convergence` | Budget exhausted before the estimate met the refinement test. |
 

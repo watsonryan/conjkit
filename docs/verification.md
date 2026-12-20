@@ -6,7 +6,15 @@
 
 # Verification record
 
-**The 141560e campaign passed 56 of its 58 [named regressions](verification/141560e.md#r13--evidence-by-acceptance-case).**
+On macOS arm64 with Apple Clang 17 and the numerical code at `21c7308`,
+the release preset passed **67/67 tests**. The CLI preset passed **79/79**,
+including those same tests and 12 command-line suites.
+The [installed examples](../examples/README.md) passed 13/13 tests.
+With the [viewer tests](../examples/encounter_view/README.md) at `6712129`,
+63/63 passed. These runs used synthetic trajectories and local fixtures.
+They did not repeat the external numerical studies below.
+
+The earlier 141560e campaign passed 56 of its 58 [named regressions](verification/141560e.md#r13--evidence-by-acceptance-case).
 Its trial generation and scheduling results are historical. The current
 workflow [compares supplied trajectories](study.md).
 The [two failures](verification/141560e.md#r11--external-comparisons-and-fixed-trials)
@@ -34,7 +42,7 @@ Keep strict floating-point arithmetic when compiling inline validators.
 
 | CMake option | Effect |
 | --- | --- |
-| `CONJKIT_BUILD_CLI=ON` | Build the [YAML CLI](study.md#build-the-optional-application) and its process tests |
+| `CONJKIT_BUILD_CLI=ON` | Build the [command-line tools](operator.md) including [YAML studies](study.md#build-the-optional-application) and their process tests |
 | `CONJKIT_DEPENDENCIES` | Use installed CLI parsers with `SYSTEM` or pinned downloads with `FETCH` |
 | `CONJKIT_VALIDATION=ON` | Build [offline validation tools](../validation/README.md) |
 | `CONJKIT_CDM_CORPUS=PATH` | Include the [53-message decoder test](../io/README.md#verification) |
@@ -51,9 +59,11 @@ ctest --preset validation
 CONJKIT_CANDIDATE="$PWD/build/presets/validation/conjkit_candidate" python3 -B -m unittest discover -s validation -v
 ```
 
-The optional [viewer tests](../examples/encounter_view/README.md)
-use the installed tools and saved studies. For all 44 named host cases,
-enable the CLI and pinned corpus, then [capture unabridged JUnit output](verification/141560e.md#r13--evidence-by-acceptance-case).
+For the [CLI preset](../README.md#verification), `ctest --preset cli -L cli`
+runs just the process tests. The optional [viewer tests](../examples/encounter_view/README.md)
+use the installed tools and saved studies. To reproduce the original 44 host cases,
+use the recorded revision with the CLI and pinned corpus, then
+[capture unabridged JUnit output](verification/141560e.md#r13--evidence-by-acceptance-case).
 Run `python3 -B tests/study/test_evidence_index.py` to check the public
 evidence reader.
 
@@ -95,6 +105,15 @@ does not establish a universal rounding guarantee.
 
 ## Scope of the offline checks
 
+- [Pair and catalog tests](../tests/trajectory_commands.py) check spacecraft
+  identity and shared windows. [Fleet tests](../tests/fleet_cli.py) cover
+  clipped and disjoint tracks. The [synthetic TraCSS comparison](tracss.md#check-the-workflow-offline)
+  retains one match over 8 s and reports incomplete coverage when the entire week is required.
+- [Trajectory Pc tests](../tests/advanced_pc_cli.py) distinguish missing
+  velocity covariance from explicit zeros. [Multistep tests](../tests/multistep.cpp)
+  check the separate velocity quality rules for orbital stages.
+  [Window tests](../tests/path_sampling_cli.py) use analytic contact cases
+  and a joint error model.
 - The [reporting tests](../tests/reporting/test_reporting.cpp) include a
   648-point boundary grid, missing evidence, expired events, time overflow
   and recorded alerts. [Bounded replay](bounded.md) compares a 70-record

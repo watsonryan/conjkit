@@ -12,11 +12,16 @@ covariances. Inspect `total` for whole-window results and `omitted` for
 gaps or screened tails. For contact times without a Gaussian error model,
 use [geometric analysis](ephemeris.md).
 
-The default `Transport::sampled` model requires a full 6×6 Cartesian
-covariance at both ends of each object's source bracket. Use
-`Transport::position_only` for 3×3 position covariances only when the
-deterministic velocity model below fits the study. A supplied 6×6
-matrix with zero velocity blocks still declares a full state.
+Choose the covariance model from the error information on both paths.
+Every source bracket needs a covariance at each end. A supplied 6×6
+matrix with explicit zero velocity blocks still declares a full state.
+
+| C++ options | [CLI model](advanced_pc.md#expected-inward-entries) | Covariance between samples |
+| --- | --- | --- |
+| `Transport::sampled` (default) | `full-state` | 6×6, cubic position covariance consistent with supplied derivatives |
+| `Transport::position_only` | `position-only` | 3×3, linear position covariance with deterministic conditional velocity |
+| `Transport::sampled` with `Options::orbital` set | `cara` | 6×6, two-body covariance transport with interpolated mean states |
+| `Transport::ballistic` | C++ only | 6×6, constant random velocity error |
 
 Link `conjkit::ephemeris_pc` and include
 [ephemeris_pc.hpp](../probability/include/conjkit/ephemeris_pc.hpp).
@@ -49,10 +54,12 @@ gives about 0.22258568 expected inward entries. By default `pc` is empty.
 
 ## Coverage
 
-* Use distinct nonzero keys, one GCRF or EME2000 frame and increasing
-  TAI nanoseconds. Require finite states and symmetric positive-definite
-  position covariance at used knots. Before clipping, check original
-  steps against `max_spacing`. The limit must satisfy \(0<h\le2^{53}\) ns.
+* Use distinct nonzero keys, one GCRF or EME2000 frame, strictly increasing
+  TAI nanoseconds and finite states. Position covariance must be symmetric
+  positive definite at used knots, except that [orbital CARA conditioning](#orbital-interpolation-and-screening)
+  accepts singular modes in a positive semidefinite 6×6 covariance.
+  Check original steps against `max_spacing` before clipping. The limit
+  must satisfy \(0<h\le2^{53}\) ns.
 * Merge interior knots with both window endpoints. Every positive-duration
   segment gets a record, including unsupported tails. The evaluator
   never extrapolates. `gap_before` blocks interpolation from the preceding knot. History
@@ -133,7 +140,7 @@ of absolute right-hand terms. A conflict gives
 error bound. Neither sampled nor OEM inputs accept arbitrary transitions
 or process noise histories.
 
-**Whole-bracket validity.** Each object's full covariance must be
+**Sampled and ballistic transport.** Each object's full covariance must be
 positive semidefinite with positive-definite \(A\) throughout the
 **original** interval, including clipped portions. Cubic Bernstein
 controls establish the same conditions on all convex combinations.
@@ -202,11 +209,14 @@ indices, degree and physical velocities. Clipping
 preserves gaps and original covariance brackets independently of state
 knots. It creates no covariance observations.
 
-The evaluator uses cubic Hermite interpolation when the OEM specifies
-Hermite degree 3 or omits the interpolation method. Linear and degree-1
-Lagrange use secant velocities with one-sided knot values.
-Unsupported profiles give `Status::unsupported_interpolation`. Inconsistent
-metadata (e.g., degree without method) rejects the product.
+With `Options::orbital` unset, the evaluator uses cubic Hermite when the
+OEM specifies Hermite degree 3 or omits the interpolation method. Linear
+and degree-1 Lagrange use secant velocities with one-sided knot values.
+Unsupported profiles give `Status::unsupported_interpolation`. A degree
+without a method invalidates the product.
+
+The following example selects five-knot orbital interpolation. It requires
+OEMs without an interpolation declaration.
 
 ```cpp
 #include <conjkit/ephemeris_pc.hpp>
@@ -237,15 +247,15 @@ transition back to Cartesian coordinates at the requested time. Blend
 with linear time weights. [Hall peak overlap](hall.md) supplies the local
 relative Gaussian for inward flux.
 
-Orbital OEM needs an absent mean interpolation declaration and synchronized
-original state and covariance anchors **within each object**. Grids may
-differ between objects. Asynchrony within one object or conflicting profiles
-give `Status::unsupported_interpolation`. Clipping the requested window
-retains up to three original neighbors on each side of its boundary
-brackets. Inserted ledger edges cannot supply anchors. Too few connected
-knots leave the segment unavailable
-even when the inner samples look remote. The Cartesian kinematic and
-knot-insertion checks do not cover this approximation.
+Each continuous arc needs at least five original state and covariance
+pairs at matching epochs **within each object**. Grids may differ between
+objects. Asynchronous anchors or any OEM interpolation declaration,
+including Hermite degree 3, give `Status::unsupported_interpolation`.
+Clipping the requested window retains up to three original neighbors on
+each side of its boundary brackets. Inserted ledger edges cannot supply
+anchors. Too few connected knots leave the segment unavailable even when
+the inner samples look remote. The Cartesian kinematic and knot-insertion
+checks do not cover this approximation.
 
 **Time screening.** Require four complete stencils, including finite outer
 states. `Orbital::tail_sigma` defaults to 12. Zero disables screening and
@@ -255,14 +265,18 @@ velocity estimate timing with radius padding.
 
 At a source epoch the time search reads the original covariance. Between
 epochs, [StateCovInterp](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/Utils/StateCovInterpolation/StateCovInterp.m)
-selects five-point Lagrange covariance interpolation when the first
-velocity block of that stencil sums to zero. Otherwise it blends two
-transported covariances. Adjacent stencils can make different choices.
+selects five-point Lagrange covariance interpolation when all nine entries
+of the first knot's velocity covariance block sum to exactly zero.
+Otherwise it blends two transported covariances. Adjacent stencils can
+make different choices.
 `Report::search` counts these decisions. The rate integral always uses
 the transported brackets, as in [EphPc](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/EphemerisPc/src/EphPc.m#L1846-L1909).
 
-`Orbital::conditioning` defaults to `pc::CovariancePolicy::cara`. The
-position eigenvalue floor is `(1e-4 × radius_m)²` m². For nonpositive
+`Orbital::conditioning` defaults to `rates::Conditioning::cara`. It
+checks each 6×6 source covariance for positive semidefiniteness and
+transports square roots to preserve singular modes. The [position
+eigenvalue floor](rates.md#orbital-ephemeris-covariance) is
+`(1e-4 × radius_m)²` m². For nonpositive
 conditional variance in a surface-normal direction, use the inward
 component of nominal relative velocity, bounded below by zero.
 `Report::remediation` records the minimum eigenvalue, the floor, how many
