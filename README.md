@@ -19,9 +19,6 @@ conjunction assessment. It reads CSV time series, Orbit Ephemeris Messages
 | [`catalog`](#screen-a-catalog) | Screen one object against a directory of trajectories. |
 | [`compare-trajectories`](#compare-trajectories) | Identify conjunctions a proposed trajectory adds or removes. |
 
-**Ground research only.** Results depend on the supplied trajectories,
-uncertainty model and time window. Conjkit cannot authorize a maneuver.
-
 ## Build and run
 
 Use CMake 3.23+, a C++23 toolchain with `std::expected` and IEEE binary64,
