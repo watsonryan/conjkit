@@ -1,6 +1,6 @@
 <!--
 @file advanced_pc.md
-@brief Select local probability methods, sample projected or orbital contact and integrate entry counts.
+@brief Choose a local probability, full-window contact estimate or expected entry count.
 @author Watson
 -->
 # Choose a probability method
@@ -16,13 +16,12 @@ pair=examples/screen/encounter.yaml
 "$cli" pc "$pair" --method auto --explain
 "$cli" pc "$pair" --methods all --trials 8192 --seed 17 --json --out pc-results
 "$cli" pc "$pair" --methods disk,mc --trials 100000 --seed 17
-"$cli" pc "$pair" --method orbital --explain
 "$cli" pc "$pair" --method ephemeris --explain
 ```
 
 The [pair input guide](pair_screen.md) covers OEM, CSV, separate covariance
 series, elapsed time and absolute epochs. Use the same Earth-centered
-inertial frame for both objects. Each method needs both physical radii and
+inertial frame for both objects. The local and ephemeris methods need both physical radii and
 an explicit assertion of independent Gaussian errors. Use `--independent`
 for direct files or `assessment.dependence: independent` in the pair YAML
 only when that model is justified.
@@ -32,16 +31,16 @@ only when that model is justified.
 | `auto` | Selected circular integral and comparisons | One local Pc per eligible visit |
 | `disk`, `elrod`, `foster`, `principal_circle` | Gaussian mass in the hard-body disk | One local Pc per eligible visit |
 | `mc` | Monte Carlo estimate of that same disk mass | Each eligible visit |
-| `orbital` | Monte Carlo fraction of trials with any contact | Covered window under Earth two-body dynamics |
+| `trajectory_mc` | Fraction of draws with contact under a joint Gaussian error model | Entire window on the supplied paths |
+| `ensemble` | Fraction of supplied pairs with contact | Same window for every pair |
 | `ephemeris` | Expected number of inward crossings | Covered window on the supplied trajectories |
-| `all` | Four disk integrals and the three additional methods, each reported separately | As above |
+| `all` | Four disk integrals, projected `mc` and `ephemeris` | Separate results for visits and entries |
 
 Use `--method NAME` for one selection or `--methods LIST` for an ordered,
-comma-separated comparison. Use `auto` and `all` on their own. Without a
+comma-separated comparison. Use `auto`, `all`, `trajectory_mc` and `ensemble` individually. Without a
 selector the original four-method comparison runs in the order Foster,
 Elrod, disk and principal circle. Duplicate method names, including
-aliases, are input errors. The names `monte_carlo` and `orbital_mc` also
-select `mc` and `orbital`.
+aliases, are input errors. The name `monte_carlo` also selects `mc`.
 
 ## Local selection
 
@@ -67,44 +66,82 @@ results. In `pc.json`, `visits[].estimates` holds the individual integrals.
 adaptive fallback flag and spread between methods help diagnose
 numerical sensitivity. They provide no certified error bound.
 
-## Monte Carlo
+## Contact over a time window
 
-[Projected sampling](sampling.md) draws positions on the same plane as
-the local integrals. [Orbital sampling](orbital_sampling.md) starts from
-the first common original state and covariance epoch available in the
-covered interval. Both objects need Cartesian velocities, positive-definite
-6×6 covariances in their state frame and bound, nonradial orbits. The CLI
-builds a block-diagonal joint covariance without repair.
+A trial is a hit if the center separation reaches the sum of the radii at
+any time in the closed window. Screening checks between samples, counts an
+initial overlap and counts repeated encounters once. The methods below use
+the supplied interpolants, including any realized maneuvers. Neither
+repropagates the paths or adds embedded covariance to the error model.
 
-One covariance sample per track suffices for orbital sampling when both
-samples and both original states share the same epoch. That epoch can be a
-window boundary. Clipping or interpolation alone cannot supply a measured
-state or covariance. The orbital model propagates directly from this epoch,
-so it needs no covariance brackets. State gaps still rule out a complete
-orbital run. The local and ephemeris methods retain their own covariance
-interpolation requirements.
+```sh
+dir=examples/screen
+"$cli" pc "$dir/trials.yaml" --method ensemble \
+  --primary-radius-m 2 --secondary-radius-m 3 --out trials --html
+"$cli" pc "$dir/A.csv" "$dir/B.csv" --method trajectory_mc --factors "$dir/modes.yaml" \
+  --primary-radius-m 2 --secondary-radius-m 3 --trials 8192 --seed 17 --json
+```
 
-The orbital study propagates both sampled states forward or backward from
-the selected epoch over the covered window. It uses a point-mass Earth
-with gravitational parameter 3.986004418 × 10¹⁴ m³/s², zero additional
-guard distance and up to 4,096 search intervals per trial. Check that the
-two-body model is appropriate. Propagation ignores other samples, drag,
-maneuvers and perturbations. Initial overlap counts as contact, and each
-trial contributes at most one hit. An unresolved contact or invalid draw
-invalidates the result. The CLI preserves the failed trial index when
-the library supplies it.
+**Supplied realizations.** Each row in [trials.yaml](../examples/screen/trials.yaml)
+has a unique `id` and paired `primary` and `secondary` files. Paths resolve relative
+to the manifest. Use the same ordered objects, frame, time convention and
+window across all draws. For CSV, the caller establishes object identity and
+the shared time origin. Use `--start` and `--stop` to specify a common subwindow
+when spans differ. Both objects must cover the window in every row.
 
-Choose a fixed sample size before running. The default is 8,192 draws
-with seed 1. Valid sizes range from 1 to 1,000,000 per sampled result.
-The seed is an unsigned 64-bit integer, stored as decimal text in JSON.
-Record the build and platform for replay. Reusing a seed for different
-visits can correlate their samples.
+The example uses two deliberately chosen paths with 30 m and 4 m misses.
+The fraction is 1/2. Add `--iid` only for a fixed set of independent,
+identically distributed, unweighted draws from one joint model. Dependence
+between objects within a draw is allowed. A set of scenarios, weighted
+samples or an adaptively stopped simulation does not justify a binomial interval.
 
-Check `analysis.local[].monte_carlo` and `analysis.orbital` for the hits,
-trials, fraction and central 95% Clopper-Pearson interval. The separate
-`one_sided_upper` is the 95% upper confidence limit. Zero hits still allow
-positive risk. These limits address fixed-size sampling noise under the
-assumed model. They exclude trajectory, covariance and modeling errors.
+**Joint Gaussian errors.** Each row in [modes.yaml](../examples/screen/modes.yaml)
+gives one column of a joint error factor. Each file uses the corresponding
+path's CSV state columns, frame and time basis. Values are displacements
+in meters and their rates in m/s. Match the original sample epochs, including
+the knots bracketing clipped endpoints. Omit velocity columns for a linear
+position chord. Supply explicit zeros for a mode absent on one object.
+This method requires one continuous segment per object in the window.
+
+Conjkit draws a single vector of independent standard normals `z` per
+trial. At epoch `t` it adds `F_i(t) z` to object `i` before interpolation.
+The cross-covariance between two objects or epochs is `F_i(t) F_j(u)^T`.
+Individual 6×6 covariances do not specify it. For linearized dynamics the
+columns can come from a state transition matrix times the initial joint
+covariance factor. Include extra columns for subsequent process noise when
+the physical model requires it.
+
+The example uses one shared X displacement with loadings 2 m and 12 m.
+The miss at 5 s is `abs(30 + 10 z)` meters. The exact contact probability
+is `Φ(-2.5) − Φ(-3.5) ≈ 0.005977`. This one-dimensional error model differs
+from the isotropic OEM example above.
+
+**Numerical propagation.** The [C++ interface](../study/include/conjkit/trajectory_mc.hpp)
+accepts a paired trajectory generator. Link `conjkit::study` and call
+`trajectory_mc::run`. The [optional dynamics adapter](../adapters/astro/README.md)
+uses the same draw for both objects' orbit determination states, force parameters
+and shared errors. Use `trajectory_mc::refine` to compare individual decisions
+after tightening integration tolerances and reducing output spacing.
+
+**Results.** The window methods write `pc.json` and `summary.csv` with
+`--out`. External trials retain each decision. Generated trials identify
+individual failures by zero-based index. Any missing coverage, failed draw or
+unresolved contact suppresses the fraction and interval and returns exit 4.
+No trial is dropped. The former `orbital` selector is retired because it replaced
+the supplied motion with a two-body orbit.
+
+## Sampling uncertainty
+
+[Projected Monte Carlo](sampling.md) estimates the local disk integral.
+Its results are in `analysis.local[].monte_carlo`. The two contact methods
+report the window fraction at the top level. For generated draws set the
+trial count before running (1 to 1,000,000, default 8,192). The unsigned
+64-bit seed defaults to 1. Reusing it can correlate results across visits.
+
+For independent trials, `interval` is the central 95% Clopper–Pearson
+interval. The separate `one_sided_upper` is the 95% upper confidence limit.
+Zero hits still allow positive risk. These limits address sampling error
+under the assumed model. They exclude trajectory and model errors.
 
 ## Expected inward entries
 
@@ -126,11 +163,11 @@ and gaps. Missing segments or incompatible joins leave the total null.
 Exit 4 retains the available results when any explicitly requested method
 fails or required coverage is missing. In automatic mode one successful
 integral per visit suffices. Local methods also require at least one
-screening visit. The two full-window methods can run even when the nominal
+screening visit. Window calculations can run even when the nominal
 pair stays outside the screen. The screening radius selects visits and
 the sum of physical radii defines contact.
 
-With `--out NEW_DIR`, use `pc.json` for the full analysis, including the
+For local and entry calculations, `--out NEW_DIR` writes `pc.json` with the
 ordered registry names in `analysis.methods` when additional methods or
 explanations were requested. The encounters CSV contains the local visit
 geometry and requested deterministic integrals. The window studies retain

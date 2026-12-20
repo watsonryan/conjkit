@@ -318,7 +318,8 @@ if(CONJKIT_BUILD_CLI)
                  apps/conjkit/commands.cpp apps/conjkit/viewer.cpp apps/conjkit/geometry.cpp
                  apps/conjkit/messages.cpp apps/conjkit/advanced_pc.cpp apps/conjkit/visual_data.cpp
                  apps/conjkit/screen.cpp apps/conjkit/screen_input.cpp apps/conjkit/screen_report.cpp
-                 apps/conjkit/screen_plot.cpp apps/conjkit/catalog.cpp)
+                 apps/conjkit/screen_plot.cpp apps/conjkit/catalog.cpp
+                 apps/conjkit/trajectory_mc.cpp apps/conjkit/ensemble.cpp)
   target_include_directories(conjkit_cli PRIVATE study "${CMAKE_CURRENT_BINARY_DIR}/generated")
   target_link_libraries(conjkit_cli PRIVATE conjkit::case_io conjkit_archive yaml-cpp::yaml-cpp
                         conjkit::analysis Threads::Threads ZLIB::ZLIB)
@@ -338,7 +339,8 @@ if(CONJKIT_BUILD_CLI)
     add_test(NAME cli.trajectories COMMAND "${Python3_EXECUTABLE}" -B
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/trajectory_commands.py" $<TARGET_FILE:conjkit_cli>)
     set_tests_properties(cli.study cli.screen cli.trajectories PROPERTIES LABELS "cli;review_regression")
-    foreach(name IN ITEMS operator geometry messages advanced_pc fleet tracss ocm)
+    foreach(name IN ITEMS operator geometry messages advanced_pc fleet tracss ocm
+                          trajectory_mc path_sampling)
       add_test(NAME cli.${name} COMMAND "${Python3_EXECUTABLE}" -B
                "${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}_cli.py" $<TARGET_FILE:conjkit_cli>)
       set_tests_properties(cli.${name} PROPERTIES LABELS "cli;review_regression")

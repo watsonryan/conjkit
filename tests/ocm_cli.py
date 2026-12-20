@@ -80,9 +80,10 @@ def check(directory):
     assert math.isclose(visit["pc"], reference(), rel_tol=1e-12)
     a.write_text(full(PRIMARY))
     b.write_text(full(SECONDARY))
-    orbital = run("pc", a, b, *OPTIONS, "--method", "orbital", "--trials", 16)["analysis"]["orbital"]
-    assert orbital["trials"] == 16 and orbital["reason"] is None
-    assert int(orbital["epoch_ns"]) == int(info["usable_begin_ns"]) + 3_000_000_000
+    report = run("pc", a, b, *OPTIONS, "--methods", "disk,mc", "--trials", 16)
+    sample = report["analysis"]["local"][0]["monte_carlo"]
+    assert sample["trials"] == 16 and sample["reason"] is None
+    assert math.isclose(report["visits"][0]["estimates"][0]["pc"], reference(), rel_tol=1e-12)
 
     b.write_text(SECONDARY)
     for axes in ["EME2000", "RSW_INERTIAL", "TNW_INERTIAL"]:

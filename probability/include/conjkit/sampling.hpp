@@ -7,6 +7,7 @@
 
 #include <conjkit/plane.hpp>
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -19,6 +20,14 @@ namespace conjkit::sampling {
 inline constexpr std::uint64_t max_trials = (1ULL << 35) - 1;
 /// Maximum work per disk sampling call.
 inline constexpr std::uint64_t max_shard_trials = 1'000'000;
+
+/// @brief Two standard normal coordinates from Philox4x32-10 and the Box-Muller transform.
+/// @param seed Study key.
+/// @param trial Zero-based global trial number.
+/// @param lane Pair index within the trial. Lane zero reproduces the planar sampler.
+/// @return Coordinates shared by all consumers of the same counter.
+[[nodiscard]] std::array<double, 2> normal_pair(std::uint64_t seed, std::uint64_t trial,
+                                                std::uint32_t lane) noexcept;
 
 /** @brief Reason a sample, count or limit could not be computed. */
 enum class Error : std::uint8_t {

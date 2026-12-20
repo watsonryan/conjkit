@@ -27,14 +27,14 @@ COV = ["--primary-covariance", EXAMPLES / "A_cov.csv",
 # @param args Command-line arguments after pc.
 # @param code Expected exit code.
 # @param human Request the human-readable summary.
-# @return Parsed JSON, human text or no value for invalid inputs.
+# @return Parsed JSON, human text or the diagnostic for invalid inputs.
 def invoke(*args, code=0, human=False):
     command = [sys.argv[1], "pc", *map(str, args)]
     result = subprocess.run(command if human else [*command, "--json"], text=True,
                             capture_output=True, check=False)
     assert result.returncode == code, (command, result.returncode, result.stderr, result.stdout)
     if code == 2:
-        return
+        return result.stderr
     return result.stdout if human else json.loads(result.stdout)
 
 
@@ -68,34 +68,31 @@ def sampling():
     unavailable = invoke(*CSV, "--method", "mc", code=4)
     missing = unavailable["analysis"]["local"][0]["monte_carlo"]
     assert missing["fraction"] is None and missing["reason"] == "missing_covariance"
-    prediction = invoke(*CSV, *COV, "--methods", "disk,orbital", code=4)
-    assert not prediction["complete"] and prediction["analysis"]["orbital"]["reason"]
-    assert prediction["analysis"]["orbital"]["fraction"] is None
+    prediction = invoke(*CSV, *COV, "--methods", "disk,mc", "--trials", 8)
+    assert prediction["complete"] and prediction["analysis"]["local"][0]["monte_carlo"]["trials"] == 8
     assert math.isclose(prediction["visits"][0]["estimates"][0]["pc"], reference(), rel_tol=1e-12)
 
 
-## @brief Keep repeated contact trials and expected crossing counts at their own scopes.
+## @brief Keep local plane trials and window crossing counts at their own scopes.
 # @param tmp Temporary parent for the saved report.
 def comparison(tmp):
-    args = [CASE, "--methods", "all", "--trials", 8192, "--seed", 17]
+    controls = ["--trials", 8192, "--seed", 17]
     saved = tmp / "pc"
-    data = invoke(*args, "--out", saved)
+    data = invoke(CASE, "--methods", "all", *controls, "--out", saved)
     assert data == json.loads((saved / "pc.json").read_text())
     analysis = data["analysis"]
-    assert data["complete"] and len(analysis["methods"]) == 7
+    assert data["complete"] and "orbital" not in analysis
+    assert "conjkit.orbital_sampling.sample" not in analysis["methods"]
     assert len(data["visits"][0]["estimates"]) == 4
     local = analysis["local"][0]["monte_carlo"]
-    for sample in (local, analysis["orbital"]):
-        assert sample["trials"] == 8192 and sample["seed"] == "17"
-        assert sample["fraction"] == sample["hits"] / 8192
-        lo, hi = sample["interval"]
-        assert lo <= sample["fraction"] <= hi and hi > 0
-    assert analysis["orbital"]["epoch_ns"] == data["begin_ns"]
+    assert local["trials"] == 8192 and local["seed"] == "17"
+    assert local["fraction"] == local["hits"] / 8192
+    lo, hi = local["interval"]
+    assert lo <= local["fraction"] <= hi and hi > 0
     rates = analysis["ephemeris"]
     assert "pc" not in rates and rates["evaluations"] > 0 and rates["unavailable"] == 0
     assert 0.001 < rates["expected_entries"] < 0.003
-    repeat = invoke(CASE, "--methods", "orbital,mc", "--trials", 8192, "--seed", 17)
-    assert repeat["analysis"]["orbital"] == analysis["orbital"]
+    repeat = invoke(CASE, "--method", "mc", *controls)
     assert repeat["analysis"]["local"][0]["monte_carlo"] == local
     # Constant position errors and straight motion imply at most one inward crossing.
     # The endpoints are 50 standard deviations from closest approach.
@@ -106,7 +103,7 @@ def comparison(tmp):
     assert partial["expected_entries"] is None and partial["unavailable"] > 0
 
 
-## @brief Accept simultaneous measured states with covariance support on opposite sides.
+## @brief A single shared covariance epoch cannot establish support throughout a window.
 # @param tmp Temporary directory for the two state and covariance contacts.
 def shared_epoch(tmp):
     columns = [f"c{i}{j}" for i in range(1, 7) for j in range(1, i+1)]
@@ -119,61 +116,46 @@ def shared_epoch(tmp):
                          for t in (0, 5, 10))
         (tmp / (name + ".csv")).write_text("t_s,x_m,y_m,z_m,vx_mps,vy_mps,vz_mps\n" + states)
     args = [tmp / "x.csv", tmp / "y.csv", *RADII, "--primary-covariance", tmp / "x_cov.csv",
-            "--secondary-covariance", tmp / "y_cov.csv", "--method", "orbital", "--trials", 128]
-    sample = invoke(*args)["analysis"]["orbital"]
-    assert sample["epoch_ns"] == "5000000000"
-    assert sample["begin_s"] == -5 and sample["end_s"] == 5 and sample["hits"] > 100
-    # A single exact covariance measurement fixes the same joint distribution at t=5.
-    for name in ["x", "y"]:
-        (tmp / (name + "_cov.csv")).write_text("t_s," + ",".join(columns) + f"\n5,{lower}\n")
-    assert invoke(*args)["analysis"]["orbital"] == sample
-    boundary = invoke(*args, "--start", 5)["analysis"]["orbital"]
-    assert boundary["epoch_ns"] == "5000000000" and boundary["begin_s"] == 0
-    final = invoke(*args, "--stop", 5)["analysis"]["orbital"]
-    assert final["epoch_ns"] == "5000000000" and final["end_s"] == 0
-    outside = invoke(*args, "--start", "5.000000001", code=4)["analysis"]["orbital"]
-    assert outside["fraction"] is None and outside["reason"] == "no_common_state_covariance_epoch"
-    # Retain the full positive-definiteness check on an exact sample.
-    (tmp / "x_cov.csv").write_text("t_s," + ",".join(columns) + f"\n5,-1,{lower[2:]}\n")
-    invalid = invoke(*args, code=4)["analysis"]["orbital"]
-    assert invalid["reason"] == "requires_positive_definite_full_covariance"
-    assert invalid["fraction"] is None
-    # A time clip inside the original state brackets does not create extra orbital anchors.
-    clipped = invoke(CASE, "--method", "orbital", "--start", "2025-01-01T00:00:01Z",
-                     "--stop", "2025-01-01T00:00:09Z", code=4)["analysis"]["orbital"]
-    assert clipped["fraction"] is None and clipped["reason"] == "no_common_state_covariance_epoch"
+            "--secondary-covariance", tmp / "y_cov.csv", "--methods", "all", "--trials", 128]
+    for singleton in (False, True):
+        if singleton:
+            for name in ["x", "y"]:
+                (tmp / (name + "_cov.csv")).write_text("t_s," + ",".join(columns) + f"\n5,{lower}\n")
+        report = invoke(*args, code=4)
+        assert "orbital" not in report["analysis"]
+        assert report["analysis"]["ephemeris"]["expected_entries"] is None
+    # Clipping does not require a measured sample inside the clipped interval.
+    assert invoke(CASE, "--methods", "all", "--start", "2025-01-01T00:00:01Z",
+                  "--stop", "2025-01-01T00:00:09Z", "--trials", 8)["complete"]
 
 
-## @brief A single simultaneous OEM covariance per track suffices only for the orbital model.
+## @brief An OEM covariance at the window start does not establish covariance at TCA.
 # @param tmp Temporary directory for the reduced OEMs.
 def singleton_oem(tmp):
     pair = [tmp / "A.oem", tmp / "B.oem"]
     for path in pair:
         original = (EXAMPLES / path.name).read_text()
         path.write_text(original.split("EPOCH = 2025-01-01T00:00:10")[0] + "COVARIANCE_STOP\n")
-    options = ["--method", "orbital", "--trials", 128]
-    baseline = invoke(CASE, *options)["analysis"]["orbital"]
-    assert invoke(*pair, *RADII, *options)["analysis"]["orbital"] == baseline
     local = invoke(*pair, *RADII, "--method", "disk", code=4)
     assert local["visits"][0]["estimates"][0]["reason"] == "missing_covariance"
-    pair[0].write_text(pair[0].read_text().replace("COV_REF_FRAME = GCRF",
-                                                  "COV_REF_FRAME = EME2000"))
-    wrong = invoke(*pair, *RADII, *options, code=4)["analysis"]["orbital"]
-    assert wrong["fraction"] is None and wrong["reason"] == "unsupported_frame"
-    # An unrelated, unusable primary sample cannot mask the only common epoch.
-    a = (EXAMPLES / "A.oem").read_text()
-    b = (EXAMPLES / "B.oem").read_text()
-    pair[0].write_text(a.replace("COV_REF_FRAME = GCRF", "COV_REF_FRAME = EME2000", 1))
-    pair[1].write_text(b.split("EPOCH = ")[0] + "EPOCH = " + b.split("EPOCH = ")[-1])
-    last = invoke(*pair, *RADII, *options)["analysis"]["orbital"]
-    assert last["epoch_ns"] == "1735689647000000000" and last["end_s"] == 0
+
+
+## @brief Never substitute an orbit propagated from one epoch for the supplied paths.
+# @param tmp Scratch directory where no report should be published.
+def reject_propagation(tmp):
+    saved = tmp / "retired"
+    for name in ["orbital", "orbital_mc", "two_body", "conjkit.orbital_sampling.sample", "disk,orbital"]:
+        selector = "--methods" if "," in name else "--method"
+        error = invoke(CASE, selector, name, "--trials", 8, "--out", saved, code=2)
+        assert "trajectory_mc" in error and "ensemble" in error, error
+        assert not saved.exists()
 
 
 ## @brief Reject ambiguous requests and unused sampling controls before launching work.
 def invalid():
     for flags in [["--methods", "mc,monte_carlo"], ["--methods", "auto,elrod"],
                   ["--method", "mc", "--trials", 0], ["--method", "disk", "--seed", 1],
-                  ["--method", "orbital", "--trials", 1000001],
+                  ["--method", "mc", "--trials", 1000001],
                   ["--method", "auto", "--methods", "all"]]:
         invoke(CASE, *flags, code=2)
 
@@ -182,6 +164,7 @@ if __name__ == "__main__":
     automatic()
     sampling()
     with tempfile.TemporaryDirectory() as directory:
+        reject_propagation(Path(directory))
         comparison(Path(directory))
         shared_epoch(Path(directory))
         singleton_oem(Path(directory))

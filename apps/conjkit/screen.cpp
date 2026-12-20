@@ -5,6 +5,7 @@
  */
 #include "screen_input.hpp"
 #include "advanced_pc.hpp"
+#include "trajectory_mc.hpp"
 #include "json.hpp"
 #include "yaml_fields.hpp"
 #include <iostream>
@@ -29,9 +30,15 @@ conjkit screen encounter.yaml [--json] [--out NEW_DIR]
             << R"(conjkit pc A.oem B.oem --primary-radius-m M --secondary-radius-m M --independent [options]
 conjkit pc encounter.yaml [--methods LIST] [--json] [--out NEW_DIR]
 
+conjkit pc A.csv B.csv --method trajectory_mc --factors modes.yaml [options]
+conjkit pc trials.yaml --method ensemble [--iid] [options]
+
+  Both window methods require --primary-radius-m and --secondary-radius-m.
+  --factors FILE               Joint state-error columns for both paths at all source knots
+  --iid                        Assert independent, identically distributed ensemble draws
   --method auto                Select a local estimator and report eligibility
   --methods LIST               Ordered list (default foster,elrod,disk,principal_circle)
-                               Also mc, orbital, ephemeris or all. Separate quantities.
+                               Also mc, ephemeris or all. Window methods run separately.
   --trials N --seed N          Fixed Monte Carlo controls (defaults 8192 and 1)
 )";
     if (command == "catalog") std::cout << "conjkit catalog A.oem --against DIR [options]\n";
@@ -194,7 +201,8 @@ struct Arguments {
             }
             std::string value = "true";
             if (key != "--json" && key != "--independent" && key != "--require-full-coverage" &&
-                key != "--html" && key != "--explain" && key != "--review" && key != "--progress") {
+                key != "--iid" && key != "--html" && key != "--explain" && key != "--review" &&
+                key != "--progress") {
                 if (++i == args.size() || args[i].empty() || args[i].starts_with("--"))
                     fail(2, "missing value for " + key);
                 value = args[i];
@@ -386,6 +394,27 @@ int run(std::string_view command, std::span<const std::string> tokens) {
             o.seed = count(node.key(), node.mapped(), 0, UINT64_MAX);
             o.sampling_controls = true;
         }
+        const bool ensemble = o.selection == "ensemble";
+        if (ensemble || o.selection == "trajectory_mc") {
+            if (args.files.size() != (ensemble ? 1u : 2u))
+                fail(2, ensemble ? "ensemble requires one trial manifest"
+                                 : "trajectory_mc requires two nominal trajectory files");
+            if (ensemble && o.sampling_controls)
+                fail(2, "ensemble uses every supplied draw and accepts no seed or trial count");
+            const bool iid = ensemble && args.flags.erase("--iid");
+            std::filesystem::path factors;
+            if (!ensemble) {
+                auto field = args.flags.extract("--factors");
+                if (!field) fail(2, "trajectory_mc requires --factors with joint error columns");
+                factors = field.mapped();
+            }
+            for (const auto& [key, value] : args.flags)
+                if (key != "--primary-radius-m" && key != "--secondary-radius-m" &&
+                    key != "--max-gap-s" && key != "--frame")
+                    fail(2, key + " is incompatible with " + o.selection);
+            direct(o, args, command, ensemble);
+            return window_mc(o, factors, iid);
+        }
     }
     if (args.files.size() == 1) {
         if (!args.flags.empty())
@@ -402,7 +431,7 @@ int run(std::string_view command, std::span<const std::string> tokens) {
         select_methods(o);
     }
     bind_radii(o);
-    const auto inputs = load_inputs(o.objects, o.max_gap, o.window, o.orbital);
+    const auto inputs = load_inputs(o.objects, o.max_gap, o.window);
     const auto result = evaluate(o, inputs);
     bool finished = complete(o, result) && (!o.window.require_full || inputs.full);
     std::string text, analysis;

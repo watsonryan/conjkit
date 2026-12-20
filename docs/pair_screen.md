@@ -137,7 +137,9 @@ must allow Pc. See [method selection](advanced_pc.md) for `--method auto`,
 `--out NEW_DIR` writes `pc.json` with ordered `estimates` per visit,
 `encounters.csv` with per-visit results, `range.svg` and checksums.
 Projected Monte Carlo rows include hits, trials, seed and interval limits.
-Window results belong to `pc.json` under `analysis`. Exit 4 preserves
+Expected entry counts appear in `analysis.ephemeris`. For contact across a
+window use [joint factors or paired draws](advanced_pc.md#contact-over-a-time-window).
+Exit 4 preserves
 available results if a required estimator fails or
 no comparison can be made. With no visits, `no_screening_visit` means
 the trajectories stayed outside the screen. `incomplete_screen` means

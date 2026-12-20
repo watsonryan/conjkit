@@ -69,11 +69,10 @@ void configure(Args& args) {
         args, [](const auto& arg) { return arg != "--quiet" && arg != "--open"; });
     if (first == args.end()) fail(2, "missing command");
     const auto command = *first;
-    const std::set<std::string> flags{"--independent", "--require-full-coverage",
-                                      "--progress",    "--review",
-                                      "--tracss",      "--explain",
-                                      "--quiet",       "--json",
-                                      "--html",        "--open"};
+    const std::set<std::string> flags{"--iid",      "--independent", "--require-full-coverage",
+                                      "--progress", "--review",      "--tracss",
+                                      "--explain",  "--quiet",       "--json",
+                                      "--html",     "--open"};
     const auto option = [](std::string key) {
         std::ranges::replace(key, '_', '-');
         return "--" + key;
@@ -86,11 +85,23 @@ void configure(Args& args) {
         else if (!flags.contains(*it) && it + 1 != args.end())
             ++it;
     }
-    const bool pair = (command == "screen" || command == "pc") && files == 1;
+    const auto ensemble = [&] {
+        for (const auto& key : {"--method", "--methods"}) {
+            const auto pos = std::ranges::find(args, key);
+            if (pos != args.end()) return argument(args, pos) == "ensemble";
+        }
+        for (const auto& section : {"pc", "defaults"})
+            if (config.root.keys.contains(section))
+                for (const auto& key : {"method", "methods"})
+                    if (config.root[section].keys.contains(key))
+                        return config.root[section][key].value == "ensemble";
+        return false;
+    };
+    const bool pair = files == 1 && (command == "screen" || (command == "pc" && !ensemble()));
     const bool predictions = command == "history" && has(args, "--predictions");
     const std::set<std::string> output{"json", "quiet", "explain", "html"};
     const std::set<std::string> window{"start", "stop", "require_full_coverage"};
-    const std::set<std::string> methods{"method", "methods", "trials", "seed"};
+    const std::set<std::string> methods{"method", "methods", "trials", "seed", "factors", "iid"};
     const auto accepts = [&](std::string_view target, const std::string& key, bool shared) {
         const bool batch = target == "catalog" || target == "compare-trajectories";
         const bool geometry = target == "closest" || target == "inspect";
@@ -167,7 +178,8 @@ void configure(Args& args) {
             if (!enabled) continue;
             args.push_back(arg);
             if (toggle) continue;
-            if (key == "radii" || key == "volumes" || key.ends_with("covariance"))
+            if (key == "radii" || key == "volumes" || key == "factors" ||
+                key.ends_with("covariance"))
                 args.push_back((path.parent_path() / item.text()).string());
             else
                 args.push_back(item.value);

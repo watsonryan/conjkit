@@ -160,13 +160,15 @@ double boundary_limit(std::uint64_t n, double confidence, bool all_hits) noexcep
  * @brief Produce the four Philox4x32-10 words for one trial.
  * @param seed 64-bit study key.
  * @param trial Global zero-based trial index.
+ * @param lane Coordinate pair within a trial.
  * @return Counter output in word order. Key addition wraps modulo 2^32.
  */
-constexpr std::array<std::uint32_t, 4> block(std::uint64_t seed, std::uint64_t trial) noexcept {
+constexpr std::array<std::uint32_t, 4> block(std::uint64_t seed, std::uint64_t trial,
+                                             std::uint32_t lane) noexcept {
     using Word = std::uint32_t;
     auto k0 = static_cast<Word>(seed);
     auto k1 = static_cast<Word>(seed >> 32);
-    std::array<Word, 4> x{static_cast<Word>(trial), static_cast<Word>(trial >> 32), 0, 0};
+    std::array<Word, 4> x{static_cast<Word>(trial), static_cast<Word>(trial >> 32), lane, 0};
     for (unsigned round = 0; round < 10; ++round) {
         const std::uint64_t a = 0xd2511f53ULL * x[0];
         const std::uint64_t b = 0xcd9e8d57ULL * x[2];
@@ -178,7 +180,7 @@ constexpr std::array<std::uint32_t, 4> block(std::uint64_t seed, std::uint64_t t
     return x;
 }
 
-static_assert(block(0, 0) == std::array{0x6627e8d5U, 0xe169c58dU, 0xbc57ac4cU, 0x9b00dbd8U});
+static_assert(block(0, 0, 0) == std::array{0x6627e8d5U, 0xe169c58dU, 0xbc57ac4cU, 0x9b00dbd8U});
 
 /**
  * @brief Map two words to the midpoint of one of 2^52 equal bins on (0,1).
@@ -304,6 +306,14 @@ std::expected<std::uint64_t, Error> zero_hit_trials(double target, double confid
     return lo;
 }
 
+std::array<double, 2> normal_pair(std::uint64_t seed, std::uint64_t trial,
+                                  std::uint32_t lane) noexcept {
+    const auto words = block(seed, trial, lane);
+    const double length = std::sqrt(-2 * std::log(uniform(words[0], words[1])));
+    const double angle = 2 * std::numbers::pi * uniform(words[2], words[3]);
+    return {length * std::cos(angle), length * std::sin(angle)};
+}
+
 /** @brief Draw one Box-Muller pair per trial, then test the transformed point against the disk. */
 std::expected<Shard, Error> disk(const Study& study, std::uint64_t first,
                                  std::uint64_t count) noexcept {
@@ -313,10 +323,7 @@ std::expected<Shard, Error> disk(const Study& study, std::uint64_t first,
     if (!valid_range(study.trials, first, count)) return std::unexpected(Error::invalid_input);
     Shard shard{study, first, count, 0};
     for (std::uint64_t i = first; i < first + count; ++i) {
-        const auto words = block(study.seed, i);
-        const double length = std::sqrt(-2 * std::log(uniform(words[0], words[1])));
-        const double angle = 2 * std::numbers::pi * uniform(words[2], words[3]);
-        const double a = length * std::cos(angle), b = length * std::sin(angle);
+        const auto [a, b] = normal_pair(study.seed, i, 0);
         const double x = study.plane.mean_m[0] + factor->xx * a;
         const double y = study.plane.mean_m[1] + factor->yx * a + factor->yy * b;
         if (std::hypot(x, y) <= study.radius_m) ++shard.hits;

@@ -412,86 +412,13 @@ std::string format_utc(io::Utc label) {
     return out.str();
 }
 
-namespace {
-/// @brief Locate a simultaneous distribution directly in measured records before releasing them.
-/// @details Interpolation supports in the ledger need two covariance samples. A single exact
-/// sample is sufficient for orbital propagation. Each source cursor advances only forward.
-/// @param first Decoded primary with its original covariance epochs.
-/// @param second Decoded secondary with its original covariance epochs.
-/// @param ledger Clipped time grid and original Cartesian state supports.
-/// @return Earliest simultaneous state and covariance samples or a specific input restriction.
-std::expected<OrbitalAnchor, Text> orbital_anchor(const Product& first, const Product& second,
-                                                  const tr::Ledger& ledger) {
-    const std::array sources{&first, &second};
-    for (const auto* source : sources)
-        if (std::visit(
-                [](const auto& data) {
-                    return std::ranges::all_of(data.segments,
-                                               [](const auto& s) { return s.covariances.empty(); });
-                },
-                source->data))
-            return std::unexpected("missing_covariance");
-    const auto grid = ledger.edges();
-    const auto tracks = ledger.tracks();
-    std::array<std::size_t, 2> segment{}, index{};
-    Text reason = "no_common_state_covariance_epoch";
-    for (std::size_t i = 0; i < grid.size(); ++i) {
-        const bool last = i + 1 == grid.size();
-        OrbitalAnchor anchor{grid[i], {}, {}};
-        bool matched = true, compatible = true;
-        for (unsigned n = 0; n < 2 && matched; ++n) {
-            const auto& arc = tracks[n].arcs[last ? i - 1 : i];
-            if (arc.status != tr::Status::available ||
-                (last ? arc.state.end : arc.state.begin) != grid[i]) {
-                matched = false;
-                break;
-            }
-            if (segment[n] != arc.segment) {
-                segment[n] = arc.segment;
-                index[n] = 0;
-            }
-            anchor.states[n] = arc.state.samples[last];
-            const auto status = std::visit(
-                [&](const auto& data) {
-                    const auto& rows = data.segments[arc.segment].covariances;
-                    auto& j = index[n];
-                    while (j < rows.size()) {
-                        const auto t = [&] {
-                            if constexpr (std::is_same_v<decltype(rows[j].epoch), Instant>)
-                                return rows[j].epoch;
-                            else
-                                return absolute_utc(rows[j].epoch);
-                        }();
-                        if (t > grid[i]) break;
-                        if (t == grid[i]) {
-                            if (rows[j].frame != arc.frame) return tr::Status::unsupported_frame;
-                            anchor.covariances[n] = rows[j].matrix_si;
-                            return tr::Status::available;
-                        }
-                        ++j;
-                    }
-                    return tr::Status::missing_covariance;
-                },
-                sources[n]->data);
-            matched = status != tr::Status::missing_covariance;
-            if (status == tr::Status::unsupported_frame) compatible = false;
-        }
-        if (matched && compatible) return anchor;
-        if (matched) reason = "unsupported_frame";
-    }
-    return std::unexpected(reason);
-}
-} // namespace
-
 Inputs load_inputs(std::array<Object, 2>& objects, std::chrono::nanoseconds max_gap,
-                   const Window& window, bool orbital) {
+                   const Window& window) {
     std::error_code ec;
     if (std::filesystem::equivalent(objects[0].ephemeris, objects[1].ephemeris, ec))
         fail(2, "two distinct ephemeris files are required");
     const auto a = read_product(objects[0], "A"), b = read_product(objects[1], "B");
-    auto inputs = normalize_pair(a, b, max_gap, nullptr, window);
-    if (orbital) inputs.anchor = orbital_anchor(a, b, inputs.ledger);
-    return inputs;
+    return normalize_pair(a, b, max_gap, nullptr, window);
 }
 
 namespace {

@@ -29,13 +29,6 @@ struct Window {
     bool require_full{};     ///< Fail if a requested boundary lacks support.
 };
 
-/// @brief Simultaneous original observations for a two-body orbital distribution.
-struct OrbitalAnchor {
-    Instant epoch;                          ///< Common measured epoch in the selected window.
-    std::array<CartesianState, 2> states;   ///< Original states in the common inertial frame.
-    std::array<Covariance6, 2> covariances; ///< Original matrices in the same frame.
-};
-
 /// @brief Normalized pair owned by the application.
 struct Inputs {
     trajectory::Ledger ledger; ///< Ordered common timeline with nominal motion bounds.
@@ -43,8 +36,6 @@ struct Inputs {
     bool full{true};           ///< Both requested bounds fall within the overlap.
     /// @brief First requested instant before clipping.
     std::optional<Instant> requested_start{}, requested_stop{}; ///< Requested time limits.
-    /// @brief Original orbital distribution or the reason a measured pair is unavailable.
-    std::expected<OrbitalAnchor, std::string_view> anchor{std::unexpected("not_requested")};
 };
 
 /// @brief Read, validate and normalize the two sources on their common interval.
@@ -52,9 +43,8 @@ struct Inputs {
 /// @param max_gap Largest accepted original state spacing.
 /// @return The common ledger and its time convention.
 /// @param window Requested limits in the original time convention.
-/// @param orbital Retain a simultaneous state and covariance sample for orbital sampling.
 Inputs load_inputs(std::array<Object, 2>& objects, std::chrono::nanoseconds max_gap,
-                   const Window& window = {}, bool orbital = false);
+                   const Window& window = {});
 
 /// @brief Format an absolute epoch when covered by the frozen offset schedule.
 /// @param t Absolute TAI instant.
@@ -78,7 +68,6 @@ struct Options {
     std::size_t trials{8192};                         ///< Fixed number of sampled trials.
     std::uint64_t seed{1};                            ///< Reproducible simulation seed.
     bool sampling_controls{};                         ///< Caller specified trials or seed.
-    bool orbital{}; ///< Retain the first common measured orbital distribution.
 };
 
 /// @brief Resolve a circular method by CLI name or stable registry ID.

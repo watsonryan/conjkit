@@ -1,0 +1,6 @@
+# @file trials.yaml
+# @brief Two deterministic scenarios sharing the same primary.
+# @author Watson
+trials:
+  - {id: nominal, primary: A.csv, secondary: B.csv}
+  - {id: close, primary: A.csv, secondary: B_close.csv}

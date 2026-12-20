@@ -1,0 +1,5 @@
+# @file modes.yaml
+# @brief One shared normal coordinate, with a 10 m relative X error.
+# @author Watson
+modes:
+  - {primary: A_mode.csv, secondary: B_mode.csv}

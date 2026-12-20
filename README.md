@@ -15,7 +15,7 @@ Data Messages (CDMs).
 | --- | --- |
 | [`inspect`, `closest`](docs/geometry_cli.md) | Check a trajectory or find the minimum separation without choosing a threshold. |
 | [`screen`](#screen-two-trajectories) | Find the time, miss distance and relative speed of each close approach. |
-| [`pc`](#compare-pc-methods) | Compare local collision probabilities (Pc), sample orbital contact or estimate entry counts. |
+| [`pc`](#compare-pc-methods) | Estimate local collision probability (Pc), contact over a time window or expected entries. |
 | [`cdm`, `history`](docs/messages.md) | Review a provider message or compare revisions of one encounter. |
 | [`catalog`](#screen-a-catalog) | Screen one object against a directory of trajectories. |
 | [`fleet`, `benchmark tracss`](#screen-all-pairs-and-compare-results) | Find local minima across a fleet and compare them with a CSieve reference file. |
@@ -65,6 +65,19 @@ Use local 2D Pc when relative motion is nearly straight and covariance
 changes negligibly during the encounter. Use [`--method auto` or `--methods all`](docs/advanced_pc.md)
 with `conjkit pc` to review method selection and uncertainty.
 
+### Estimate contact over a time window
+
+```sh
+conjkit pc examples/screen/trials.yaml --method ensemble \
+  --primary-radius-m 2 --secondary-radius-m 3 --explain
+```
+
+One of these two example trajectory pairs makes contact. For a probability
+estimate, supply [jointly sampled paths or a joint trajectory error model](docs/advanced_pc.md#contact-over-a-time-window).
+Per-epoch covariance alone leaves the dependence between epochs unknown.
+The optional [C++ dynamics adapter](adapters/astro/README.md) generates paths
+in memory from orbit determination states using Astroforces and Astrointegrator.
+
 ### Screen a catalog
 
 ```sh
@@ -72,7 +85,7 @@ conjkit catalog examples/screen/A.csv --against examples/screen/catalog --comput
 ```
 
 Keep the primary outside the catalog directory. For direct file inputs, `catalog`,
-`compare-trajectories` and `pc` default to a 1,000 m screen. Set
+`compare-trajectories` and local `pc` methods default to a 1,000 m screen. Set
 `--screen-radius-m` to change it.
 
 ### Screen all pairs and compare results

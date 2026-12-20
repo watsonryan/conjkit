@@ -158,10 +158,10 @@ function svg(parent, tag, attrs = {}, content) {
 }
 
 /** @brief Match series labels to the plot colors. */
-function legend(parent, series) {
+function legend(parent, series, palette = colors) {
   const l = make(parent, "div", null, "legend");
   series.forEach((s, i) => {
-    make(l, "span", s).style.color = colors[i % colors.length];
+    make(l, "span", s).style.color = palette[i % palette.length];
   });
 }
 
@@ -608,7 +608,7 @@ function pair(parent, p, initial = 0) {
         visits.map((v, i) => (i + 1) + " · " + tca(p, v) + " · " + num(v.miss_m) + " m"), show)
         .value = initial;
   show(initial);
-  trials(parent, "Two-body orbital Monte Carlo · window contact", p.analysis?.orbital);
+  trials(parent, "Legacy two-body orbital Monte Carlo", p.analysis?.orbital);
   const flux = p.analysis?.ephemeris;
   if (flux) {
     const box = panel(parent, "Ephemeris integration");
@@ -646,6 +646,83 @@ function pair(parent, p, initial = 0) {
         box, ["Start", "Stop", "Reason"],
         p.gaps.map(g => [clock(g.begin_ns), clock(g.end_ns), label(g.reason)]));
   for (const line of [...p.explanations ?? [], ...p.analysis?.assumptions ?? []]) make(box, "p", line);
+}
+
+/** @brief Show one contact decision per trajectory pair over the whole window. */
+function windowContact() {
+  const external = data.method === "ensemble";
+  make(summary, "h1", "Contact over the analysis window");
+  make(summary, "p", external ? "Supplied trajectory pairs" :
+       "Gaussian trajectory Monte Carlo · " + data.modes + " modes · Seed " + data.seed);
+  make(summary, "p", "A pair counts once if the objects touch or overlap at any time in the window.");
+  if (data.frame && data.begin_ns != null && data.end_ns != null) {
+    const windowLabel = data.time_basis ?
+        stamp(data.begin_ns, data.time_basis) + " to " + stamp(data.end_ns, data.time_basis) :
+        "Window duration " + num(seconds(data.end_ns, data.begin_ns), 12) + " s";
+    make(summary, "p", data.frame + " · " + windowLabel +
+         " · Maximum sample gap " + num(data.max_gap_s, 9) + " s");
+  }
+  if (data.embedded_covariance_used === false)
+    make(summary, "p", "Embedded covariance does not enter the contact calculation.", "note");
+  if (!data.complete)
+    make(summary, "p", "Estimate unavailable · " + label(data.reason), "warn");
+  const misses = data.trials - data.hits - data.failed;
+  metrics(summary, [
+    ["Contact fraction", prob(data.fraction)], ["Combined radius (m)", num(data.radius_m, 7)],
+    ["Trials", data.trials], ["Hits", data.hits], ["Misses", misses], ["Unresolved", data.failed]
+  ]);
+  const box = panel(summary, "Trial outcomes");
+  const names = ["Hit", "Miss", "Unresolved"], palette = [colors[0], colors[2], colors[1]];
+  const counts = [data.hits, misses, data.failed];
+  const strip = svg(box, "svg", {
+    viewBox: "0 0 800 14", role: "img", "aria-label": "Proportion of trials by outcome"
+  });
+  let offset = 0;
+  counts.forEach((count, i) => {
+    const width = count / data.trials * 800;
+    const bar = svg(strip, "rect", {x: offset, y: 0, width, height: 14, fill: palette[i]});
+    svg(bar, "title", {}, names[i] + " · " + count);
+    offset += width;
+  });
+  legend(box, names, palette);
+  if (data.interval)
+    make(box, "p", "95% binomial confidence interval [" + data.interval.map(prob).join(", ") +
+         "] under independent, identically distributed sampling.");
+  else if (!data.iid)
+    make(box, "p", "No confidence interval. The caller did not declare the trials independent and identically distributed.");
+  if (data.failed)
+    make(box, "p", "Unresolved trials prevent estimating the full-window contact fraction.", "warn");
+
+  if (!data.results.length) return;
+  const list = panel(detail, external ? "Paired trials" : "Unresolved trials");
+  const controls = make(list, "div", null, "row controls");
+  const content = make(list, "div"), limit = 100;
+  let rows = data.results, start = 0;
+  if (external)
+    select(controls, "Outcome", ["All", ...names], i => {
+      rows = i ? data.results.filter(r => r.hit === [true, false, null][i - 1]) : data.results;
+      start = 0;
+      show();
+    });
+  const previous = action(controls, "Previous", () => { start -= limit; show(); });
+  const next = action(controls, "Next", () => { start += limit; show(); });
+  const status = make(controls, "span", null, "note");
+
+  /** @brief Limit the DOM to one page while keeping every recorded draw accessible. */
+  function show() {
+    content.replaceChildren();
+    previous.hidden = next.hidden = rows.length <= limit;
+    previous.disabled = start === 0;
+    next.disabled = start + limit >= rows.length;
+    const end = Math.min(start + limit, rows.length);
+    status.textContent = end ? (start + 1) + "–" + end + " of " + rows.length : "No trials";
+    if (end)
+      table(content, ["Trial ID", "Outcome", "Reason"],
+            rows.slice(start, end).map(r => [
+              r.id, r.hit === null ? "Unresolved" : r.hit ? "Hit" : "Miss", label(r.reason)
+            ]));
+  }
+  show();
 }
 
 /** @brief Compare paths by member and display visits on a common time basis. */
@@ -882,7 +959,9 @@ function messages() {
   if (rows.length) show(rows.length - 1);
 }
 document.querySelector("#print").onclick = () => window.print();
-if (data.results)
+if (data.schema === "conjkit.trajectory-mc/v1")
+  windowContact();
+else if (data.results)
   catalog();
 else if (data.rows)
   messages();

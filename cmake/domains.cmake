@@ -86,9 +86,9 @@ conjkit_ground_component(ground study/ground.cpp conjkit::orbital_rescreen conjk
 conjkit_ground_component(study study/preparation.cpp conjkit::orbital_fleet conjkit::ephemeris_pc conjkit::methods
                          conjkit::multistep conjkit::diagnostics conjkit::credibility conjkit::evidence)
 target_sources(conjkit_study PRIVATE study/adapters.cpp study/comparison.cpp
-               study/execution.cpp study/pair_screen.cpp
+               study/execution.cpp study/pair_screen.cpp study/trajectory_mc.cpp
                PUBLIC FILE_SET HEADERS BASE_DIRS study/include FILES study/include/conjkit/adapters.hpp
-               study/include/conjkit/pair_screen.hpp)
+               study/include/conjkit/pair_screen.hpp study/include/conjkit/trajectory_mc.hpp)
 
 # Convenience targets add no object code or dependencies to the individual kernels.
 conjkit_domain(probability conjkit::methods conjkit::diagnostics conjkit::multistep

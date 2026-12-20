@@ -177,9 +177,9 @@ def catalog(tmp):
 ## @brief Distinguish window methods from local estimates when no visit qualifies.
 def no_visits():
     options = ["pc", TRACKS / "A.oem", TRACKS / "B.oem", "--primary-radius-m", 2,
-               "--secondary-radius-m", 3, "--independent", "--screen-radius-m", 20, "--trials", 10]
-    assert "No screening visit" in run(*options, "--method", "mc", code=4).stdout
-    assert "pc_reason" not in json.loads(run(*options, "--method", "orbital", "--json").stdout)
+               "--secondary-radius-m", 3, "--independent", "--screen-radius-m", 20]
+    assert "No screening visit" in run(*options, "--method", "mc", "--trials", 10, code=4).stdout
+    assert "pc_reason" not in json.loads(run(*options, "--method", "ephemeris", "--json").stdout)
 
 
 if __name__ == "__main__":

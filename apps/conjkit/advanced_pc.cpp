@@ -5,10 +5,8 @@
  */
 #include "advanced_pc.hpp"
 #include "json.hpp"
-#include "pair_geometry.hpp"
 
 #include <conjkit/ephemeris_pc.hpp>
-#include <conjkit/orbital_sampling.hpp>
 #include <conjkit/sampling.hpp>
 
 #include <algorithm>
@@ -18,7 +16,6 @@
 namespace conjkit::case_io::pair {
 namespace {
 namespace ep = ephemeris_pc;
-namespace orbit = orbital_sampling;
 using json::flag;
 using json::integer;
 using json::list;
@@ -30,8 +27,6 @@ using std::to_string;
 
 /// @brief Registry name for projected disk draws.
 constexpr string_view mc = "conjkit.sampling.disk";
-/// @brief Registry name for the two-body contact study.
-constexpr string_view orbital = "conjkit.orbital_sampling.sample";
 /// @brief Registry name for the expected inward crossing count.
 constexpr string_view ephemeris = "conjkit.ephemeris_pc.evaluate";
 /// @brief Central confidence for fixed-size independent Bernoulli trials.
@@ -52,18 +47,6 @@ string_view issue(sampling::Error e) {
     static constexpr string_view names[]{"invalid_input",   "work_limit",  "covariance",
                                          "numerical_range", "mixed_study", "incomplete"};
     static_assert(std::size(names) == unsigned(sampling::Error::incomplete) + 1);
-    return names[unsigned(e)];
-}
-
-/// @brief Distinguish a failed orbit or unresolved contact from a completed miss.
-/// @param e Orbital propagation, contact or aggregation error.
-/// @return Stable orbital diagnostic.
-string_view issue(orbit::Error e) {
-    static constexpr string_view names[]{
-        "invalid_input",   "unsupported_orbit", "covariance",
-        "numerical_range", "no_convergence",    "unresolved_contact",
-        "work_limit",      "mixed_study",       "incomplete"};
-    static_assert(std::size(names) == unsigned(orbit::Error::incomplete) + 1);
     return names[unsigned(e)];
 }
 
@@ -156,66 +139,6 @@ std::string entries(const trajectory::Ledger& ledger, double radius, bool& finis
     return obj(row);
 }
 
-/// @brief Draw independent full Cartesian states and test continuous two-body contact.
-/// @param o Fixed trial controls.
-/// @param inputs Common grid and simultaneous measured distribution, if supplied.
-/// @param radius Combined hard-body radius in meters.
-/// @param[in,out] row Stores the propagation inputs and any failed trial index.
-/// @return Verified trial counts or a failure that invalidates the entire sample.
-std::expected<sampling::Counts, string_view> orbital_trials(const Options& o, const Inputs& inputs,
-                                                            double radius, json::Object& row) {
-    const auto grid = inputs.ledger.edges();
-    // A single distribution cannot reproduce discontinuities or fill missing state coverage.
-    for (const auto& track : inputs.ledger.tracks()) {
-        for (const auto& arc : track.arcs) {
-            if (arc.status != trajectory::Status::available)
-                return std::unexpected(pair_screen::detail::status_reason(arc.status));
-            if (arc.profile != trajectory::Profile::cubic)
-                return std::unexpected("linear_interpolation");
-        }
-        for (const auto& t : track.transitions)
-            if (t.epoch > grid.front() && t.epoch < grid.back() &&
-                (t.kind != trajectory::BoundaryKind::smooth || !t.compatible()))
-                return std::unexpected("trajectory_transition");
-    }
-    const auto& anchor = inputs.anchor;
-    if (!anchor) return std::unexpected(anchor.error());
-    const auto epoch = anchor->epoch;
-    const orbit::Window window{ep::Orbital{}.mu_m3_s2,
-                               pair_screen::detail::delta_ns(epoch, grid.front()) * 1.e-9,
-                               pair_screen::detail::delta_ns(epoch, grid.back()) * 1.e-9,
-                               radius,
-                               0.,
-                               4096};
-    row["epoch_ns"] = integer(epoch.tai_ns);
-    row["mu_m3_s2"] = number(window.mu_m3_s2);
-    row["begin_s"] = number(window.begin_s);
-    row["end_s"] = number(window.end_s);
-    row["max_intervals"] = to_string(window.max_intervals);
-    orbit::Matrix joint{};
-    const auto& states = anchor->states;
-    for (unsigned n = 0; n < 2; ++n) {
-        const auto& covariance = anchor->covariances[n];
-        for (unsigned j = 0; j < 6; ++j)
-            std::ranges::copy(covariance[j], joint[6 * n + j].begin() + 6 * n);
-        if (const auto test = orbit::propagate(states[n], window.mu_m3_s2, 0.); !test)
-            return std::unexpected(issue(test.error()));
-    }
-    const auto factor = orbit::cholesky(joint);
-    if (!factor) return std::unexpected("requires_positive_definite_full_covariance");
-    const orbit::Study plan{states, *factor, window, o.seed, o.trials, confidence};
-    const auto shard = orbit::sample(plan, 0, o.trials);
-    if (!shard) {
-        const auto& error = shard.error();
-        if (error.trial) row["failed_trial"] = to_string(*error.trial);
-        return std::unexpected(std::visit([](auto e) { return issue(e); }, error.cause));
-    }
-    const auto result = orbit::aggregate(plan, std::array{*shard});
-    if (!result)
-        return std::unexpected(std::visit([](auto e) { return issue(e); }, result.error().cause));
-    return result->counts;
-}
-
 /// @brief Sample exactly the same plane and hard-body radius as the deterministic methods.
 /// @param o Fixed trial controls.
 /// @param visit Prepared plane or a retained projection issue.
@@ -234,16 +157,15 @@ plane_trials(const Options& o, const pair_screen::Visit& visit, double radius) {
 
 /// @brief Report fixed-size frequencies with central and one-sided Clopper-Pearson limits.
 /// @param o Fixed trial controls.
-/// @param inputs Trajectory support and measured orbital distribution.
 /// @param radius Combined hard-body radius in meters.
-/// @param visit Null selects continuous orbital contact over the whole time window.
+/// @param visit Prepared encounter plane or projection failure for one screening visit.
 /// @param[in,out] finished Cleared on a sampling or confidence calculation failure.
 /// @param[out] out Human report.
 /// @return JSON sampling record.
-std::string sample(const Options& o, const Inputs& inputs, double radius,
-                   const pair_screen::Visit* visit, bool& finished, std::ostream& out) {
-    json::Object row{{"method", q(visit ? mc : orbital)},
-                     {"quantity", q(visit ? "plane_hit_fraction" : "window_contact_fraction")},
+std::string sample(const Options& o, double radius, const pair_screen::Visit& visit, bool& finished,
+                   std::ostream& out) {
+    json::Object row{{"method", q(mc)},
+                     {"quantity", q("plane_hit_fraction")},
                      {"trials", to_string(o.trials)},
                      {"seed", integer(o.seed)},
                      {"hits", "null"},
@@ -251,9 +173,8 @@ std::string sample(const Options& o, const Inputs& inputs, double radius,
                      {"interval", "null"},
                      {"reason", "null"},
                      {"confidence", number(confidence)}};
-    out << (visit ? "Projected Monte Carlo" : "Two-body orbital Monte Carlo over the window");
-    const auto counts =
-        visit ? plane_trials(o, *visit, radius) : orbital_trials(o, inputs, radius, row);
+    out << "Projected Monte Carlo";
+    const auto counts = plane_trials(o, visit, radius);
     if (!counts) return unavailable(row, counts.error(), finished, out);
     row["hits"] = to_string(counts->hits);
     const auto result = sampling::fixed(*counts, confidence);
@@ -336,15 +257,18 @@ void select_methods(Options& o) {
     if (names == "auto")
         names = "disk,elrod,foster,principal_circle";
     else if (names == "all")
-        names = "foster,elrod,disk,principal_circle,mc,orbital,ephemeris";
+        names = "foster,elrod,disk,principal_circle,mc,ephemeris";
     while (true) {
         const auto end = names.find(',');
         const auto token = names.substr(0, end);
         string_view id;
         if (token == "mc" || token == "monte_carlo" || token == mc)
             id = mc;
-        else if (token == "orbital" || token == "orbital_mc" || token == orbital)
-            id = orbital;
+        else if (token == "two_body" || token == "orbital" || token == "orbital_mc" ||
+                 token == "conjkit.orbital_sampling.sample")
+            json::fail(2, "Two-body propagation ignores later trajectory samples. Use "
+                          "--method trajectory_mc --factors modes.yaml for path errors or "
+                          "--method ensemble with paired realizations.");
         else if (token == "ephemeris" || token == ephemeris)
             id = ephemeris;
         else {
@@ -358,9 +282,8 @@ void select_methods(Options& o) {
         names.remove_prefix(end + 1);
     }
     o.request.prepare_plane = requested(o, mc);
-    o.orbital = requested(o, orbital);
-    if (o.sampling_controls && !o.request.prepare_plane && !requested(o, orbital))
-        json::fail(2, "--trials and --seed require mc, orbital or all");
+    if (o.sampling_controls && !o.request.prepare_plane)
+        json::fail(2, "--trials and --seed require mc, trajectory_mc or all");
     if (!o.explain && o.selection != "auto" &&
         o.analysis_methods.size() == o.request.methods.size())
         o.selection.clear();
@@ -388,18 +311,14 @@ std::string advanced(const Options& o, const Inputs& inputs, const pair_screen::
             "principal circle. Disk uses adaptive quadrature and a closed form when available.";
         data["policy"] = q(policy);
         out << policy << '\n';
-        explain("Monte Carlo adds sampling noise on this plane. Orbital sampling changes the "
-                "motion model. Ephemeris integration counts inward entries.");
+        explain("Monte Carlo adds sampling noise on this plane. Ephemeris integration counts "
+                "inward entries.");
     }
     if (local)
         explain("Local Pc needs an interior minimum and adequate relative speed. The relative "
                 "motion and covariance assumptions need separate review for each pass. "
                 "Multiple local probabilities cannot simply be summed.");
-    if (requested(o, orbital))
-        explain("Two-body trials need simultaneous inertial states and positive-definite 6x6 "
-                "covariances. They propagate Earth-centered ellipses from one epoch, ignoring "
-                "later trajectory samples, maneuvers and perturbations.");
-    if (requested(o, orbital) || requested(o, mc))
+    if (requested(o, mc))
         explain("The central 95% Clopper-Pearson interval covers fixed-size sampling uncertainty "
                 "under the model. A shared seed can correlate results across visits.");
     if (requested(o, ephemeris))
@@ -417,15 +336,13 @@ std::string advanced(const Options& o, const Inputs& inputs, const pair_screen::
             summary << std::setprecision(10);
             auto row = compare(o, visit, finished, summary);
             row["visit"] = to_string(visits.size() + 1);
-            if (requested(o, mc))
-                row["monte_carlo"] = sample(o, inputs, radius, &visit, finished, summary);
+            if (requested(o, mc)) row["monte_carlo"] = sample(o, radius, visit, finished, summary);
             if (!summary.view().empty())
                 out << "Visit " << visits.size() + 1 << '\n' << summary.view();
             visits.push_back(obj(row));
         }
         data["local"] = list(visits);
     }
-    if (requested(o, orbital)) data["orbital"] = sample(o, inputs, radius, nullptr, finished, out);
     if (requested(o, ephemeris)) data["ephemeris"] = entries(inputs.ledger, radius, finished, out);
     data["assumptions"] = list(assumptions);
     text = out.str();

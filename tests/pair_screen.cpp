@@ -6,6 +6,7 @@
  */
 #include "reporting/check.hpp"
 #include <conjkit/pair_screen.hpp>
+#include <conjkit/trajectory_mc.hpp>
 #include <cmath>
 #include <numeric>
 
@@ -132,6 +133,32 @@ void compare(const tr::Ledger& ledger, ps::Request request) {
 /// @brief Check screening and physical contact independently, including clipped and missing spans.
 /// @return Nonzero if any analytic or availability check fails.
 int main() {
+    namespace mc = trajectory_mc;
+    const mc::Plan plan{.trials = 3, .seed = 13, .modes = 3, .combined = {5.}, .iid = true};
+    const auto draws = [](const mc::Draw& draw) {
+        CHECK(draw.normal.size() == 3 && std::isfinite(draw.normal.back()));
+        return tracks(draw.index == 0 ? 1. : 7.);
+    };
+    const auto sampled = mc::run(plan, draws).value();
+    CHECK(sampled.hits == 1 && sampled.fraction == 1. / 3. && sampled.statistics);
+    // Equal hit counts can mask offsetting decisions on different draws.
+    const auto flipped = mc::refine(plan, draws, [](const mc::Draw& draw) {
+                             return tracks(draw.index == 1 ? 1. : 7.);
+                         }).value();
+    CHECK(flipped.delta == 0. && flipped.changed == 2 && flipped.disagreement &&
+          flipped.disagreement->fraction == 2. / 3.);
+    const auto grazing = mc::refine(plan, draws, [](const mc::Draw&) { return tracks(5.); });
+    CHECK(grazing && !grazing->changed && !grazing->delta && !grazing->disagreement);
+    const auto failed =
+        mc::run(plan, [](const mc::Draw& draw) -> std::expected<tr::Ledger, mc::Error> {
+            if (draw.index == 1) return std::unexpected(mc::Error::source_failure);
+            return tracks(draw.index == 0 ? 0. : 7.);
+        }).value();
+    CHECK(failed.hits == 1 && failed.reason == mc::Error::source_failure && !failed.fraction &&
+          !failed.statistics && failed.outcomes.size() == 3 && !failed.outcomes[1].has_value());
+    CHECK(!mc::run({}, draws));
+    CHECK(!mc::run(plan, {}));
+    CHECK(!mc::run(plan, [](const mc::Draw&) { return tracks(5.); })->fraction);
     ps::Request request{{80.}, HardBodyRadius{2.}, HardBodyRadius{3.}, ps::Method::disk, true};
     const auto run = [&](const tr::Ledger& ledger) {
         return ps::evaluate(ledger, request).value();

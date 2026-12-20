@@ -4,6 +4,9 @@
 
 # Two-body orbital sampling
 
+This library model supports controlled comparisons. For supplied ephemerides
+use [window contact](advanced_pc.md#contact-over-a-time-window).
+
 The host-only [orbital sampling API](../probability/include/conjkit/orbital_sampling.hpp)
 estimates the probability that two spheres make contact at least once
 in a finite window. Every trial draws a pair of simultaneous Cartesian states and

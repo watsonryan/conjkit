@@ -80,7 +80,16 @@ void sensitivity(Value& pair, Document::AllocatorType& pool) {
 std::string interactive(const std::string& payload) {
     auto doc = parse(payload);
     if (!doc.IsObject()) fail(3, "expected results object");
-    if (doc.HasMember("results")) {
+    if (doc.HasMember("schema") && str(doc, "schema") == "conjkit.trajectory-mc/v1") {
+        const auto& interval = field(doc, "interval");
+        if (!interval.IsNull() &&
+            (!boolean(doc, "iid") || !interval.IsArray() || interval.Size() != 2))
+            fail(3, "invalid trial confidence interval");
+        for (const auto& trial : array(doc, "results")) {
+            const auto& hit = field(trial, "hit");
+            if (!hit.IsNull() && !hit.IsBool()) fail(3, "invalid trial outcome");
+        }
+    } else if (doc.HasMember("results")) {
         if (!doc["results"].IsArray()) fail(3, "invalid results list");
         for (auto& row : doc["results"].GetArray()) {
             if (!row.IsObject()) fail(3, "invalid catalog record");
@@ -135,7 +144,8 @@ std::string render_report(const json::Path& directory) {
     for (auto name : {"screen", "pc", "catalog", "comparison", "cdm", "history"}) {
         const auto file = std::string(name) + ".json";
         if (!sums.HasMember(file.c_str())) continue;
-        const bool pair = file == "screen.json" || file == "pc.json";
+        const bool trajectory = file == "pc.json" && sums.HasMember("summary.csv");
+        const bool pair = file == "screen.json" || (file == "pc.json" && !trajectory);
         const bool messages = file == "cdm.json" || file == "history.json";
         const auto csv = pair       ? "encounters.csv"
                          : messages ? std::string(name) + ".csv"
@@ -150,7 +160,8 @@ std::string render_report(const json::Path& directory) {
             if (hash(content) != str(sums, path.c_str())) fail(3, "checksum mismatch for " + path);
             if (path == file) data = std::move(content);
         }
-        const auto type = file == "catalog.json"      ? "catalog-screen"
+        const auto type = trajectory                  ? "trajectory-mc"
+                          : file == "catalog.json"    ? "catalog-screen"
                           : file == "comparison.json" ? "compare-trajectories"
                                                       : name;
         if (str(parse(data), "schema") != "conjkit."s + type + "/v1")

@@ -208,37 +208,6 @@ std::expected<Vec3, Error> separation(const Orbit& a, const Orbit& b, double t) 
     return delta;
 }
 
-/// @brief Generate a Philox4x32-10 block for an indexed pair of Gaussian coordinates.
-/// @param seed Fixed 64-bit study key.
-/// @param index Zero-based global trial index.
-/// @param lane Counter lane, from one through six for orbital trials.
-/// @return Four deterministic 32-bit words.
-constexpr std::array<std::uint32_t, 4> random_block(std::uint64_t seed, std::uint64_t index,
-                                                    std::uint32_t lane) noexcept {
-    using Word = std::uint32_t;
-    Word k = static_cast<Word>(seed), l = static_cast<Word>(seed >> 32);
-    std::array<Word, 4> x{static_cast<Word>(index), static_cast<Word>(index >> 32), lane, 0};
-    for (int round = 0; round < 10; ++round) {
-        const std::uint64_t u = x[0] * 0xd2511f53ULL, v = x[2] * 0xcd9e8d57ULL;
-        x = {static_cast<Word>(v >> 32) ^ x[1] ^ k, static_cast<Word>(v),
-             static_cast<Word>(u >> 32) ^ x[3] ^ l, static_cast<Word>(u)};
-        k += 0x9e3779b9U;
-        l += 0xbb67ae85U;
-    }
-    return x;
-}
-static_assert(random_block(0, 0, 0) ==
-              std::array{0x6627e8d5U, 0xe169c58dU, 0xbc57ac4cU, 0x9b00dbd8U});
-
-/// @brief Convert 64 random bits to a midpoint on the open unit interval.
-/// @param high Most significant word.
-/// @param low Least significant word.
-/// @return One of 2^52 equiprobable representable midpoints.
-double midpoint_uniform(std::uint32_t high, std::uint32_t low) noexcept {
-    const std::uint64_t bits = (std::uint64_t{high} << 32) | low;
-    return (static_cast<double>(bits >> 12) + .5) * 0x1p-52;
-}
-
 } // namespace
 
 std::expected<void, Error> validate(const Study& study) noexcept {
@@ -265,11 +234,9 @@ namespace {
 std::expected<Pair, Error> perturb(const Study& study, std::uint64_t trial) noexcept {
     std::array<double, 12> z{};
     for (unsigned i = 0; i < 6; ++i) {
-        const auto words = random_block(study.seed, trial, i + 1);
-        const double r = std::sqrt(-2 * std::log(midpoint_uniform(words[0], words[1])));
-        const double angle = turn * midpoint_uniform(words[2], words[3]);
-        z[2 * i] = r * std::cos(angle);
-        z[2 * i + 1] = r * std::sin(angle);
+        const auto pair = sampling::normal_pair(study.seed, trial, i + 1);
+        z[2 * i] = pair[0];
+        z[2 * i + 1] = pair[1];
     }
     Pair result = study.nominal;
     for (unsigned i = 0; i < 12; ++i) {
