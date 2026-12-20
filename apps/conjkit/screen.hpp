@@ -169,7 +169,7 @@ bool complete(const Options& options, const pair_screen::Result& result);
 /// @param finished Completion status after the required analyses.
 /// @param analysis Supplemental Pc analysis as JSON or an empty string.
 /// @param catalog Skip plotting samples for catalog members with no visits.
-/// @return One serialized JSON report.
+/// @return One serialized JSON report with a trailing newline.
 std::string serialize(const Options& options, const Inputs& inputs,
                       const pair_screen::Result& result, bool finished,
                       const std::string& analysis = {}, bool catalog = false);
@@ -182,12 +182,12 @@ std::string_view advice(std::string_view reason);
 /// @brief Format one epoch for a human-readable report.
 std::string timestamp(Instant t, bool relative);
 
-/// @brief Name the screening decision independently of physical contact.
+/// @brief Name the screening decision independently of physical contact and completeness.
 /// @param value Any-time screening classification.
 /// @return Stable decision label.
 std::string_view decision(pair_screen::Decision value);
 
-/// @brief Name the nominal physical contact decision for two spherical objects.
+/// @brief Name the nominal contact decision for two spheres independently of the screen radius.
 /// @param result Pair screen with an optional physical contact decision.
 /// @return Contact label, including when a physical radius was unavailable.
 std::string_view contact(const pair_screen::Result& result);

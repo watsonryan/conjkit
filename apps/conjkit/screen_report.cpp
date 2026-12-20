@@ -18,19 +18,13 @@ using json::number;
 using json::obj;
 using json::q;
 
-/// @brief Keep the geometric decision independent of the completeness flag.
-/// @param value Any-time decision over the common interval.
-/// @return Stable result name.
-std::string_view decision(ps::Decision value) {
+std::string_view decision(pair_screen::Decision value) {
     if (value == ps::Decision::inside) return "conjunction";
     if (value == ps::Decision::outside) return "no_conjunction";
     return "indeterminate";
 }
 
-/// @brief Name a nominal physical contact test independently of the screening threshold.
-/// @param result Pair result.
-/// @return Contact status for two spherical objects.
-std::string_view contact(const ps::Result& result) {
+std::string_view contact(const pair_screen::Result& result) {
     if (!result.contact) return "unknown_radii";
     if (*result.contact == ps::Decision::inside) return "contact";
     if (*result.contact == ps::Decision::outside) return "separated";
@@ -136,22 +130,15 @@ std::vector<std::string_view> explanations(const Options& o, const Inputs& input
     return notes;
 }
 
-/// @brief Write a complete machine-readable pair result.
-/// @param o Parsed settings.
-/// @param inputs Both normalized tracks.
-/// @param r Results over the overlap.
-/// @param complete Whether all required work succeeded.
-/// @param analysis Additional method evidence as JSON or an empty string.
-/// @return Pair result with a final newline.
-/// @param catalog Skip plotting samples for catalog members with no visits.
-std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& r, bool complete,
-                      const std::string& analysis, bool catalog) {
+std::string serialize(const Options& options, const Inputs& inputs,
+                      const pair_screen::Result& result, bool finished, const std::string& analysis,
+                      bool catalog) {
     json::List objects, visits, gaps;
-    const auto& req = o.request;
+    const auto& req = options.request;
     const auto& ledger = inputs.ledger;
     const auto grid = ledger.edges();
     for (std::size_t i = 0; i < 2; ++i) {
-        const auto& source = o.objects[i];
+        const auto& source = options.objects[i];
         const auto& track = ledger.tracks()[i];
         const auto n = std::ranges::count(track.arcs, trajectory::Status::available,
                                           &trajectory::Arc::covariance_status);
@@ -161,7 +148,7 @@ std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& 
                                {"covariance_intervals", std::to_string(n)},
                                {"provenance_sha256", q(digest::hex(track.provenance))}}));
     }
-    for (const auto& v : r.visits) {
+    for (const auto& v : result.visits) {
         json::Object row{
             {"confirmed", flag(v.confirmed)},
             {"begin_ns", integer(v.begin.tai_ns)},
@@ -177,7 +164,7 @@ std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& 
             {"relative_velocity_mps", vector_json(v.velocity_mps)},
             {"relative_speed_mps", scalar(v.speed_mps)},
             {"rtn_m", vector_json(v.rtn_m)}};
-        if (!o.pc_command) {
+        if (!options.pc_command) {
             row["pc"] = v.pc ? number(v.pc->value) : "null";
             row["pc_reason"] = v.pc ? "null" : q(v.pc_reason);
         } else {
@@ -205,13 +192,13 @@ std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& 
         }
         visits.push_back(obj(row));
     }
-    for (const auto& g : r.gaps)
+    for (const auto& g : result.gaps)
         gaps.push_back(obj({{"begin_ns", integer(g.begin.tai_ns)},
                             {"end_ns", integer(g.end.tai_ns)},
                             {"reason", q(g.reason)}}));
-    const auto& c = r.coverage;
+    const auto& c = result.coverage;
     json::Object data{
-        {"schema", q(!o.pc_command ? "conjkit.screen/v1" : "conjkit.pc/v1")},
+        {"schema", q(!options.pc_command ? "conjkit.screen/v1" : "conjkit.pc/v1")},
         {"version", q(CONJKIT_VERSION)},
         {"objects", json::list(objects)},
         {"ledger_sha256", q(digest::hex(ledger.identity()))},
@@ -220,39 +207,39 @@ std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& 
         {"begin_ns", integer(grid.front().tai_ns)},
         {"end_ns", integer(grid.back().tai_ns)},
         {"screen_radius_m", number(req.sphere.radius_m)},
-        {"max_gap_ns", integer(o.max_gap.count())},
-        {"combined_radius_m", r.combined ? number(r.combined->meters) : "null"},
-        {"decision", q(decision(r.decision))},
-        {"nominal_contact", q(contact(r))},
-        {"complete", flag(complete)},
-        {"screen_complete", flag(r.complete)},
+        {"max_gap_ns", integer(options.max_gap.count())},
+        {"combined_radius_m", result.combined ? number(result.combined->meters) : "null"},
+        {"decision", q(decision(result.decision))},
+        {"nominal_contact", q(contact(result))},
+        {"complete", flag(finished)},
+        {"screen_complete", flag(result.complete)},
         {"coverage", obj({{"intervals", std::to_string(c.total)},
                           {"outside", std::to_string(c.outside)},
                           {"hits", std::to_string(c.hits)},
                           {"missing", std::to_string(c.missing)},
                           {"faults", std::to_string(c.faults)},
                           {"unresolved", std::to_string(c.unresolved)}})},
-        {"compute_pc", q(o.require_pc ? "required"
-                         : req.method ? "when_available"
-                                      : "never")},
+        {"compute_pc", q(options.require_pc ? "required"
+                         : req.method       ? "when_available"
+                                            : "never")},
         {"dependence", req.independent ? q("independent") : "null"},
         {"min_speed_mps", number(req.minimum_speed_mps)},
         {"time_tolerance_s", number(req.refinement.tolerance_s)},
         {"visits", json::list(visits)},
         {"gaps", json::list(gaps)}};
-    if (!o.pc_command) {
+    if (!options.pc_command) {
         data["pc_method"] = req.method ? q(method_id(*req.method)) : "null";
     } else {
         json::List names;
         for (auto method : req.methods)
             names.push_back(q(method_id(method)));
         data["methods"] = json::list(names);
-        if (r.visits.empty() && (!req.methods.empty() || req.prepare_plane))
-            data["pc_reason"] =
-                q(r.complete && r.decision == ps::Decision::outside ? "no_screening_visit"
-                                                                    : "incomplete_screen");
+        if (result.visits.empty() && (!req.methods.empty() || req.prepare_plane))
+            data["pc_reason"] = q(result.complete && result.decision == ps::Decision::outside
+                                      ? "no_screening_visit"
+                                      : "incomplete_screen");
     }
-    data["full_coverage"] = flag(inputs.full && r.complete);
+    data["full_coverage"] = flag(inputs.full && result.complete);
     if (!inputs.relative) {
         const auto put_utc = [&](const char* key, Instant t) {
             if (auto label = utc_label(t)) data[key] = q(*label);
@@ -262,18 +249,18 @@ std::string serialize(const Options& o, const Inputs& inputs, const ps::Result& 
         if (inputs.requested_start) put_utc("requested_start_utc", *inputs.requested_start);
         if (inputs.requested_stop) put_utc("requested_stop_utc", *inputs.requested_stop);
     }
-    data["require_full_coverage"] = flag(o.window.require_full);
+    data["require_full_coverage"] = flag(options.window.require_full);
     if (inputs.requested_start)
         data["requested_start_ns"] = integer(inputs.requested_start->tai_ns);
     if (inputs.requested_stop) data["requested_stop_ns"] = integer(inputs.requested_stop->tai_ns);
     if (!analysis.empty()) data["analysis"] = analysis;
-    if (o.explain) {
+    if (options.explain) {
         json::List notes;
-        for (auto line : explanations(o, inputs, r))
+        for (auto line : explanations(options, inputs, result))
             notes.push_back(q(line));
         data["explanations"] = json::list(notes);
     }
-    if (!catalog || !r.visits.empty()) data["trace"] = trace(inputs, r);
+    if (!catalog || !result.visits.empty()) data["trace"] = trace(inputs, result);
     return obj(data) + "\n";
 }
 

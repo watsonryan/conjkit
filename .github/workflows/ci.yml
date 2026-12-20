@@ -19,6 +19,7 @@ jobs:
           sudo apt-get install -y doxygen
       - name: Check API documentation
         run: |
+          doxygen --version
           mkdir -p build
           doxygen Doxyfile
   build:

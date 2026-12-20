@@ -139,7 +139,7 @@ class Inventory {
   private:
     /// @brief Construct only from a validated plan.
     Inventory() = default;
-    friend std::expected<Inventory, Error> prepare(const Plan&);
+    friend std::expected<Inventory, Error> prepare(const Plan& plan);
     struct Data;
     std::shared_ptr<const Data> data_{}; ///< Shared immutable source indices.
 };

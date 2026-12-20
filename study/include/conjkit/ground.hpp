@@ -133,7 +133,7 @@ class Prepared {
     /// @param index Owned snapshot metadata.
     explicit Prepared(std::shared_ptr<const Index> index) : index_(std::move(index)) {}
     std::shared_ptr<const Index> index_; ///< Shared immutable metadata without source spans.
-    friend std::expected<Prepared, Error> prepare(const Request&);
+    friend std::expected<Prepared, Error> prepare(const Request& request);
 };
 /// @brief Bind a single immutable snapshot for all evidence requests.
 /// @param request Selected receipts, full inventory, models and candidate obligations.
