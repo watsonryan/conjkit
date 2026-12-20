@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
 @file review.html
-@brief Explore a receipt-limited fleet queue and compare every maneuver with its coast trajectory.
+@brief Review CDM revisions by receipt time and operator-supplied deadlines.
 @author Watson
 -->
 <html lang="en">
@@ -12,12 +12,12 @@
 <title>Conjkit · Conjunction review</title>
 <style>
 :root{--ink:#122e45;--blue:#134e78;--teal:#12605f;--rust:#973815;--line:#cdd9e0;--dim:#445e70;
- --active:#e1eef6;--warm:#ffe2c9;--soft:#f0f5f8}
+ --active:#e1eef6;--soft:#f0f5f8}
 *{box-sizing:border-box}
 body{margin:0;background:#eef2f5;font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}
 [hidden]{display:none!important}
 main{margin:auto;max-width:1430px;padding:0 26px 20px}
-header,nav,.row,.stages,.key,.switch{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .row,header{justify-content:space-between}
 h1,h2,h3,p,dl{margin:0}
 h1,h2{line-height:1.18}
@@ -28,10 +28,7 @@ p,.note,footer{font-size:13px;color:var(--dim)}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 button:focus-visible,a:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
 button:hover{background:var(--soft)}
-nav{margin:4px 0 15px;border-bottom:1px solid #b8cbd4;gap:21px}
-nav button{padding:10px 3px 9px;border-bottom:3px solid transparent;font-size:14px;font-weight:620}
-nav button[aria-pressed=true]{color:var(--blue);border-color:var(--blue)}
-nav span{margin-left:auto;font-size:13px;font-weight:570}
+#level{margin:9px 0 13px;text-align:right;font-size:13px;font-weight:570}
 section{display:grid;gap:13px;align-items:start}
 #fleet{grid-template-columns:minmax(300px,.85fr) minmax(0,2fr)}
 .stack{display:grid;gap:13px;min-width:0}
@@ -44,19 +41,15 @@ article p{margin-top:4px;overflow-wrap:anywhere}
 #queue .row+.row{margin-top:5px;font-size:13px}#queue .pair{font-size:13px;overflow-wrap:anywhere}
 .tag{border-radius:4px;padding:3px 7px;font-size:12px;background:#e4f2f1;color:var(--teal);font-weight:680}
 .warn{color:var(--rust)}.tag.warn,tr.warn{background:#ffede1}.tag.overdue{background:#852f0d;color:white}
-#pair,#candidate{overflow-wrap:anywhere}
+#pair{overflow-wrap:anywhere}
 dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 dt{margin-bottom:3px}dd{margin:0;font-size:18px;font-weight:600;color:var(--blue);overflow-wrap:anywhere}
 #fig{display:block;width:100%;margin:0 auto}
 .chart{padding:3px 10px 10px}
 .chart p{font-size:12px;text-align:center;margin-top:0}
-.stages{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px;font-size:12px}
-.band{display:flex;height:12px;gap:1px;margin-top:14px;background:var(--soft)}
-.swatch{display:inline-block;width:9px;height:9px;margin-right:6px}
 .times{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .times b{display:block;font-size:13px;overflow-wrap:anywhere}
 .scroll{overflow:auto}
-#screens td,#screens th{padding:9px 7px}
 table{border-collapse:collapse;text-align:right;width:100%;font-size:13px;white-space:nowrap}
 th,td{padding:9px 10px;border-top:1px solid var(--line)}
 th{font-weight:600;background:#f5f9fb;font-size:12px}
@@ -64,24 +57,7 @@ td:first-child,th:first-child{text-align:left}
 tr.current{background:var(--active);font-weight:590}
 #records{grid-column:1/-1}
 #records td,#records th{padding:9px 14px}
-.switch{border:1px solid #b6cad6;border-radius:3px;gap:0;overflow:hidden;margin:14px 0 9px}
-.switch button{flex:1;font-size:13px;font-weight:600;padding:7px 4px}
-.switch button[aria-pressed=true]{background:var(--ink);color:white}
-#matrix{border-collapse:separate;border-spacing:3px}
-#matrix td,#matrix th{border:0;padding:0;text-align:center;background:none}
-#matrix th{color:var(--dim);min-width:62px;padding:2px;font-weight:670}
-#matrix button{display:block;width:100%;font-weight:590;font-variant-numeric:tabular-nums;
- border-radius:2px;font-size:12px;line-height:1.5;min-width:70px;padding:9px 1px;color:var(--ink);border:1px solid transparent}
-#matrix button[aria-pressed=true]{border:1px solid white;box-shadow:0 0 0 2px var(--ink)}
-#matrix button:hover{border-color:var(--ink)}
-#matrix button.new{color:#813112;font-weight:720}
-.key{font-size:12px;gap:6px;margin:10px 0}
-.key span{border-radius:2px;padding:4px 7px}
-.note{margin-top:10px}
-#burn-times .row{font-size:13px;margin-top:5px}
-#diff{gap:8px;padding-block:11px}
-
-footer{margin:15px 0 0}
+footer{margin:15px 0 0;text-align:center}
 dialog{border:1px solid var(--line);border-radius:10px;padding:0;background:white;color:var(--ink);width:min(1180px,96vw);max-height:96vh}
 dialog::backdrop{background:#0d2239a8}
 dialog .row{padding:9px 15px}
@@ -95,81 +71,19 @@ header .eyebrow{color:#bad7ea}header .warn{color:#ffd9ad}
 h1,h2,h3{font-family:system-ui,sans-serif;font-weight:650;letter-spacing:-.025em}
 h1{font-size:24px;margin:2px 0 0}h2{font-size:20px}h3{font-size:15px}
 header .right{font-variant-numeric:tabular-nums}
-.pad.narrow{padding:6px 15px 10px}
-#trades{grid-template-columns:minmax(0,1.14fr) minmax(0,1fr)}
-#trades .summary{border-top:1px solid var(--line);padding:12px 4px 0;font-size:13px;line-height:1.55}
-.new{background:var(--warm);color:#813112}
-.above{background:#dee5eb;color:#1a324b}
-.below{background:#eff6f6;color:#115450}
-#change{background:var(--soft);margin-top:10px;padding:8px 11px;border-left:3px solid #486d87;line-height:1.5;border-radius:0}
-#change.warn{background:#fff2e8;border-color:#ba4b1e}
-#diff dd{font-size:17px}
-#diff div:last-child dd{color:var(--ink)}
-#burn-times{display:grid;grid-template-columns:1fr 1fr;column-gap:24px;align-items:start;margin-top:8px}
-#burn-times .row{flex-direction:column;align-items:start;gap:1px;font-size:13px}
-#burn-times b{font-weight:590}
-#trades .scroll{overflow:auto}
-#trades td,#trades th{padding:8px;font-size:12px}
-#trades #matrix td,#trades #matrix th{padding:0}
-#screens td:first-child{font-weight:640}
-.plot-key{display:flex;gap:14px;font-size:12px;color:var(--dim)}
-#risk-plot{font-variant-numeric:tabular-nums;margin:10px 4px}
-.risk-row,.risk-ticks{display:grid;grid-template-columns:minmax(5em,20%) 1fr;align-items:center;gap:10px;min-height:34px}
-.risk-row strong{font-size:12px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
-.risk-ticks{height:20px;min-height:20px;font-size:11px;color:var(--dim)}
-.axis,.lane{position:relative;margin-right:12px}
-.axis span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap}
-.lane{height:34px;display:flex;align-items:center;background:linear-gradient(to right,transparent var(--cut),#fff0e5 var(--cut))}
-.lane:before{content:"";position:absolute;left:var(--cut);top:0;bottom:0;border-left:1.5px dashed #ac4a21}
-.lane:after{content:"";height:1px;position:absolute;left:0;right:0;background:#ccd9e1}
-.lane i{position:absolute;z-index:1}
-.connector{height:2px;background:#245776}
-.lane .coast,.lane .trial{width:10px;height:10px;transform:translateX(-50%);border:2px solid #173550;background:white;border-radius:50%}
-.lane .trial{transform:translateX(-50%) rotate(45deg);border-radius:0;background:#173550;width:9px;height:9px}
-.near .coast{margin-top:-12px}.near .trial{margin-top:12px}.near .connector{display:none}
-.introduced strong{color:var(--rust)}
-.introduced .trial,.introduced .connector{background:#bd4612;border-color:#bd4612}
-#risk-key{font-size:12px}footer{text-align:center}
 @media(max-width:960px){
+ main{padding:0 14px 16px}header{margin:0 -14px;padding:14px}
  #fleet{grid-template-columns:1fr}#queue{display:flex;overflow:auto}
  #queue button{min-width:248px;padding:10px 13px}#queue button[aria-pressed=true]{border-left-color:transparent;border-top:3px solid var(--blue)}
  #queue .row{gap:4px}
 }
 @media(max-width:620px){
- header .right{text-align:left}
- nav span{margin:0 0 8px}
- .times{grid-template-columns:1fr;gap:6px}.times div{display:flex;justify-content:space-between;gap:4px}
- .stages{grid-template-columns:repeat(2,1fr)}.chart{overflow:auto}.chart img{min-width:510px}
- .chart p{text-align:left}.row{gap:5px}dd{font-size:15px}dl{gap:6px}dt{font-size:10px}
-}
-#trial-identity{overflow-wrap:anywhere;margin-bottom:6px}
-.jump{display:none}
-@media(max-width:1120px){
- .jump{display:inline-block;margin-top:10px;color:var(--blue);font-weight:620;text-underline-offset:3px}
- #trades .stack:nth-child(2){order:-1}
- #trades{grid-template-columns:1fr}#trades>.stack{min-width:0}
- #trades .stack:nth-child(2){grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}
-}
-@media(max-width:960px){
- main{padding:0 14px 16px}header{margin:0 -14px;padding:14px}#trades .stack:nth-child(2){grid-template-columns:1fr}
-}
-@media(max-width:620px){
  main{padding:0 10px 12px}header{margin:0 -10px;padding:12px}h1{font-size:21px}h2{font-size:18px}
- nav{gap:8px 14px}nav span{margin-left:0}#cutoff{font-size:14px}
- .pad{padding:12px}#matrix button{min-height:44px}
- #diff{gap:10px}#diff dd{font-size:14px}#diff dt{font-size:10px}
- #burn-times{grid-template-columns:1fr}#burn-times .row{flex-direction:row}
- #matrix th:first-child{position:sticky;left:0;background:white;z-index:2}
- .axis span{font-size:10px}.risk-row,.risk-ticks{gap:14px}
- .detail table,.detail tbody{display:block}
- .detail thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
- .detail tr{display:grid;grid-template-columns:1fr 1fr 1fr;padding:7px 12px;gap:4px 8px;border-top:1px solid var(--line)}
- #trades .detail td{border:0;padding:0;white-space:normal;overflow-wrap:anywhere}
- #screens td:nth-child(4){grid-column:1 / 3;text-align:left}
- #screens td:nth-child(n+4){font-size:11px}
- #screens td:before{content:attr(data-label) " ";color:var(--dim);font-size:11px;font-weight:400}
- #screens td:nth-child(-n+3):before{display:block}
-
+ #level{text-align:left}#cutoff{font-size:14px}.pad{padding:12px}
+ header .right{text-align:left}
+ .times{grid-template-columns:1fr;gap:6px}.times div{display:flex;justify-content:space-between;gap:4px}
+ .chart{overflow:auto}.chart img{min-width:510px}
+ .chart p{text-align:left}.row{gap:5px}dd{font-size:15px}dl{gap:6px}dt{font-size:10px}
 }
 </style>
 </head>
@@ -179,11 +93,7 @@ header .right{font-variant-numeric:tabular-nums}
 <div><div class="eyebrow" id="mode"></div><h1>Conjunction review</h1></div>
 <div class="right"><div class="eyebrow">Receipt cutoff · UTC</div><div id="cutoff"></div></div>
 </header>
-<nav aria-label="Review sections">
-<button id="events" aria-controls="fleet">Fleet &amp; revisions</button>
-<button id="burns" aria-controls="trades">Maneuver screening</button>
-<span id="level"></span>
-</nav>
+<p id="level"></p>
 <section id="fleet">
 <article>
 <div class="pad"><div class="row"><h3>Review queue</h3><b id="count" class="eyebrow"></b></div>
@@ -204,8 +114,7 @@ header .right{font-variant-numeric:tabular-nums}
 </div>
 </article>
 <article class="pad">
-<div class="times" id="milestones"></div><div class="band" id="bar" aria-hidden="true"></div>
-<div class="stages" id="steps"></div>
+<div class="times" id="milestones"></div>
 </article>
 </div>
 <article id="records">
@@ -216,55 +125,7 @@ header .right{font-variant-numeric:tabular-nums}
 <th>95% area (m²)</th><th>TCA</th></tr></thead><tbody id="receipts"></tbody></table></div>
 </article>
 </section>
-<section id="trades" hidden>
-<div class="stack" id="grid-panel">
-<article class="pad">
-<div class="row"><h2 id="plan-title"></h2><b class="eyebrow" id="trials"></b></div>
-<p id="grid-caption"></p>
-<a href="#trial-panel" class="jump">↑ Selected trial</a>
-<div class="switch" aria-label="Probability shown in each cell">
-<button id="target">Target Pc</button><button id="worst">Highest Pc across objects</button>
-</div>
-<div class="scroll"><table id="matrix" aria-label="Signed transverse velocity change in m/s by lead time before reported TCA"></table></div>
-<div class="key"><span class="new">+ New crossing</span><span class="above">At or above level</span>
-<span class="below">All below level</span></div>
-<p class="note">+ marks a pair that rises from below the review level on coast to at or above it in the trial. * marks a trial outside its time budget. Cell color reflects all supplied pairs in both views.</p>
-<p class="summary" id="summary"></p>
-</article>
-<article class="pad">
-<h3>Scope of the screen</h3>
-<p id="screen-basis" class="warn"></p>
-<p id="scope"></p>
-<p>Two-body transverse impulses and 2D disk Pc with independent frozen RTN position errors. No burn dispersion or velocity uncertainty.</p>
-</article>
-</div>
-<div class="stack">
-<article class="detail" id="trial-panel">
-<div class="pad">
-<div class="eyebrow" id="trial-identity"></div>
-<div class="row"><h2 id="candidate"></h2><b id="timing"></b></div>
-<div id="change" aria-live="polite"></div>
-<a href="#grid-panel" class="jump">Compare trials ↓</a>
-</div>
-<dl class="pad tone" id="diff"></dl>
-<div class="pad">
-<div class="row"><h3>Collision probability by object</h3>
-<div class="plot-key"><span>○ Coast</span><span>◆ Trial</span></div></div>
-<div id="risk-plot" aria-label="Coast and trial probability on one logarithmic scale"></div>
-<p id="risk-key"></p>
-</div>
-<div class="scroll"><table aria-label="Coast and candidate results for every supplied object">
-<thead><tr><th>Object</th><th>Coast Pc</th><th>Trial Pc</th><th>Miss (m)</th><th>TCA (s)</th></tr></thead>
-<tbody id="screens"></tbody></table></div>
-<div class="pad narrow"><p id="screen-caption"></p></div>
-</article>
-<article class="pad">
-<div class="row"><h3>Execution timeline</h3><b class="tag" id="refresh-status"></b></div>
-<div id="burn-times"></div>
-</article>
-</div>
-</section>
-<footer>Ground analysis only. A trial can fit the schedule even when its source has expired. This report cannot authorize a maneuver.</footer>
+<footer>Ground analysis only. Review deadlines are supplied with the event history.</footer>
 </main>
 <dialog id="motion" aria-labelledby="which"><div class="row"><b id="which"></b>
 <button id="dismiss">Close 3D view</button></div>
@@ -273,11 +134,9 @@ header .right{font-variant-numeric:tabular-nums}
 <script>
 "use strict";
 /// @brief Data available at the stated cutoff and pre-rendered SciencePlots panels.
-const {fleet, plan, plots, motion} = /*CONJKIT_REVIEW*/{};
+const {fleet, plots, motion} = /*CONJKIT_REVIEW*/{};
 /// @brief Resolve a fixed template ID.
 const el = id => document.getElementById(id);
-/// @brief Explicit focus chosen when the report was produced. It is never a recommendation.
-const initialTrial = /*CONJKIT_TRIAL*/null;
 /// @brief Show complete UTC fields, retaining any fractional seconds.
 const utc = t => t.replace("T"," ").replace("Z","");
 /// @brief Render a signed delta at a useful precision.
@@ -319,7 +178,7 @@ function inspect(revision){
   el("motion").showModal();
 }
 el("dismiss").onclick=()=>el("motion").close();
-/// @brief Inspect all known updates and the latest nominal planning sequence for one event.
+/// @brief Inspect visible updates and the supplied review deadline for one event.
 function selectEvent(i){
   const e=fleet.events[i], r=e.latest;
   [...el("queue").children].forEach((b,j)=>press(b,j===i));
@@ -330,8 +189,8 @@ function selectEvent(i){
   const validity=el("validity");
   validity.textContent=(e.current?"Within age limit":"Stale")+" · Age "+Number((Number(e.age_ns)/3.6e12).toPrecision(5))+
     " h · Expires "+utc(e.expires)+" UTC"+(e.refresh_by_review?" · Refresh by review":"")+
-    (e.refresh_by_burn?" · Refresh by burn":"")+" · Rate history "+r.diagnostic.status;
-  validity.className=e.current?"":"warn";
+    " · Rate history "+r.diagnostic.status;
+  validity.className=e.current&&!e.refresh_by_review?"":"warn";
   stats("metrics",[["Local Pc",pc(r.pc)],["Linear miss",r.miss_m===null?"Unavailable":r.miss_m.toFixed(2)+" m"],
     ["Review deadline",signed(e.review_h)+" h"]]);
   el("fig").src=plots[i];
@@ -339,21 +198,10 @@ function selectEvent(i){
   el("inspect").onclick=()=>inspect(r);
   el("current").textContent="Current message  ·  "+r.message_id;
   el("milestones").replaceChildren();
-  for(const [title,time] of [["Review by",e.review_by],["Latest burn",e.latest_burn],["Closest approach",r.tca]]){
+  for(const [title,time] of [["CDM received",r.received],["Review by",e.review_by],["Closest approach",r.tca]]){
     const item=add(el("milestones"),"div");
     add(item,"span",title+" · UTC","eyebrow");add(item,"b",utc(time));
   }
-  el("bar").replaceChildren();el("steps").replaceChildren();
-  const palette=["#185c96","#006d65","#704d83","#97621b","#397991","#7e3430"];
-  e.timeline.forEach((step,j)=>{
-    const seconds=fleet.margins_s[step.stage.toLowerCase()];
-    if(seconds){
-      const band=add(el("bar"),"span");band.style.flexGrow=seconds;band.style.background=palette[j];
-    }
-    const entry=add(el("steps"),"span");
-    add(entry,"i","","swatch").style.background=palette[j];
-    entry.append(step.stage+"  "+Number((seconds/60).toPrecision(4))+" min");
-  });
   el("receipts").replaceChildren();
   for(const v of [...e.revisions].reverse()){
     const tr=add(el("receipts"),"tr",undefined,v.revision===r.revision?"current":"");
@@ -391,158 +239,7 @@ function queue(){
   });
   selectEvent(0);
 }
-/// @brief Controls retain the selected burn while the matrix switches probability metrics.
-const cells=[];
-/// @brief Keep close lead times distinguishable, using seconds for fractional values.
-const leadText = seconds => seconds%3600===0 ? (seconds/3600)+" h" : seconds+" s";
-/// @brief Compare all objects against their own coast value, on one fixed axis for the entire grid.
-function riskPlot(row){
-  const host=el("risk-plot");
-  host.replaceChildren();
-  // A separate left bin holds tiny and zero values. The adjacent table keeps the numeric estimates.
-  const minPower=plan.cut>0?Math.min(-12,Math.floor(Math.log10(plan.cut))-4):-12;
-  const position=x=>x<=0?0:Math.min(100,Math.max(0,100*(1-Math.log10(x)/minPower)));
-  const cut=position(plan.cut);
-  host.style.setProperty("--cut",cut+"%");
-  const tick=add(host,"div",undefined,"risk-ticks");
-  add(tick,"div","Pc (log)");
-  const axis=add(tick,"div",undefined,"axis");
-  for(let k=0;k<=4;k++){
-    const exp=Math.round(minPower*(1-k/4));
-    const text=exp===0?"1":(k===0?"≤":"")+"1e"+exp;
-    const mark=add(axis,"span",text);
-    mark.style.left=100*(1-exp/minPower)+"%";
-  }
-  for(const [i,s] of row.screens.entries()){
-    const base=plan.coast.screens[i].pc;
-    const band=add(host,"div",undefined,"risk-row"+(s.introduced?" introduced":""));
-    band.dataset.coast=base;band.dataset.trial=s.pc;
-    const name=add(band,"strong",s.object);
-    name.title=s.object;
-    const lane=add(band,"div",undefined,"lane");
-    const x=position(base),y=position(s.pc);
-    const connector=add(lane,"i",undefined,"connector");
-    connector.style.left=Math.min(x,y)+"%";
-    connector.style.width=Math.abs(y-x)+"%";
-    for(const [coord,value,kind] of [[x,base,"coast"],[y,s.pc,"trial"]]){
-      const item=add(lane,"i",undefined,kind);
-      item.style.left=coord+"%";
-      item.title=s.object+" · "+kind+" Pc "+value;
-    }
-    if(Math.abs(x-y)<4) lane.classList.add("near");
-    band.setAttribute("aria-label",s.object+"  Coast "+base+"  Trial "+s.pc);
-  }
-  el("risk-key").textContent="Dashed line at Pc "+plan.cut+". Left edge includes all values ≤ 1e"+minPower+".";
-}
-/// @brief Inspect one trial, keeping the aligned coast row for every secondary.
-function selectTrial(row){
-  cells.forEach(([cell,c])=>press(cell,row===c));
-  el("candidate").textContent=(row.dv_mps>0?"+":"")+row.dv_mps+" m/s  ·  "+leadText(row.lead_s)+" lead";
-  tag("timing",row.timing,row.timing!=="In window");
-  riskPlot(row);
-  tag("refresh-status",!row.current?"Source expired":row.refresh_by_review?"Refresh by review":
-      row.refresh_by_burn?"Refresh by burn":"Current at cutoff",!row.current||row.refresh_by_burn);
-  el("burn-times").replaceChildren();
-  for(const [title,value] of [["Review by",utc(row.review_utc)+" UTC"],["Trial burn",utc(row.burn_utc)+" UTC"],
-    ["Review margin",signed(row.slack_s/3600)+" h"],
-    ["Source at cutoff",row.current?"Current":"Stale"],
-    ["Source expires",utc(row.expires)+" UTC"],
-    ["Refresh by review",row.current?(row.refresh_by_review?"Yes":"No"):"Already expired"],
-    ["Refresh by burn",row.current?(row.refresh_by_burn?"Yes":"No"):"Already expired"]]){
-    const item=add(el("burn-times"),"div",undefined,"row");
-    add(item,"span",title,"muted");add(item,"b",value);
-  }
-  stats("diff",[["Target coast",pc(plan.coast.target_pc)],["Target trial",pc(row.target_pc)],
-    ["Highest pair Pc",pc(row.worst_pc)]]);
-  const change=el("change");
-  change.textContent=row.new.length?"New crossing for "+row.new.join(", ")+".":
-    row.worst_pc>=plan.cut?"At least one pair has Pc at or above the review level.":
-    "Every supplied pair has Pc below the review level.";
-  if(!fleet.complete) change.textContent+=" Incomplete study.";
-  if(!row.current) change.textContent+=" Source expired.";
-  else if(row.refresh_by_burn) change.textContent+=row.refresh_by_review?
-    " The CDM expires by review.":" Refresh the CDM by burn. It expires "+utc(row.expires)+" UTC.";
-  change.className=row.worst_pc>=plan.cut||!fleet.complete||!row.current||row.refresh_by_burn?"warn":"";
-  el("screens").replaceChildren();
-  row.screens.forEach((s,i)=>{
-    const tr=add(el("screens"),"tr",undefined,s.above?"warn":"");
-    const before=plan.coast.screens[i];
-    [s.object+(s.introduced?" +":""),pc(before.pc),pc(s.pc),
-     before.miss_m.toFixed(2)+" → "+s.miss_m.toFixed(2),signed(s.tca_s,4)]
-       .forEach((x,j)=>{add(tr,"td",x).dataset.label=tr.closest("table").tHead.rows[0].cells[j].textContent;});
-  });
-}
-/// @brief Change the displayed numerical measure without suppressing any new crossing.
-function metric(worst){
-  press(el("target"),!worst);press(el("worst"),worst);
-  for(const [button,row] of cells){
-    const shown=pc(worst?row.worst_pc:row.target_pc);
-    button.textContent=(row.new.length?"+ ":"")+shown;
-    button.setAttribute("aria-label",button.title+" · Pc "+shown+(row.new.length?"":row.worst_pc>=plan.cut?" · At or above level":" · All below level"));
-  }
-}
-/// @brief Build a complete rectangular trade grid, preserving time-ineligible candidates.
-function grid(){
-  const source=fleet.events.find(e=>e.id===plan.event_id);
-  el("screen-basis").textContent=source.latest.message_id+"  ·  "+source.reasons.join("  ·  ")+
-    "  ·  Expires "+utc(source.expires)+" UTC";
-  const count=plan.candidates.length;
-  const crossings=plan.candidates.filter(c=>c.new.length).length;
-  const due=plan.candidates.filter(c=>c.timing!=="In window").length;
-  const reduced=plan.candidates.filter(c=>c.target_pc<plan.cut);
-  const other=reduced.filter(c=>c.new.length).length;
-  const both=reduced.filter(c=>c.worst_pc<plan.cut&&c.timing==="In window");
-  const refresh=source.current ? both.filter(c=>c.refresh_by_review).length+" need a refresh by review and "+
-    both.filter(c=>c.refresh_by_burn).length+" by burn." : "The source is already stale.";
-  el("summary").textContent="Target Pc is below the review level in "+reduced.length+" trials. Of these, "+other+
-    " introduce a crossing. "+both.length+" trials fit the schedule with every pair below the level. "+refresh;
-  el("trial-identity").textContent=plan.primary+" / "+plan.target+"   ·   "+plan.message_id;
-  el("plan-title").textContent=plan.primary+" / "+plan.target+"   ·   Transverse trials";
-  el("trials").textContent=count+" trials";
-  el("grid-caption").textContent="Rows show transverse Δv in m/s. Columns show time before reported TCA. "+crossings+" trials introduce a crossing. "+
-    due+" fall outside the time budget.";
-  el("scope").textContent=plan.primary+" / "+plan.target+"  ·  "+plan.required.length+" supplied secondaries only. "+
-    "Window "+plan.window_s[0]+" to +"+plan.window_s[1]+" s relative to "+utc(plan.epoch_utc)+" UTC.";
-  el("screen-caption").textContent="Miss distance shows coast → trial. Trial TCA is relative to "+utc(plan.epoch_utc)+" UTC.";
-  const table=el("matrix");
-  const top=add(add(table,"thead"),"tr");
-  add(top,"th","Δv (m/s)");
-  plan.leads_s.forEach((lead,j)=>{
-    const c=plan.candidates[j*plan.dv_mps.length];
-    add(top,"th",leadText(lead)+(c.timing==="In window"?"":" *"));
-  });
-  const body=add(table,"tbody");
-  plan.dv_mps.forEach((dv,i)=>{
-    const tr=add(body,"tr");add(tr,"th",(dv>0?"+":"")+dv);
-    plan.leads_s.forEach((lead,j)=>{
-      const c=plan.candidates[j*plan.dv_mps.length+i];
-      const button=add(add(tr,"td"),"button","",c.new.length?"new":c.worst_pc>=plan.cut?"above":"below");
-      button.title=dv+" m/s · "+lead+" s lead · "+c.timing+(c.new.length?" · New crossing "+c.new.join(", "):"");
-      button.onclick=()=>{
-        selectTrial(c);
-        if(matchMedia("(max-width:1120px)").matches) el("trial-panel").scrollIntoView();
-      };
-      cells.push([button,c]);
-    });
-  });
-  el("target").onclick=()=>metric(false);el("worst").onclick=()=>metric(true);
-  const focus = initialTrial && plan.candidates.find(c=>c.lead_s===initialTrial[0]&&c.dv_mps===initialTrial[1]);
-  if(initialTrial&&!focus) throw new Error("Selected trial absent from the report");
-  metric(!!focus);
-  selectTrial(focus||plan.candidates.find(c=>c.new.length&&c.timing==="In window")||
-              plan.candidates.find(c=>c.new.length)||plan.candidates[0]);
-}
-/// @brief Switch sections with history-only reports staying on the fleet.
-function show(burn){
-  el("fleet").hidden=burn;el("trades").hidden=!burn;
-  press(el("events"),!burn);press(el("burns"),burn);
-}
 queue();
-el("events").onclick=()=>show(false);
-if(plan){
-  grid();el("burns").onclick=()=>show(true);
-}else el("burns").hidden=true;
-show(Boolean(plan)&&(location.hash==="#trades"||Boolean(initialTrial)&&location.hash!=="#fleet"));
 </script>
 </body>
 </html>

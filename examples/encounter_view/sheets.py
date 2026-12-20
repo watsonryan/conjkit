@@ -1,5 +1,5 @@
 ## @file sheets.py
-# @brief Print fleet timelines, CDM updates and candidate catalog comparisons with SciencePlots.
+# @brief Print review deadlines and CDM histories with SciencePlots.
 # @author Watson
 from decimal import Decimal
 import math
@@ -50,7 +50,7 @@ def sheet(fleet, title, subtitle, number):
     label(fig, .22, .94, short(subtitle, 96), 9.5, MUTED)
     rule(fig, 1.13)
     rule(fig, 8.34)
-    label(fig, .22, 8.56, "Ground analysis only. No maneuver clearance.", 8.6, MUTED)
+    label(fig, .22, 8.56, "Ground analysis only.", 8.6, MUTED)
     label(fig, W-.22, 8.56, "Review level    "+sci(fleet["cut"]), 8.6, TEAL, True, True)
     return fig
 
@@ -66,6 +66,14 @@ def sheet(fleet, title, subtitle, number):
 def line(fig, y, positions, cells, size=9., color=INK, bold=False):
     for pos, text in zip(positions, cells):
         label(fig, abs(pos), y, str(text), size, color, bold, pos < 0)
+
+
+## @brief Express the age limit on the same time axis as the review deadline and TCA.
+# @param fleet Review policy with maximum message age in seconds.
+# @param event Latest CDM age in nanoseconds at the receipt cutoff.
+# @return Signed hours from the cutoff to the age limit.
+def expiry_h(fleet, event):
+    return (fleet["max_age_s"] * 1_000_000_000 - int(event["age_ns"])) / 3.6e12
 
 
 ## @brief Show every encounter in policy order with a common time axis for all milestones.
@@ -93,16 +101,16 @@ def overview(fleet, start, number):
         label(fig, cols[2], y, priority, 9., RUST if priority != "Review" else BLUE, True)
     mid = 2.03+.37*(len(events)-1)
     rule(fig, mid)
-    label(fig, .22, mid+.26, "Decision timeline", 11, INK, True)
-    label(fig, .22, mid+.51, "The shaded span reserves the six planning steps before the latest burn.", 9., MUTED)
+    label(fig, .22, mid+.26, "Review timeline", 11, INK, True)
+    label(fig, .22, mid+.51, "A CDM that expires before the review deadline may need an update.", 9., MUTED)
     ax = panel(fig, .72, mid+1.04, 6.09, 6.37-mid)
     ax.grid(False, axis="y")
     ax.axvline(0, color=MUTED, ls=":", lw=1.)
     y = np.arange(len(events))
-    review, burn, tca = (np.array([e[key] for e in events]) for key in ("review_h", "burn_h", "tca_h"))
-    ax.hlines(y, burn, tca, lw=1., ls="--", color=BLUE)
-    ax.hlines(y, review, burn, lw=9., color="#b5d4e3")
-    for x, marker, color, text in ((review, "D", RUST, "Review by"), (burn, "|", INK, "Latest burn"),
+    review, tca = (np.array([e[key] for e in events]) for key in ("review_h", "tca_h"))
+    expiry = [expiry_h(fleet, e) for e in events]
+    ax.hlines(y, review, tca, lw=1.5, color=GRID)
+    for x, marker, color, text in ((expiry, "|", TEAL, "CDM expires"), (review, "D", RUST, "Review by"),
                                    (tca, "o", BLUE, "Closest approach")):
         ax.plot(x, y, marker=marker, ls="none", color=color, ms=10 if marker == "|" else 5,
                 label=text, markeredgewidth=1.2)
@@ -175,33 +183,24 @@ def evolution(fleet, event, number):
         ax.set(xlabel="Receipt time from cutoff (h)", xlim=(min(x)-pad, max(x)+pad))
         ax.ticklabel_format(useOffset=False)
     rule(fig, 4.69)
-    label(fig, .22, 4.93, "Decision timeline", 11., INK, True)
-    label(fig, W-.22, 4.93, f"TCA    {latest['tca']}", 9., BLUE, True, True)
-    label(fig, .22, 5.21, "Review by    "+event["review_by"], 8.8, RUST, True)
-    label(fig, W-.22, 5.21, "Latest burn    "+event["latest_burn"], 8.8, INK, True, True)
-    steps = event["timeline"]
-    total = sum(fleet["margins_s"].values())
-    colors = [BLUE, TEAL, "#704d83", "#97621b", "#397991", "#7e3430"]
-    for i, step in enumerate(steps):
-        color = colors[i]
-        start, end = step["start_h"], step["end_h"]
-        if total and end > start:
-            ratio = 6.72*3600/total
-            box(fig, .22+(start-event["review_h"])*ratio, 5.45, (end-start)*ratio, .21, color)
-        x0, y0 = .22+2.27*(i % 3), 5.92+.26*(i//3)
-        box(fig, x0, y0-.05, .10, .10, color)
-        label(fig, x0+.17, y0, f"{step['stage']}    {(end-start)*60:.4g} min", 8.7)
+    anchors = [.22, 2.36, -6.90]
+    line(fig, 4.94, anchors, ["Review timeline", "UTC", "Hours from cutoff"], 9., MUTED, True)
+    for i, (name, stamp, hours, color) in enumerate([
+            ("CDM created", latest["created"], -int(event["age_ns"]) / 3.6e12, INK),
+            ("CDM received", latest["received"], latest["received_h"], INK),
+            ("CDM expires", event["expires"], expiry_h(fleet, event), TEAL),
+            ("Review by", event["review_by"], event["review_h"], RUST),
+            ("Closest approach", latest["tca"], event["tca_h"], BLUE)]):
+        line(fig, 5.2+.25*i, anchors, [name, stamp, f"{hours:+.3f}"], 9., color, i == 3)
     rule(fig, 6.43)
     label(fig, .22, 6.69, "Review basis", 10.8, INK, True)
     label(fig, .22, 6.98, short("   /   ".join(event["reasons"]) or "Review latest CDM", 92), 9., RUST, True)
-    label(fig, .22, 7.26, f"Latest receipt    {latest['received']}      /      Created    {latest['created']}", 8.7)
+    label(fig, .22, 7.26, f'Originator    {short(latest["originator"], 20)}      /      Combined radius    {latest["radius_m"]:.5g} m', 8.7)
     label(fig, .22, 7.52, "CDM    "+short(latest["message_id"], 25)+"      /      SHA-256    "+latest["sha256"][:16], 8.7)
     state = "Stale" if event["stale"] else "Current"
     if event["refresh_by_review"]:
         state += "   /   Refresh by review"
-    elif event["refresh_by_burn"]:
-        state += "   /   Refresh by burn"
-    label(fig, .22, 7.82, f"{state}   /   Age {int(event['age_ns'])/3.6e12:.4g} h   /   Expires {event['expires']}",
+    label(fig, .22, 7.82, f"{state}   /   Age {int(event['age_ns'])/3.6e12:.4g} h   /   Age limit {fleet['max_age_s']/3600:.4g} h",
           8.5, RUST if event["stale"] else MUTED, True)
     provider = (latest["provider_pc"] or "—")+"   /   "+(latest["provider_method"] or "—")
     label(fig, .22, 8.08, "Provider Pc    "+short(provider, 45)+"     /     No log point for missing or zero Pc.",
@@ -209,95 +208,11 @@ def evolution(fleet, event, number):
     return fig, (.04, H-4.66, W-.08, 2.80)
 
 
-## @brief Keep nearby grid coordinates visually distinct even across multiple pages.
-# @param values Complete ordered leads in seconds or signed transverse impulses in m/s.
-# @param leads Whether to display leads in hours.
-# @return Unique short labels, falling back to one-based axis indices on a very dense grid.
-def axis_labels(values, leads):
-    for digits in range(4, 8):
-        labels = {v: f"{v/3600:.{digits}g} h" if leads else f"{v:+.{digits}g}" for v in values}
-        if len(set(labels.values())) == len(values) and max(map(len, labels.values())) <= 10:
-            return labels
-    return {v: f"#{i}" for i, v in enumerate(values, 1)}
-
-
-## @brief Show every signed impulse and lead, flagging new risks even in expired windows.
-# @param fleet Supplied mission policy and cutoff.
-# @param plan Joined coast and candidate screens.
-# @param leads Lead times in this page's columns.
-# @param impulses Transverse impulses in this page's rows.
-# @param number Page index.
-# @return Maneuver grid and a representative catalog comparison.
-def trades(fleet, plan, leads, impulses, number):
-    lookup = {(c["lead_s"], c["dv_mps"]): c for c in plan["candidates"]}
-    coast = plan["coast"]
-    title = "Maneuver trade space    /    "+short(plan["event_id"])
-    subtitle = (f"Trials    {len(plan['candidates'])}     /     Objects per trial    {len(coast['screens'])}"
-                f"     /     {short(plan['target'])} coast Pc    {display_pc(coast['target_pc'], fleet['cut'])}")
-    fig = sheet(fleet, title, subtitle, number)
-    label(fig, .22, 1.37, "Residual target Pc by lead time (h)", 11., INK, True)
-    label(fig, W-.22, 1.37, "Signed transverse impulse", 9., MUTED, right=True)
-    label(fig, .22, 1.65, "+   New crossing       •   At or above level without new crossing       *   Outside time budget", 8.8)
-    lead_labels = axis_labels(plan.get("leads_s", leads), True)
-    dv_labels = axis_labels(plan.get("dv_mps", impulses), False)
-    width = 5.81/len(leads)
-    label(fig, .22, 1.99, "Δv (m/s)", 9, MUTED, True)
-    rows = []
-    for j, lead in enumerate(leads):
-        x = 1.08+j*width
-        outside = lookup[lead, impulses[0]]["timing"] != "In window"
-        label(fig, x+.09, 1.99, lead_labels[lead] + (" *" if outside else ""),
-              9, RUST if outside else BLUE, True)
-        for i, impulse in enumerate(impulses):
-            trial = lookup[lead, impulse]
-            rows.append(trial)
-            y = 2.30+i*.334
-            if j == 0:
-                label(fig, .96, y, dv_labels[impulse], 8.9, INK, True, True)
-            high = trial["worst_pc"] >= fleet["cut"]
-            mark = "+" if trial["new"] else "•" if high else ""
-            fill = "#ffd8bd" if trial["new"] else "#f6ead4" if high else "#e1f0f3"
-            box(fig, x, y-.154, width-.022, .307, fill)
-            label(fig, x+.035, y, mark, 8.6, RUST, True)
-            label(fig, x+width-.075, y, display_pc(trial["target_pc"], fleet["cut"]),
-                  8.4, INK, right=True)
-    # Show one time-eligible crossing where available. Retain every case in HTML and JSON.
-    example = next((c for c in rows if c["new"] and c["timing"] == "In window"),
-                   next((c for c in rows if c["new"]), rows[0]))
-    rule(fig, 5.61)
-    label(fig, .22, 5.84, "Catalog example", 11., INK, True)
-    label(fig, W-.22, 5.84, f"{lead_labels[example['lead_s']]} lead     /     {dv_labels[example['dv_mps']]} m/s"
-          "     /     "+example["timing"], 9., BLUE, True, True)
-    cols = [.24, -2.12, -3.24, -4.39, -5.43, -6.88]
-    line(fig, 6.16, cols, ["Object", "Coast Pc", "Trial Pc", "Miss (m)", "TCA (s)", "Trial status"],
-         8.9, MUTED, True)
-    comparisons = list(zip(coast["screens"], example["screens"]))
-    comparisons[1:] = sorted(comparisons[1:], key=lambda ab: (ab[1]["introduced"], ab[1]["pc"]), reverse=True)
-    for i, (before, after) in enumerate(comparisons[:3]):
-        status = "New crossing" if after["introduced"] else "At or above" if after["above"] else "Below"
-        line(fig, 6.45+i*.27, cols, [short(after["object"], 12), display_pc(before["pc"], fleet["cut"]),
-             display_pc(after["pc"], fleet["cut"]), f"{after['miss_m']:,.2f}", f"{after['tca_s']:+.4g}", status],
-             8.9, RUST if after["above"] else INK, after["introduced"])
-    lo, hi = plan["window_s"]
-    label(fig, .22, 7.36, f"Only the supplied objects, {lo:+g} to {hi:+g} s from {plan['epoch_utc']}.", 8.8, MUTED)
-    event = next(e for e in fleet["events"] if e["id"] == plan["event_id"])
-    state = "Stale" if event.get("stale") else "Current"
-    if example.get("refresh_by_review"):
-        state += "   /   Refresh by review"
-    elif example.get("refresh_by_burn"):
-        state += "   /   Refresh by burn"
-    reason = state+"   /   "+"   /   ".join(event.get("reasons", []))
-    label(fig, .22, 7.65, "CDM review    "+short(reason, 83), 8.7, RUST, True)
-    label(fig, .22, 8.16, "Target and up to two other objects shown. The dashboard includes every supplied pair.", 8.5, MUTED)
-    label(fig, .22, 7.94, "Two-body impulses, frozen independent RTN position errors and 2D disk Pc. No burn dispersion.", 8.7, MUTED)
-    return fig
-
-
-## @brief Paginate all fleet events and the full candidate grid with stable numeric names.
-# @param data Fleet and optional single-event maneuver plan.
+## @brief Paginate the fleet queue and each event history in review order.
+# @param data Fleet review data.
 # @return Iterator of file stem, figure and optional web crop for every page.
 def pages(data):
-    fleet, plan = data["fleet"], data["plan"]
+    fleet = data["fleet"]
     number = 0
     for start in range(0, len(fleet["events"]), 7):
         number += 1
@@ -305,9 +220,3 @@ def pages(data):
     for event in fleet["events"]:
         number += 1
         yield (f"{number:02d}-history", *evolution(fleet, event, number))
-    if plan:
-        for j in range(0, len(plan["leads_s"]), 6):
-            for i in range(0, len(plan["dv_mps"]), 10):
-                number += 1
-                fig = trades(fleet, plan, plan["leads_s"][j:j+6], plan["dv_mps"][i:i+10], number)
-                yield f"{number:02d}-trades", fig, None

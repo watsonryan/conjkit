@@ -6,10 +6,13 @@
 
 # Compare supplied trajectories
 
-The [C++ comparison](../examples/maneuver_comparison/maneuver_comparison.cpp)
+The [C++ comparison](../examples/trajectory_comparison/trajectory_comparison.cpp)
 and [CLI fixture](../tests/study/fixtures/build_cases.py) use the same
 4 ms transfer case. A 10 m shift along the y-axis removes two A–B visits and introduces
 one A–C visit. Supply trajectories with maneuvers already applied.
+Each replacement has its own states and covariance samples. The history
+record identifies the supplied product. It cannot substitute for the
+trajectory or change any of its samples.
 
 A visit is a pass through the 5 m screening sphere. The table gives
 closest-approach times from the start of the window and expected

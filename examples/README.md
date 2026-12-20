@@ -22,13 +22,13 @@ ctest --test-dir build/examples --output-on-failure
 | [Native trajectories](native_trajectories/trajectory.cpp) | Interpolate SI samples with separate covariance knots. The x position at the TAI epoch is 0 m. |
 | [CDM assessment](cdm_assessment/conjunction.cpp) | Read [synthetic.cdm](synthetic.cdm). At 137 m miss the provider reports 10⁻⁴. The 30 m disk gives 7.34 × 10⁻⁵ and its circumscribed square gives 1.21 × 10⁻⁴. |
 | [Catalog screening](catalog_screening/fleet_study.cpp) | Both replacements introduce an encounter with object 3 at 8 s. |
-| [Maneuver comparison](maneuver_comparison/maneuver_comparison.cpp) | A supplied replacement removes two A–B visits and introduces one A–C visit. [Expected entries and Pc differ](../docs/study.md). |
+| [Trajectory comparison](trajectory_comparison/trajectory_comparison.cpp) | A supplied replacement removes two A–B visits and introduces one A–C visit. [Expected entries and Pc differ](../docs/study.md). |
 | [Monte Carlo](monte_carlo/monte_carlo.cpp) | The fixed sample gives 3,273 hits in 8,192 trials. Its central 95% interval contains the exact disk mass. |
 | [Visualization](visualization/orbital_study.cpp) | The coincident circular-orbit example gives Pc ≈ 0.117503. Use `--svg` for the inward rate over time. |
 
 ```sh
 build/examples/bin/conjunction examples/synthetic.cdm
-build/examples/bin/maneuver_comparison
+build/examples/bin/trajectory_comparison
 build/examples/bin/orbital_study --svg > build/crossings.svg
 ```
 

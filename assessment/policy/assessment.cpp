@@ -46,19 +46,6 @@ double point_value(Decimal decimal) noexcept {
 }
 } // namespace
 
-std::expected<Instant, Error> review_deadline(Instant latest, Margins margins) noexcept {
-    // Subtract each term separately. The total may exceed a signed duration even
-    // when both timestamps are representable.
-    for (const auto margin : {margins.propagation, margins.trade, margins.screening,
-                              margins.coordination, margins.uplink, margins.execution}) {
-        if (margin.count() < 0) return std::unexpected(Error::invalid_margin);
-        if (latest.tai_ns < std::numeric_limits<std::int64_t>::min() + margin.count())
-            return std::unexpected(Error::time_overflow);
-        latest.tai_ns -= margin.count();
-    }
-    return latest;
-}
-
 std::expected<Assessment, Error> evaluate(const Evidence& evidence, Policy policy,
                                           Instant now) noexcept {
     const auto cut = policy.planning_pc;

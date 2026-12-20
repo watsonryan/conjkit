@@ -64,6 +64,7 @@ def exercise_inputs(cases, invoke):
         ("radius_m: 5.0", "radius_m: 0.1", "undersized_screen"),
         ("orbital: false", "orbital: true", "unsupported_option"),
         ("parent: coast", "parent: burn_A", "invalid_lineage"),
+        ("parent: coast", "parent: coast\n    apply_delta_v: true", "unknown_field"),
         ("id: burn_A", "id: coast", "duplicate_scenario"),
         ("overlay: {A:", "overlay: {UNKNOWN:", "invalid_overlay"),
         ("frame: GCRF", "frame: EME2000", "frame_mismatch"),

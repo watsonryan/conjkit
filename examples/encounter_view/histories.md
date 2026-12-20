@@ -17,10 +17,8 @@ the principal standard deviations change between revisions.
 | 09:00 | 12 | 5 | 135 | 49 / 36 | 5.31 × 10⁻⁴ |
 | 12:00 (default) | 16 | 6 | 100 | 31 / 30 | 4.42 × 10⁻³ |
 
-The latest permitted burn is at 23:30 UTC. Subtracting the six time
-allowances (3.5 h) gives a 20:00 UTC review deadline for that burn.
-Revision 6 expires at 17:15 UTC. An earlier [trial burn](maneuvers.md)
-has its own earlier review deadline.
+The archive sets a 20:00 UTC review deadline for TEST-1A. Revision 6
+expires at 17:15 UTC, so the noon report flags a refresh before review.
 
 After [building the examples](README.md), run these commands from the
 repository root. Use a fresh output directory for each cutoff.
@@ -35,12 +33,12 @@ python3 -B examples/encounter_view/review.py \
 ```
 
 Compare `review.html` or `review.pdf` in the two output directories.
-Both use synthetic observations and planning limits.
+Both use synthetic observations and review deadlines.
 
 ## Prepare an archive
 
 Start with a copy of the JSON manifest and original [KVN CDM files](../../io/README.md).
-Supply the policy, event associations and latest burn times that were known
+Supply the policy, event associations and review deadlines that were known
 at the chosen cutoff. Preserve the original bytes and delivery records
 privately. A cutoff cannot reconstruct a policy or message overwritten later.
 
@@ -53,7 +51,6 @@ privately. A cutoff cannot reconstruct a policy or message overwritten later.
 | `cut` | Inclusive local Pc comparison in (0, 1]. |
 | `max_age_s` | Positive whole seconds from CDM creation until the message is stale. |
 | `max_tca_drift_s` | Largest allowed difference between any two visible reported times of closest approach (TCA) for an event, in whole seconds. |
-| `margins_s` | Nonnegative whole seconds for propagation, trade, screening, coordination, uplink and execution, in that order. |
 | `events` | Nonempty list of explicitly associated encounters. |
 
 Use UTC timestamps such as `2024-02-29T00:00:00.123456789Z`. Calendar and
@@ -62,7 +59,7 @@ ordinal dates in 1972–2261 are supported. Manifest times require a final
 study across a leap second requires [table-based time conversion](../../io/README.md#time-coverage)
 outside this example.
 
-Each event has a unique printable `id`, a mission-supplied `latest_burn`
+Each event has a unique printable `id`, a mission-supplied `review_by`
 before its current TCA and a nonempty `revisions` list. An optional
 positive `radius_m` overrides the combined hard-body radius for that
 event. Otherwise every message must supply the radius.
@@ -100,12 +97,10 @@ A digest mismatch or an invalid roster still blocks publication.
 
 At the age limit the latest observation becomes stale, even when time
 remains before review. Each event records age in integer nanoseconds as
-a decimal string, expiration in UTC and separate refresh forecasts for
-the review deadline and the burn. A forecast applies while the source
-is current if the named milestone occurs at or after expiration.
+a decimal string and expiration in UTC. The queue flags a refresh if the
+message is still current but expires at or before the review deadline.
 
-The six margins are subtracted from the latest burn. The queue orders
-events by the following rules.
+The queue orders events by the following rules.
 
 1. **Overdue** appears at or after the review deadline while TCA remains ahead.
 2. **Escalate** appears when the latest local Pc reaches the cut, the

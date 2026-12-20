@@ -28,13 +28,14 @@ struct Variant {
 
 /// @brief Structural study errors independent of individual state or geometry failures.
 enum class Error {
-    protected_required, ///< Nominal plan lacks a selected primary.
-    empty_variants,     ///< No replacement trajectory was supplied.
-    invalid_id,         ///< Zero is reserved and cannot identify a variant.
-    duplicate_id,       ///< More than one variant has the same ID.
-    bad_parent,         ///< A dispersion must reference an existing candidate directly.
-    wrong_object,       ///< A replacement would change the protected object ID.
-    wrong_size          ///< A replacement does not have one slot for each shared time slab.
+    protected_required,     ///< Nominal plan lacks a selected primary.
+    empty_variants,         ///< No replacement trajectory was supplied.
+    invalid_id,             ///< Zero is reserved and cannot identify a variant.
+    duplicate_id,           ///< More than one variant has the same ID.
+    bad_parent,             ///< A dispersion must reference an existing candidate directly.
+    wrong_object,           ///< A replacement would change the protected object ID.
+    wrong_size,             ///< A replacement does not have one slot for each shared time slab.
+    unsupported_environment ///< Split enclosure requires rounding to nearest and gradual underflow.
 };
 
 /// @brief Study validation failures or structural failures from the underlying fleet scan.
@@ -86,9 +87,22 @@ struct Result {
  * @throws std::length_error If a required container exceeds its maximum size.
  * @pre Use stable strict binary64 arithmetic and immutable input data throughout the call.
  * @pre All states use the same inertial axes, time origin and scale, meters and meters per second.
- * @note Include modeled burns in the supplied paths. All comparisons use the nominal path.
- *       A geometric comparison cannot authorize a maneuver.
+ * @note Every supplied path includes all modeled motion. No velocity changes are applied.
  */
 [[nodiscard]] std::expected<Result, Failure> scan(const fleet::Plan& plan,
                                                   std::span<const Variant> variants);
+
+/**
+ * @brief Compare supplied tracks on a finer reporting grid without rounding absolute positions.
+ * @param plan Single-primary catalog on the original common grid, in meters and seconds.
+ * @param variants Complete alternatives on the original grid, with all motion already included.
+ * @param times_s Additional report times in seconds within the closed horizon, in any order.
+ * @return Comparisons on the sorted union of all edges, or a structural failure.
+ * @pre Inputs are immutable and use a common inertial frame, time scale and origin.
+ * @note Tests every pair on every interval. Split points never alter the supplied motion.
+ *       Arithmetic bounds can leave near-boundary contacts unresolved.
+ */
+[[nodiscard]] std::expected<Result, Failure> scan_split(const fleet::Plan& plan,
+                                                        std::span<const Variant> variants,
+                                                        std::span<const double> times_s);
 } // namespace conjkit::rescreen

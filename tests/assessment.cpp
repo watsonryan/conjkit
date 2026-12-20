@@ -113,26 +113,16 @@ int main() {
     CHECK(!evaluate(e, policy, now));
     CHECK(!evaluate({}, Policy{0}, now));
     CHECK(!evaluate({}, Policy{std::numeric_limits<double>::quiet_NaN()}, now));
-    using namespace std::chrono_literals;
-    const Margins margins{1ns, 2ns, 3ns, 4ns, 5ns, 6ns};
-    const auto due = review_deadline({31}, margins);
-    CHECK(due && *due == now);
-    CHECK(review_deadline({0}, margins)->tai_ns == -21);
-    CHECK(review_deadline({0}, Margins{})->tai_ns == 0);
-    e.review_by = *due;
+    // Review time is supplied by the caller. Equality is already overdue.
+    e.review_by = now;
     e.radius = *MissMeters::enclosure(1, 10);
     CHECK(evaluate(e, policy, {9})->priority == Priority::monitor);
     CHECK(evaluate(e, policy, now)->priority == Priority::plan);
-    auto negative = margins;
-    negative.trade = -1ns;
-    CHECK(review_deadline({31}, negative).error() == Error::invalid_margin);
-    constexpr auto minimum = std::numeric_limits<std::int64_t>::min();
-    CHECK(review_deadline({minimum + 21}, margins)->tai_ns == minimum);
-    CHECK(review_deadline({minimum + 20}, margins).error() == Error::time_overflow);
-    constexpr auto maximum = std::numeric_limits<std::int64_t>::max();
-    const auto longest = std::chrono::nanoseconds::max();
-    CHECK(review_deadline({maximum}, {longest, longest, 1ns, 0ns, 0ns, 0ns})->tai_ns == minimum);
-    CHECK(review_deadline({maximum}, {longest, longest, 2ns, 0ns, 0ns, 0ns}).error() ==
-          Error::time_overflow);
+    CHECK(evaluate(e, policy, {11})->overdue);
+    for (auto time :
+         {std::numeric_limits<std::int64_t>::min(), std::numeric_limits<std::int64_t>::max()}) {
+        e.review_by = Instant{time};
+        CHECK(evaluate(e, policy, {time})->overdue);
+    }
     return finish();
 }

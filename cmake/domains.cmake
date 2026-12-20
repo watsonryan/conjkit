@@ -26,7 +26,6 @@ conjkit_ground_component(fleet screening/fleet/fleet.cpp conjkit::screen)
 conjkit_ground_component(schedule screening/refinement/schedule.cpp conjkit::refine)
 conjkit_ground_component(index screening/indexing/index.cpp conjkit::fleet conjkit::schedule)
 conjkit_ground_component(rescreen screening/fleet/rescreen.cpp conjkit::index)
-conjkit_ground_component(dispersion screening/fleet/dispersion.cpp conjkit::rescreen)
 
 # Identity, uncertainty, selection and assessment.
 conjkit_ground_component(digest core/digest.cpp)
@@ -96,5 +95,4 @@ conjkit_domain(probability conjkit::methods conjkit::diagnostics conjkit::multis
                conjkit::ephemeris_pc conjkit::credibility conjkit::conditional)
 target_sources(conjkit_probability INTERFACE FILE_SET HEADERS BASE_DIRS probability/include
                FILES probability/include/conjkit/probability.hpp)
-conjkit_domain(screening conjkit::rescreen conjkit::ephemeris conjkit::orbital_rescreen
-               conjkit::dispersion)
+conjkit_domain(screening conjkit::rescreen conjkit::ephemeris conjkit::orbital_rescreen)

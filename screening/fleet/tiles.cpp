@@ -155,7 +155,7 @@ Hull enclose(const Indexed& source, const trajectory::Request& request, Instant 
 
 /// @brief Convert one source arc to a bounded absolute cubic.
 /// @param a Original one-sided trajectory.
-/// @return Controls, uniform error and maneuver marker or a gap.
+/// @return Controls, uniform error and discontinuity marker or a gap.
 std::optional<index::Cubic> curve(const trajectory::Arc& a) {
     if (a.status != trajectory::Status::available || !a.error) return {};
     return index::Cubic{a.control_m, *a.error, a.impulse_at_start};

@@ -130,7 +130,7 @@ jobs:
         if: matrix.mode == 'host'
         run: |
           for name in quickstart collision_probability native_trajectories cdm_assessment \
-                      catalog_screening maneuver_comparison monte_carlo visualization; do
+                      catalog_screening trajectory_comparison monte_carlo visualization; do
             cmake -S "examples/$name" -B "build/$name" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/stage"
             cmake --build "build/$name" --parallel 2
             ctest --test-dir "build/$name" --output-on-failure --no-tests=error
@@ -167,7 +167,6 @@ jobs:
           cmake --build build/view --parallel 2
           python3 -B tests/study/schema.py
           export CONJKIT_VIEW="$PWD/build/view/encounter_view"
-          export CONJKIT_MANEUVER="$PWD/build/view/maneuver"
           python3 -B -m unittest discover -s examples/encounter_view -v
       - name: Check the large synthetic fleet replay
         if: matrix.os == 'ubuntu-24.04' && matrix.mode == 'host'

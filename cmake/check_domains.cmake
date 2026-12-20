@@ -9,7 +9,7 @@ function(conjkit_check_domains)
   set(leaves types io digest reporting assessment encounter pc rates sampling screen)
   set(probability types digest encounter pc rates sampling elrod diagnostics foster scaling
       methods credibility orbital_sampling hall sdmc simulation uncertainty conditional sequence bfmc)
-  set(screening types digest screen refine fleet schedule index rescreen dispersion shards)
+  set(screening types digest screen refine fleet schedule index rescreen shards)
   set(policy types digest sequence reporting core assessment evidence history audit manifest)
   set(composites orbital_fleet orbital_shards orbital_rescreen ephemeris
       ephemeris_pc multistep probability screening)

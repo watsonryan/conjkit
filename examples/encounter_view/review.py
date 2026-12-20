@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 ## @file review.py
-# @brief Assemble time-bounded CDM reviews and optional maneuver screens for offline use.
+# @brief Assemble time-bounded CDM histories for offline review.
 # @author Watson
-"""Generate a private fleet report with optional candidate-by-candidate screening."""
+"""Review the CDM revisions delivered by the receipt cutoff."""
 import argparse
 import base64
 import io
@@ -17,58 +17,16 @@ from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.transforms import Bbox
 
 
-## @brief Join a plan to exactly one current CDM and apply the same budgets to each burn.
-# @param fleet History visible at the reporting cutoff.
-# @param plan Native screens. The candidate rows receive burn and review timestamps in place.
-def schedule(fleet, plan):
-    import history
-    match = [e for e in fleet["events"] if e["id"] == plan["event_id"]]
-    if len(match) != 1:
-        raise ValueError("plan has no unique visible event")
-    event = match[0]
-    latest = event["latest"]
-    if (plan["sha256"] != latest["sha256"] or plan["message_id"] != latest["message_id"]
-            or plan["primary"] != event["primary"] or plan["target"] != event["secondary"]
-            or plan["coast"]["screens"][0]["radius_m"] != latest["radius_m"]
-            or plan["tai_minus_utc"] != fleet["tai_minus_utc"] or fleet["shared"]
-            or plan["cut"] != fleet["cut"] or plan["synthetic"] != fleet["synthetic"]
-            or history.utc_ns(plan["epoch_utc"]) != history.utc_ns(latest["tca"])):
-        raise ValueError("plan must match the latest visible CDM, identities, radius and policy")
-    limit = history.utc_ns(event["latest_burn"])
-    budget = sum(fleet["margins_s"].values()) * 1_000_000_000
-    now = history.utc_ns(fleet["as_of"])
-    expiry = history.utc_ns(event["expires"])
-    for row in plan["candidates"]:
-        burn = history.utc_ns(latest["tca"]) - round(row["lead_s"]*1_000_000_000)
-        review = burn - budget
-        if burn <= now:
-            timing = "Burn passed"
-        elif burn > limit:
-            timing = "After limit"
-        else:
-            timing = "Review due" if review <= now else "In window"
-        row.update(burn_utc=history.utc_text(burn), review_utc=history.utc_text(review),
-                   slack_s=(review-now)/1e9, timing=timing,
-                   expires=event["expires"], current=now < expiry,
-                   refresh_by_review=now < expiry <= review, refresh_by_burn=now < expiry <= burn)
-
-
 ## @brief Embed an offline data set without interpreting CDM text as HTML or JavaScript.
 # @param data Complete audit data including the model, CDM digests and limits.
 # @param plots SciencePlots image URIs, one per event in the same order as the fleet.
 # @param motion Optional mapping from CDM digests to the corresponding 3D viewers.
-# @param trial Optional verified pair of lead seconds and signed transverse impulse.
 # @return One document with no dependency on the report directory.
-def dashboard(data, plots, motion=None, trial=None):
+def dashboard(data, plots, motion=None):
     template = Path(__file__).with_name("review.html").read_text(encoding="utf-8")
     key = "/*CONJKIT_REVIEW*/{}"
     if template.count(key) != 1:
         raise ValueError("invalid dashboard template")
-    # Resolve the trusted numerical selection before substituting any untrusted source text.
-    if trial is not None and (len(trial) != 2 or
-                              any(type(v) not in (int, float) for v in trial)):
-        raise ValueError("the trial selection must be numerical")
-    template = template.replace("/*CONJKIT_TRIAL*/null", json.dumps(trial, allow_nan=False))
     blob = json.dumps(dict(data, plots=plots, motion=motion or {}), ensure_ascii=True, allow_nan=False,
                       separators=(",", ":")).replace("<", r"\u003c")
     return template.replace(key, blob)
@@ -85,11 +43,11 @@ def image_uri(fig, bounds):
 
 
 ## @brief Preflight every sheet and publish a complete report in a new private directory.
-# @param data Joined fleet and optional screening data.
+# @param data Verified fleet records and review policy.
 # @param dest New directory for the HTML, audit record, PDF and print figures.
 # @param motion Optional orbit viewers for each visible receipt.
-# @param trial Optional (lead seconds, signed m/s) for the companion plate and initial view.
-def export(data, dest, motion=None, trial=None):
+# @param event_id Optional visible event to export as a separate revision figure.
+def export(data, dest, motion=None, event_id=None):
     import sheets
     if dest.exists():
         raise ValueError("choose a new output directory")
@@ -117,12 +75,10 @@ def export(data, dest, motion=None, trial=None):
                     view.plt.close(fig)
         if len(plots) != len(data["fleet"]["events"]):
             raise ValueError("missing revision plot")
-        if trial is not None:
-            import history_figure
+        if event_id is not None:
             import revision_figure
-            history_figure.export(data, stage, *trial)
-            revision_figure.export(data["fleet"], data["plan"], stage)
-        (stage / "review.html").write_text(dashboard(data, plots, motion, trial), encoding="utf-8")
+            revision_figure.export(data["fleet"], event_id, stage)
+        (stage / "review.html").write_text(dashboard(data, plots, motion), encoding="utf-8")
         stage.rename(dest)
 
 
@@ -205,8 +161,8 @@ def saved(path, expected):
     if hashlib.sha256(raw).hexdigest() != expected:
         raise ValueError("saved review digest mismatch")
     data = json.loads(raw, object_pairs_hook=history.unique)
-    history.require(data, "fleet plan")
-    fleet, plan = data["fleet"], data["plan"]
+    history.require(data, "fleet")
+    fleet = data["fleet"]
     now = history.utc_ns(fleet["as_of"])
     motion, ids, receipts, unresolved = {}, set(), set(), 0
     for event in fleet["events"]:
@@ -226,17 +182,10 @@ def saved(path, expected):
             raise ValueError("inconsistent event summary")
     if not ids or fleet["complete"] != (unresolved == 0) or fleet["unresolved"] != unresolved:
         raise ValueError("inconsistent fleet summary")
-    if plan is not None:
-        import maneuver
-        maneuver.verify_saved(plan)
-        check = dict(plan, candidates=[r.copy() for r in plan["candidates"]])
-        schedule(fleet, check)
-        if check != plan:
-            raise ValueError("inconsistent saved schedule")
     return data, motion
 
 
-## @brief Load only available revisions and screen an optional matching maneuver study.
+## @brief Review visible revisions or render a verified saved report.
 # @param argv Command arguments, defaulting to the process command line.
 # @return Zero after complete publication, nonzero for a rejected report.
 def main(argv=None):
@@ -248,37 +197,22 @@ def main(argv=None):
     parser.add_argument("--sha256", help="Trusted digest for --saved-review")
     parser.add_argument("--driver", type=Path, help="Trusted encounter_view binary")
     parser.add_argument("--as-of", help="UTC receipt cutoff override")
-    parser.add_argument("--plan", type=Path, help="Optional single-event maneuver plan")
-    parser.add_argument("--maneuver", type=Path, help="Trusted maneuver binary for --plan")
+    parser.add_argument("--event", help="Visible event ID for an additional revision figure")
     parser.add_argument("--rate-samples", type=int, help="Request a separate rate history per visible CDM")
-    parser.add_argument("--lead-s", type=float, help="Focus a saved trial with this lead in seconds")
-    parser.add_argument("--dv-mps", type=float, help="Signed transverse impulse for the focused trial")
     parser.add_argument("--out", required=True, type=Path, help="New report directory")
     args = parser.parse_args(argv)
-    if (args.lead_s is None) != (args.dv_mps is None):
-        parser.error("supply both --lead-s and --dv-mps for a focused comparison")
-    trial = None if args.lead_s is None else (args.lead_s, args.dv_mps)
-    if bool(args.plan) != bool(args.maneuver):
-        parser.error("supply --plan and --maneuver together")
     if args.saved_review:
-        if not args.sha256 or any(x is not None for x in (args.driver, args.as_of, args.plan, args.rate_samples)):
+        if not args.sha256 or any(x is not None for x in (args.driver, args.as_of, args.rate_samples)):
             parser.error("--saved-review requires a digest and cannot enable a new calculation")
     elif not args.driver or args.sha256 is not None:
         parser.error("--history requires --driver and cannot use --sha256")
     try:
         if args.saved_review:
             data, motion = saved(args.saved_review, args.sha256)
-            export(data, args.out, motion, trial)
-            return 0
-        motion = {}
-        fleet = history.load(args.history, args.driver, args.as_of, motion, args.rate_samples)
-        plan = None
-        if args.plan:
-            import maneuver
-            visible = {e["id"]: e["latest"]["sha256"] for e in fleet["events"]}
-            plan = maneuver.load(args.plan, args.maneuver, visible)
-            schedule(fleet, plan)
-        export(dict(fleet=fleet, plan=plan), args.out, motion, trial)
+        else:
+            motion = {}
+            data = dict(fleet=history.load(args.history, args.driver, args.as_of, motion, args.rate_samples))
+        export(data, args.out, motion, args.event)
     except (OSError, ValueError, KeyError, OverflowError, TypeError, IndexError) as error:
         print(error, file=sys.stderr)
         return 1

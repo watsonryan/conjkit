@@ -305,9 +305,10 @@ void guard() {
     alternative.overlay.front().created = Instant{at(0).tai_ns - 1};
     CHECK(st::prepare(s) == std::unexpected(st::Error::invalid_lineage));
     alternative.overlay.front().created = at(0);
-    c.scenarios.back().apply_delta_v = true;
-    CHECK(st::prepare(s) == std::unexpected(st::Error::double_burn));
-    c.scenarios.back().apply_delta_v = false;
+    // A replacement requires its own trajectory. A history alone cannot create a path.
+    auto empty = s;
+    std::get<st::Campaign>(empty.source).scenarios.back().overlay.clear();
+    CHECK(st::prepare(empty) == std::unexpected(st::Error::invalid_lineage));
     c.catalog.front().marginalized = {"burn"};
     c.catalog.front().perturbed = {"burn"};
     CHECK(st::prepare(s) == std::unexpected(st::Error::duplicate_uncertainty));

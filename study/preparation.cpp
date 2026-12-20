@@ -248,7 +248,6 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
     for (const auto& s : c.scenarios) {
         if (s.id.empty() || inventory.contains(s.id))
             return reject(issue, Error::invalid_inventory, "scenario.id");
-        if (s.apply_delta_v) return reject(issue, Error::double_burn, "apply_delta_v");
         auto& work = inventory[s.id];
         work.scenario = &s;
         if (&s == &nominal) continue;

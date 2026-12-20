@@ -6,7 +6,9 @@
 
 # Verification record
 
-**56 of the 58 [named regressions](verification/141560e.md#r13--evidence-by-acceptance-case) passed.**
+**The 141560e campaign passed 56 of its 58 [named regressions](verification/141560e.md#r13--evidence-by-acceptance-case).**
+Its trial generation and scheduling results are historical. The current
+workflow [compares supplied trajectories](study.md).
 The [two failures](verification/141560e.md#r11--external-comparisons-and-fixed-trials)
 concern external numerical agreement and exclusion of the archived
 Monte Carlo estimate from the row 45 interval. Rows 41 and 42 lack

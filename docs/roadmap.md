@@ -21,7 +21,7 @@ also identifies tests that require the missing original harness.
 | WP04 · Planar Pc | [Disk and principal square](pc.md), [Foster](foster.md) and [Elrod](elrod.md), [compensated state projection](geometry.md#encounter-projection) | Investigate reference rounding, branch differences, fallbacks and error bounds |
 | WP05 · Ground studies | [Typed catalog](methods.md), conditional selection, rate histories, ephemeris, correlation, credibility, maxima and sampling | Resolve [external comparison gaps](coverage.md) and verify SDK-specific defaults, trial streams and external record formats |
 | WP06 · Fleet | [Index](index.md), [deterministic work partitions](shards.md), [run inventories and invalidation](evidence.md), deadlines | Operational population, exclusion policy, calibrated thresholds, dense workloads and worst-case latency |
-| WP07 · System evidence | [Labeled stress replay](replay_study.md), [burn perturbations](dispersion.md), [required review evidence](evidence.md) | Independently labeled histories including actual notifications, maneuver reconstruction, coordinated dispositions and adverse-event review |
+| WP07 · System evidence | [Labeled stress replay](replay_study.md), [supplied trajectory variants](rescreen.md), [required review evidence](evidence.md) | Independently labeled histories including actual notifications, maneuver reconstruction, coordinated dispositions and adverse-event review |
 | WP08 · Restricted build | [Bounded reporting](bounded.md), portable traces, static frame and archive checks, simulated deadline faults | Target toolchain, full stack and memory bounds, measured worst-case execution time, hardware fault injection and trace comparison |
 
 ## Open numerical comparison

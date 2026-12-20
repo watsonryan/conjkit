@@ -9,7 +9,7 @@
 #include <conjkit/orbital_shards.hpp>
 
 namespace conjkit::rescreen {
-/// @brief Scenario relationship to an independently propagated maneuver.
+/// @brief Scenario relationship to independently supplied trajectories.
 enum class Role {
     candidate,     ///< One proposed replacement trajectory.
     dispersion,    ///< Perturbed realization of a named candidate.

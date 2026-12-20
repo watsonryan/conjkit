@@ -13,7 +13,7 @@ add_subdirectory(collision_probability)
 add_subdirectory(native_trajectories)
 add_subdirectory(cdm_assessment)
 add_subdirectory(catalog_screening)
-add_subdirectory(maneuver_comparison)
+add_subdirectory(trajectory_comparison)
 add_subdirectory(monte_carlo)
 add_subdirectory(visualization)
 

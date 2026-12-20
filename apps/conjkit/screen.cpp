@@ -40,7 +40,8 @@ conjkit pc encounter.yaml [--methods LIST] [--json] [--out NEW_DIR]
             << R"(conjkit compare-trajectories nominal.oem proposed.oem --against DIR [options]
 
   --proposed-covariance FILE   Separate covariance CSV for the proposed trajectory
-Both paths must represent the same object. Each comparison uses the three-way overlap.
+Supply both paths for the same object with maneuvers already included.
+Each comparison uses the time interval shared by both paths and the secondary.
 )";
     if (batch)
         std::cout << R"(

@@ -3,10 +3,9 @@
 # @author Watson
 """Study-only CDM revisions with one caller-supplied UTC offset across the archive.
 
-The manifest fixes membership, revision numbers, receipt times, policy and last
-burn opportunities. Each visible message gets its own native calculation. All
-hours in the output are relative to the receipt cutoff. Any changed mission
-constraints require a new manifest valid for the requested cutoff.
+The manifest fixes event membership, receipts, review deadlines and policy.
+Each visible message gets its own native calculation. Reported hours are
+relative to the receipt cutoff.
 """
 from datetime import datetime, timedelta
 import hashlib
@@ -21,8 +20,6 @@ import numpy as np
 import view
 
 
-## @brief Ordered serial margins in assessment::Margins.
-STAGES = ("propagation", "trade", "screening", "coordination", "uplink", "execution")
 ## @brief Scale for exact UTC arithmetic with no offset change.
 NS = 1_000_000_000
 ## @brief Number of nanoseconds per nominal hour.
@@ -173,7 +170,7 @@ def revision(base, row, settings, radius, driver, now, motion, rate_samples=None
                 cov_m2=native.get("cov_m2"), sigma_major_m=major, sigma_minor_m=minor, area95_m2=area)
 
 
-## @brief Prioritize one latest estimate using a supplied burn time and explicit serial margins.
+## @brief Prioritize the latest estimate against its operator-supplied review deadline.
 # @param event Manifest entry.
 # @param rows Visible revisions sorted by receipt then revision.
 # @param settings Policy shared by the review queue.
@@ -181,17 +178,10 @@ def revision(base, row, settings, radius, driver, now, motion, rate_samples=None
 # @return Review timing, priority, reasons, current result and revision evidence.
 def schedule(event, rows, settings, now):
     latest = max(rows, key=lambda row: row["revision"])
-    burn = utc_ns(event["latest_burn"])
+    deadline = utc_ns(event["review_by"])
     tca = utc_ns(latest["tca"])
-    if burn >= tca:
-        raise ValueError("latest burn must precede closest approach")
-    budget = settings["margins_s"]
-    deadline = burn - sum(budget.values()) * NS
-    start, timeline = deadline, []
-    for stage in STAGES:
-        end = start + budget[stage] * NS
-        timeline.append(dict(stage=stage.capitalize(), start_h=(start-now)/HOUR, end_h=(end-now)/HOUR))
-        start = end
+    if deadline >= tca:
+        raise ValueError("review deadline must precede closest approach")
     created = utc_ns(latest["created"])
     expiry = created + settings["max_age_s"] * NS
     stale = now >= expiry
@@ -200,8 +190,6 @@ def schedule(event, rows, settings, now):
         reasons.append("Reported TCA reached")
     elif now >= deadline:
         reasons.append("Review deadline reached")
-        if now >= burn:
-            reasons.append("Burn window closed")
     if stale:
         reasons.append("Message age limit reached")
     if latest["pc"] is None:
@@ -223,10 +211,9 @@ def schedule(event, rows, settings, now):
     return dict(id=event["id"], primary=names[0], secondary=names[1], priority=priority,
                 reasons=reasons or ["Point estimate below cut"], stale=stale,
                 expires=utc_text(expiry), age_ns=str(now-created), current=not stale,
-                refresh_by_review=now < expiry <= deadline, refresh_by_burn=now < expiry <= burn,
+                refresh_by_review=now < expiry <= deadline,
                 review_by=utc_text(deadline), review_h=(deadline-now)/HOUR,
-                latest_burn=utc_text(burn), burn_h=(burn-now)/HOUR,
-                tca_h=(tca-now)/HOUR, timeline=timeline, latest=latest, revisions=rows)
+                tca_h=(tca-now)/HOUR, latest=latest, revisions=rows)
 
 
 ## @brief Replay one explicitly assigned event and check visibility before reading any CDM.
@@ -250,7 +237,7 @@ def replay(base, event, settings, driver, now, seen, motion, rate_samples=None):
             visible.append(receipt)
     if not visible:
         return None
-    require(event, "id latest_burn revisions", ("radius_m",))
+    require(event, "id review_by revisions", ("radius_m",))
     key = event["id"]
     if not isinstance(key, str) or not key or key.strip() != key or not key.isprintable():
         raise ValueError("invalid event ID")
@@ -292,7 +279,7 @@ def order(event):
 def load(manifest_path, driver, as_of=None, motion=None, rate_samples=None):
     path = Path(manifest_path).resolve()
     data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
-    require(data, "as_of synthetic shared tai_minus_utc cut margins_s max_age_s max_tca_drift_s events",
+    require(data, "as_of synthetic shared tai_minus_utc cut max_age_s max_tca_drift_s events",
             ("@file", "@brief", "@author"))
     now = utc_ns(data["as_of"] if as_of is None else as_of)
     if type(data["shared"]) is not bool or type(data["synthetic"]) is not bool:
@@ -302,9 +289,6 @@ def load(manifest_path, driver, as_of=None, motion=None, rate_samples=None):
     integer(data["tai_minus_utc"], 10, 99)
     integer(data["max_age_s"], 1)
     integer(data["max_tca_drift_s"])
-    require(data["margins_s"], " ".join(STAGES))
-    for seconds in data["margins_s"].values():
-        integer(seconds)
     entries = data.pop("events")
     for key in ("@file", "@brief", "@author"):
         data.pop(key, None)

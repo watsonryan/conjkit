@@ -6,10 +6,11 @@
 
 # Conjunction review
 
-Use the [3D viewer](#try-the-public-example) to inspect one encounter,
-the [fleet review](#review-a-fleet-and-compare-candidate-burns) to
-compare revisions and trial burns, or the [study viewer](#plot-a-saved-v1-study)
-to compare trajectories that already include maneuver effects.
+Use the [3D viewer](#try-the-public-example) for one encounter and the
+[fleet review](#review-a-fleet) for CDM revisions. To compare two paths,
+[supply the nominal and proposed trajectories](../../README.md#compare-trajectories)
+or [plot a saved study](#plot-a-saved-v1-study). Both trajectories must
+already include any maneuver effects.
 Reports contain source data. Protect them like the original messages and trajectories.
 
 ## Try the public example
@@ -33,7 +34,6 @@ python3 -m venv build/view-env
 python3 -m pip install --only-binary=:all: --no-deps -r requirements/visualization.lock
 python3 -m pip check
 export CONJKIT_VIEW="$PWD/build/view/encounter_view"
-export CONJKIT_MANEUVER="$PWD/build/view/maneuver"
 python3 -B -m unittest discover -s examples/encounter_view -v
 python3 -B examples/encounter_view/view.py --driver "$CONJKIT_VIEW" \
   --independent --tai-minus-utc 37 --radius-m 30 --cut 1e-4 \
@@ -101,83 +101,36 @@ For offline tests set `CONJKIT_SAVED_STUDIES` to the directory containing
 The [generator](../../tests/study/fixtures/build_cases.py) also writes
 stress and replay cases. The partial run deliberately exits 4.
 
-## Review a fleet and compare candidate burns
+## Review a fleet
 
-At the [noon cutoff](demo/history.json), 24 of 60 synthetic trials put
-TEST-2 below the 10⁻⁴ review level. Of those, 14 raise another pair to
-or above it. The [plan](demo/plan.json) covers three secondaries for
-120 s centered on the reported time of closest approach (TCA).
+The [synthetic archive](demo/history.json) contains 16 messages for five
+encounters. At the noon cutoff on February 28, 2024, TEST-1A has six
+visible revisions. Local Pc first exceeds 10⁻⁴ at revision 4 and reaches
+about 0.00442 at revision 6. The miss distance and covariance both changed.
 
 ```sh
 python3 -B examples/encounter_view/review.py \
   --driver "$CONJKIT_VIEW" --history examples/encounter_view/demo/history.json \
-  --maneuver "$CONJKIT_MANEUVER" --plan examples/encounter_view/demo/plan.json \
-  --out build/first-review
+  --event TEST-1A --out build/first-review
 ```
 
-Open **`build/first-review/review.html`** offline.
+Open `review.html` to select a receipt and inspect the relative motion
+derived from that CDM. The queue compares the message age and the
+[review deadline](histories.md) supplied for each event. The report also
+includes `review.pdf` and one 300 dpi PNG per page.
 
-1. In **Fleet & revisions**, select **TEST-1A**. Local Pc first exceeds
-   10⁻⁴ at revision 4. By noon on February 28, 2024, revision 6 gives
-   Pc ≈ 0.00442. Both the miss distance and the covariance changed.
-2. Use **View in 3D** or a prior revision's **3D** button for nominal
-   motion from that exact CDM before trial impulses.
-3. Compare each review deadline with the latest allowed burn. The six
-   time allowances total 3.5 h. `review.pdf` orders events by priority
-   on a common time axis.
-4. In **Maneuver screening**, inspect each trial's target Pc, highest
-   individual Pc, new crossings, miss distances, times and remaining slack.
-
-Each PDF page has a 300 dpi PNG. Store the SHA-256 of `review.json`
-separately as `REVIEW_SHA256`. The renderer checks the receipts,
-diagnostics, selected records, trial roster and schedule before
-reprinting without the native executables.
+`--event` adds a revision figure in PDF and 600 dpi PNG, its caption and
+`revisions.csv` for the selected event. Omit it for the fleet report alone.
+Keep the SHA-256 of `review.json` separately as `REVIEW_SHA256` to reprint
+the report without running the calculator.
 
 ```sh
 python3 -B examples/encounter_view/review.py \
   --saved-review build/first-review/review.json --sha256 "$REVIEW_SHA256" \
-  --out build/reprint
+  --event TEST-1A --out build/reprint
 ```
 
-For [fleet-only review](histories.md), omit `--maneuver` and `--plan`.
-A [combined report](maneuvers.md) requires a plan matching the highest
-visible revision of one event. The launcher checks event and digest
-before opening the CDM. A cutoff change can invalidate the plan.
-
-Set `CONJKIT_BROWSER` to trusted Chromium for headless control tests.
-
-## Publish a trial and its message history
-
-The four-hour trial needs a new CDM by burn time. On February 28,
-review is due at 16:30 UTC, the source expires at 17:15 UTC and the
-burn is at 20:00 UTC. Select the trial by lead time and signed Δv.
-
-```sh
-python3 -B examples/encounter_view/review.py \
-  --saved-review build/first-review/review.json --sha256 "$REVIEW_SHA256" \
-  --lead-s 14400 --dv-mps -0.075 --out build/trial-review
-```
-
-`review.html` opens on the selected trial. Switch between **Highest Pc
-across objects** and **Target Pc**. Other crossing warnings remain
-visible. Selection updates coast and trial markers, range, timing,
-schedule and source age. Tiny values share the left edge. Read the
-table or export for precision.
-
-| Publication file | Synthetic result |
-|---|---|
-| `revisions.pdf` | Across six TEST-1A revisions the miss falls from 575 to 100 m and the major-axis standard deviation from 165 to 31 m. |
-| `history.pdf` | Trial Pc falls to 1.23 × 10⁻³¹ for TEST-2 and rises to 0.181721 for TEST-11. |
-| `history.csv` | 180 pair calculations for the trials and three for coast |
-
-Both PDFs include matching 600 dpi PNGs and text captions. The vector
-figures use embedded fonts and [IEEE double-column width](https://journals.ieeeauthorcenter.ieee.org/create-your-ieee-journal-article/create-graphics-for-your-article/resolution-and-size/)
-of 7.16 inches. Check venue requirements.
-
-The focused layout supports three secondaries, up to six lead times
-and ten signed impulses. Otherwise use the standard `review.pdf`.
-The [impulse example](maneuvers.md) propagates each trial for one pass.
-Use a [trajectory study](../../docs/study.md) for paths that already include maneuvers.
+Set `CONJKIT_BROWSER` to a Chromium executable to test the offline controls.
 
 ## How to read an encounter
 

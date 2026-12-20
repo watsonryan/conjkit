@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cfenv>
 #include <initializer_list>
 #include <limits>
 #include <utility>
@@ -250,6 +251,158 @@ void closed_endpoints() {
     CHECK(result->variants[1].new_hits == result->variants[1].coverage.hits);
 }
 
+/// @brief Preserve grazing contacts when additional report times split a supplied linear arc.
+void translated_contacts() {
+    constexpr double ulp = 0x1p-30, radius = 1000.;
+    const std::array<screen::Volume, 3> volumes{screen::Sphere{radius},
+                                                screen::Box{{radius, radius, radius}},
+                                                screen::Ellipsoid{{radius, radius, radius}}};
+    for (double origin : {0., 7'000'000., -7'000'000.})
+        for (double epoch : {0., 0x1p32, -0x1p32})
+            for (double displacement : {0., 0x1p-10})
+                for (bool refine : {false, true}) {
+                    const std::array times{epoch, epoch + 4.};
+                    const std::array<std::optional<CartesianState>, 1> a{
+                        CartesianState{{0., origin, 0.}, {-7500., 3 * ulp / 8, 0.}}};
+                    const std::array<std::optional<CartesianState>, 1> b{
+                        CartesianState{{-30000., origin + radius + displacement + ulp, 0.},
+                                       {7500., -3 * ulp / 8, 0.}}};
+                    const std::array<std::optional<CartesianState>, 1> replacement{
+                        CartesianState{{0., origin + displacement, 0.}, {-7500., 3 * ulp / 8, 0.}}};
+                    const std::array tracks{fleet::Track{2, b}, fleet::Track{1, a}};
+                    const std::array variants{Variant{3, {}, {1, replacement}}};
+                    const std::array cuts{epoch + (refine ? 2.5 : 1.), epoch + 1.,
+                                          epoch + (refine ? .5 : 1.)};
+                    for (const auto& volume : volumes) {
+                        auto study =
+                            rescreen::scan_split({times, tracks, volume, 1}, variants, cuts);
+                        CHECK(study);
+                        if (!study) continue;
+                        const auto& nominal = study->nominal;
+                        const auto& scenario = study->variants.front();
+                        CHECK(nominal.coverage.hits == (displacement == 0.));
+                        CHECK(scenario.coverage.hits == 1);
+                        CHECK(scenario.new_hits == (displacement != 0.));
+                        CHECK(scenario.coverage.total == scenario.coverage.outside + 1);
+                        CHECK(scenario.retained.size() == 1);
+                        if (scenario.retained.empty()) continue;
+                        const auto& hit = scenario.retained.front().record;
+                        CHECK(study->edges_s[hit.slab] == epoch + 1.);
+                        CHECK(hit.pass && hit.pass->contact == screen::Contact::intersects);
+                        // At epoch+2 the exact relative components are (0, radius-ulp/2, 0).
+                        CHECK(hit.pass && hit.pass->miss_m <= radius - ulp / 2);
+                        CHECK(hit.pass && hit.pass->window && hit.pass->window->begin_s <= 1. &&
+                              hit.pass->window->end_s >= 1.);
+                    }
+                }
+}
+
+/// @brief Check one-meter clearance and penetration on a grid with five additional report times.
+void displaced_controls() {
+    constexpr double u = 0x1p-30, radius = 1000., altitude = 7'000'000.;
+    const std::array times{0., 4.};
+    const std::array<std::optional<CartesianState>, 1> a{
+        CartesianState{{0., altitude, 0.}, {-7500., 3 * u / 8, 0.}}};
+    const std::array<std::optional<CartesianState>, 1> shifted{
+        CartesianState{{0., altitude + 4., 0.}, {-7500., 3 * u / 8, 0.}}};
+    for (double clearance : {-1., 1.}) {
+        const std::array<std::optional<CartesianState>, 1> b{CartesianState{
+            {-30000., altitude + radius + u + clearance, 0.}, {7500., -3 * u / 8, 0.}}};
+        const std::array tracks{fleet::Track{1, a}, fleet::Track{2, b}};
+        const std::array variants{Variant{3, {}, {1, a}}, Variant{4, 3, {1, shifted}}};
+        const fleet::Plan plan{times, tracks, screen::Sphere{radius}, 1};
+        const auto result =
+            rescreen::scan_split(plan, variants, std::array{.25, .5, 1., 2.5, 3.}).value();
+        const auto& nominal = result.nominal.coverage;
+        const auto& neutral = result.variants.at(0);
+        const auto& introduced = result.variants.at(1);
+        CHECK(rescreen::scan(plan, variants).value().nominal.coverage.hits == (clearance < 0));
+        CHECK(nominal.hits == (clearance < 0) && !nominal.missing && !nominal.faults &&
+              !nominal.unresolved);
+        CHECK(neutral.coverage.hits == nominal.hits && neutral.coverage.outside == nominal.outside);
+        CHECK(!neutral.new_hits && !neutral.coverage.unresolved && !neutral.coverage.faults);
+        CHECK(introduced.coverage.hits == 1 && introduced.new_hits == (clearance > 0));
+        CHECK(introduced.retained.at(0).record.pass &&
+              introduced.retained.at(0).record.pass->miss_m < radius - 2.);
+        CHECK(nominal.total == 6 && nominal.tested == 6 && !nominal.pruned);
+    }
+}
+
+/// @brief Independent states on both sides of a jump take precedence over extrapolation.
+void supplied_paths() {
+    const std::array times{0., 2., 4., 6.};
+    const States nominal{state(-2., 1.), std::nullopt, state(100.)};
+    const States peer{state(0.), state(0.), state(0.)};
+    const States first{state(20.), state(2., -2.), std::nullopt};
+    const States second{std::nullopt, state(20.), state(0., 1.)};
+    const std::array tracks{fleet::Track{2, peer}, fleet::Track{1, nominal}};
+    const std::array variants{Variant{8, 3, {1, second}}, Variant{3, {}, {1, first}}};
+    const fleet::Plan plan{times, tracks, screen::Sphere{.25}, 1};
+    const auto study =
+        rescreen::scan_split(plan, variants, std::array{5., 3., 1., 2., 0., 6.}).value();
+    CHECK(study.edges_s == std::vector<double>({0., 1., 2., 3., 4., 5., 6.}));
+    CHECK(study.nominal.coverage.hits == 1 && study.nominal.coverage.missing == 2);
+    CHECK(study.nominal.candidates.at(0).slab == 1);
+    const auto& alternate = study.variants[0];
+    CHECK(alternate.candidate_id == 3 && alternate.new_hits == 1);
+    CHECK(alternate.coverage.missing == 2 && alternate.retained.at(2).record.slab == 4);
+    const auto& candidate = study.variants[1];
+    CHECK(candidate.coverage.missing == 2 && candidate.new_hits == 0);
+    CHECK(candidate.coverage.hits == 2);
+    CHECK(candidate.retained.at(0).change == Change::unknown_history);
+    CHECK(candidate.retained.at(1).change == Change::unknown_history);
+    CHECK(candidate.retained.at(0).record.pass->tca_s == 1.);
+    CHECK(candidate.retained.at(1).record.pass->tca_s == 0.);
+    CHECK(first[1]->velocity_mps[0] == -2. && second[2]->velocity_mps[0] == 1.);
+    for (const auto cut : {-1., 7., std::numeric_limits<double>::quiet_NaN()}) {
+        auto bad = rescreen::scan_split(plan, variants, std::array{cut});
+        CHECK(!bad && bad.error() == rescreen::Failure{fleet::Error::invalid_grid});
+    }
+    const auto mode = std::fegetround();
+    if (std::fesetround(FE_UPWARD) == 0) {
+        CHECK(!rescreen::scan_split(plan, variants, std::array{1.}));
+        CHECK(std::fesetround(mode) == 0);
+    }
+}
+
+/// @brief Preserve split enclosures for rounded separations, uncertain durations and overflow.
+void split_residuals() {
+    const std::array times{-1., 0., 1.};
+    std::array<std::optional<CartesianState>, 2> a{state(0.), state(-0x1p-54)};
+    std::array<std::optional<CartesianState>, 2> b{state(2.), state(1.)};
+    const std::array tracks{fleet::Track{1, a}, fleet::Track{2, b}};
+    const fleet::Plan plan{times, tracks, screen::Sphere{1.}, 1};
+    const std::array variants{Variant{1, {}, {1, a}}};
+    const auto boundary = rescreen::scan_split(plan, variants, std::array{0.}).value();
+    for (const auto& c : {boundary.nominal.coverage, boundary.variants[0].coverage}) {
+        CHECK(c.total == 2 && c.outside == 1 && c.unresolved == 1 && !c.hits);
+        CHECK(c.pruned + c.tested == c.total);
+    }
+    // Rounding 1 - 2^-54 to 1 can create a hit at the model endpoint.
+    const std::array edges{0x1p-54, 1., 2.};
+    const std::array<std::optional<CartesianState>, 2> near{state(1., -1.), state(2.)};
+    const std::array shifted{fleet::Track{1, a}, fleet::Track{2, near}};
+    for (const double split : {.5, 1.}) {
+        const auto result = rescreen::scan_split({edges, shifted, screen::Sphere{0x1p-56}, 1},
+                                                 variants, std::array{split})
+                                .value();
+        const auto& original = result.nominal.coverage;
+        CHECK(original.outside == (split == .5 ? 2u : 1u) && !original.hits &&
+              original.unresolved == 1);
+        CHECK(result.variants.front().coverage.unresolved == 1);
+        const auto& bracket = result.nominal.candidates.at(0).pass;
+        CHECK(bracket && bracket->closest_window.begin_s == 0. &&
+              bracket->closest_window.end_s > split);
+    }
+    a[1] = state(-std::numeric_limits<double>::max());
+    b[1] = state(std::numeric_limits<double>::max());
+    const auto overflow = rescreen::scan_split(plan, variants, std::array{0.}).value();
+    const auto& variant = overflow.variants.front();
+    CHECK(variant.coverage.faults == 1 && variant.coverage.outside == 1);
+    CHECK(!variant.retained.empty() &&
+          variant.retained.front().record.fault == screen::Error::arithmetic_range);
+}
+
 /// @brief Reject invalid structure across the whole study, including later alternatives.
 void invalid_studies() {
     using rescreen::Error;
@@ -262,6 +415,9 @@ void invalid_studies() {
     auto reject = [&](const rescreen::Failure& reason, std::initializer_list<Variant> variants) {
         auto result = rescreen::scan(plan, {variants.begin(), variants.size()});
         CHECK(!result && result.error() == reason);
+        const auto split =
+            rescreen::scan_split(plan, {variants.begin(), variants.size()}, std::array{.5});
+        CHECK(!split && split.error() == reason);
     };
     reject(Error::empty_variants, {});
     reject(Error::invalid_id, {candidate, {0, {}, {1, states}}});
@@ -299,6 +455,10 @@ int main() {
     alternate_encounters();
     uncertain_history();
     closed_endpoints();
+    translated_contacts();
+    displaced_controls();
+    supplied_paths();
+    split_residuals();
     invalid_studies();
     return finish();
 }

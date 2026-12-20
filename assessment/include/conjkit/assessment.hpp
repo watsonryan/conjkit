@@ -7,8 +7,6 @@
 
 #include <conjkit/contracts.hpp>
 
-#include <chrono>
-
 /// @brief Study-only prioritization, without maneuver authorization.
 namespace conjkit::assessment {
 
@@ -53,31 +51,9 @@ struct Assessment {
 
 /// @brief Input errors in a study policy or geometry model.
 enum class Error {
-    invalid_policy, ///< Probability comparison is outside (0,1] or nonfinite.
-    invalid_margin, ///< A backward scheduling duration is negative.
-    time_overflow,  ///< The review deadline precedes the representable time range.
-    invalid_radius  ///< Combined radius bounds include zero.
+    invalid_policy,    ///< Probability comparison is outside (0,1] or nonfinite.
+    invalid_radius = 3 ///< Combined radius bounds include zero.
 };
-
-/// @brief Serial time allowances supplied for one planning review.
-struct Margins {
-    std::chrono::nanoseconds propagation;  ///< Update trajectories.
-    std::chrono::nanoseconds trade;        ///< Compare candidate options.
-    std::chrono::nanoseconds screening;    ///< Screen candidates and dispersions.
-    std::chrono::nanoseconds coordination; ///< Exchange decisions with partners.
-    std::chrono::nanoseconds uplink;       ///< Reserve the communications window.
-    std::chrono::nanoseconds execution;    ///< Allow for execution uncertainty.
-};
-
-/**
- * @brief Schedule a review backward from the last feasible burn.
- * @param latest Latest feasible burn instant supplied by the mission.
- * @param margins Six explicit nonnegative durations. Zero consumes no time.
- * @return Review deadline for Evidence::review_by, or a scheduling error.
- * @note Reaching the deadline triggers planning review. The caller owns burn feasibility.
- */
-[[nodiscard]] std::expected<Instant, Error> review_deadline(Instant latest,
-                                                            Margins margins) noexcept;
 
 /**
  * @brief Prioritize an event without applying the provider's time or distance cuts.

@@ -1,11 +1,11 @@
 /**
- * @file dispersion_bounds.hpp
+ * @file split_bounds.hpp
  * @brief Bound split relative affine motion against inner and outer screening volumes.
  * @author Watson
  */
 #pragma once
 
-#include <conjkit/dispersion.hpp>
+#include <conjkit/rescreen.hpp>
 
 #include "../../core/relative_roundoff.hpp"
 
@@ -13,7 +13,7 @@
 #include <cmath>
 #include <limits>
 
-namespace conjkit::dispersion::detail {
+namespace conjkit::rescreen::detail {
 using relative_roundoff::infinity;
 using relative_roundoff::plus;
 using relative_roundoff::residual;
@@ -72,20 +72,18 @@ struct Arc {
     bool uncertain_velocity{}; ///< Whether a rounded zero relative velocity could hide motion.
 };
 
-/// @brief Rebase the relative source directly, applying any active impulse after subtraction.
+/// @brief Evaluate the original relative line directly at the new left endpoint.
 /// @param a Original primary state.
 /// @param b Original secondary state.
 /// @param source Closed original interval in seconds.
 /// @param interval Closed split slab in seconds.
-/// @param burn Active impulse, null before ignition or for nominal motion.
 /// @return Bounded linear arc or a range error when no finite enclosure is available.
 inline std::expected<Arc, screen::Error> rebase(const CartesianState& a, const CartesianState& b,
-                                                screen::Window source, screen::Window interval,
-                                                const Path* burn) noexcept {
+                                                screen::Window source,
+                                                screen::Window interval) noexcept {
     const auto [left, right] = interval;
     const auto elapsed = subtract({left}, {source.begin_s});
     const auto duration = subtract({right}, {left});
-    const auto age = burn ? subtract({left}, {burn->ignition_s}) : Bound{};
     Arc arc{};
     // The unsplit fleet uses its rounded edge difference. Include both that
     // endpoint and the exact elapsed time, even after a short final split.
@@ -95,18 +93,11 @@ inline std::expected<Arc, screen::Error> rebase(const CartesianState& a, const C
     arc.lower_s =
         time_error ? std::max(0., std::nextafter(duration.value - time_error, 0.)) : duration.value;
     arc.upper_s = plus(duration.value, time_error);
-    if (!elapsed.valid() || !duration.valid() || !age.valid() || !std::isfinite(arc.upper_s))
+    if (!elapsed.valid() || !duration.valid() || !std::isfinite(arc.upper_s))
         return std::unexpected(screen::Error::arithmetic_range);
     for (unsigned k = 0; k < 3; ++k) {
-        auto v = subtract({b.velocity_mps[k]}, {a.velocity_mps[k]});
-        auto x = drift(subtract({b.position_m[k]}, {a.position_m[k]}), v, elapsed);
-        if (burn) {
-            // Keep the high and low parts separate so a common velocity can cancel exactly.
-            for (const auto delta : {burn->delta_v_mps[k], burn->delta_v_residual_mps[k]}) {
-                x = drift(x, {-delta}, age);
-                v = subtract(v, {delta});
-            }
-        }
+        const auto v = subtract({b.velocity_mps[k]}, {a.velocity_mps[k]});
+        const auto x = drift(subtract({b.position_m[k]}, {a.position_m[k]}), v, elapsed);
         arc.relative.position_m[k] = x.value;
         arc.relative.velocity_mps[k] = v.value;
         arc.uncertain_velocity |= v.error != 0.;
@@ -173,4 +164,4 @@ classify(const Arc& arc, const screen::Volume& volume) noexcept {
     }
     return pass;
 }
-} // namespace conjkit::dispersion::detail
+} // namespace conjkit::rescreen::detail

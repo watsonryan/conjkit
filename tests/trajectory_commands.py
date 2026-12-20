@@ -45,6 +45,8 @@ def catalog(tmp):
     assert b["file"] == "B.csv" and b["nominal"]["visits"][0]["miss_m"] == 30
     assert c["file"] == "C.csv" and c["nominal"]["decision"] == "no_conjunction"
     compare = ["compare-trajectories", primary, proposed, *against]
+    for flag in ("--delta-v-mps", "--burn-time", "--lead-s"):
+        invoke(*compare, flag, "1", code=2)
     output = tmp / "comparison"
     cov = EXAMPLES / "A_cov.csv"
     data = invoke(*compare, "--primary-radius-m", 2, "--secondary-radius-m", 3,

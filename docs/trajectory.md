@@ -54,7 +54,7 @@ as `schedule::ErrorBounds`.
   or `study::Product::from_oem(metadata, message, &issue)`. Each product
   owns one source. Check the result before adding it to the catalog.
   A native creation time, if present, must agree with the archive.
-  The [transfer example](../examples/maneuver_comparison/maneuver_comparison.cpp)
+  The [transfer example](../examples/trajectory_comparison/trajectory_comparison.cpp)
   constructs `ProductMetadata` and compares complete source revisions.
   Preparation checks metadata again against the common cutoff.
   The optional `study::PreparationIssue` identifies the field, reason

@@ -186,7 +186,7 @@ std::expected<Study, Failure> range(const Plan& plan, const Inventory& catalog, 
             const auto& x = a.arcs[s];
             const auto& y = b.arcs[s];
             models[s] = index::detail::relative(bounded(x), bounded(y), plan.volumes[s]);
-            // Preserve the maneuver marker even if one side has no physical bound.
+            // Preserve the discontinuity marker even if one side has no physical bound.
             models[s].impulse_at_start = x.impulse_at_start || y.impulse_at_start;
         }
         auto detail = (mode == Mode::indexed ? schedule::scan_indexed : schedule::scan)(

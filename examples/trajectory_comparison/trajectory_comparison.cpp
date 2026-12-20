@@ -1,5 +1,5 @@
 /**
- * @file maneuver_comparison.cpp
+ * @file trajectory_comparison.cpp
  * @brief Screen an already propagated alternative against two synthetic tracks.
  * @author Watson
  */
@@ -68,7 +68,7 @@ int main() {
                            st::Role::candidate,
                            "coast",
                            {*alternative},
-                           digest::sha256("pre-window maneuver")}};
+                           digest::sha256("supplied A replacement")}};
     campaign.protected_id = 1;
     campaign.cutoff = Instant{-1'000'000};
     campaign.window = {{0}, {4'000'000}, tr::Frame::gcrf, 1ms};

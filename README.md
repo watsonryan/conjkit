@@ -96,8 +96,10 @@ conjkit compare-trajectories examples/screen/A.csv examples/screen/proposed.csv 
   --against examples/screen/catalog --screen-radius-m 100 --compute-pc never
 ```
 
-Supply both paths with maneuvers already applied. In this example, shifting
-A by 2 km removes a 30 m approach to B and introduces a 30 m approach to C.
+Supply both trajectories with any maneuvers already applied. Conjkit
+interpolates the supplied states and covariances. It never applies a burn
+or generates the proposed trajectory. In this example the proposed path
+is offset by 2 km, removing a 30 m approach to B and introducing one to C.
 Each comparison uses the time interval shared by both paths and the secondary.
 
 `screen`, `pc`, `catalog` and `compare-trajectories` accept `--json` for standard output and `--out NEW_DIR`

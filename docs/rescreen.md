@@ -4,16 +4,15 @@
 @author Watson
 -->
 
-# Candidate and dispersion re-screening
+# Compare supplied trajectories
 
 `rescreen::scan(plan, variants)` replaces one protected trajectory at a time
 and checks the replacement against every secondary over the entire horizon.
-A maneuver can introduce contact with a secondary that the nominal screen
-excluded. Supply the complete candidate and dispersion trajectories,
-including any modeled burns.
+Each input trajectory must already include all modeled motion. Conjkit
+uses the supplied states directly, including for uncertain executions.
 
 Use this interface for piecewise linear motion. For normalized ephemerides,
-multiple visits per slab, one-sided burns and reconstruction checks, use
+multiple visits per slab, one-sided states and reconstruction checks, use
 [orbital re-screening](orbital_rescreen.md).
 
 Link `conjkit::rescreen` and include `<conjkit/rescreen.hpp>`. The
@@ -24,10 +23,8 @@ Link `conjkit::rescreen` and include `<conjkit/rescreen.hpp>`. The
 Supply a common inertial frame, time origin, time scale and fixed screening
 volume. Use meters, meters per second and seconds. Each left-endpoint state
 defines constant velocity through the closed right endpoint. Split the
-shared grid at changes in any trajectory, including execution times. Supply
-pre-maneuver and post-maneuver states for every variant. Use an empty slot
-for a missing state. Slots in adjacent slabs are independent, which allows
-the caller to supply both sides of a discontinuity.
+shared grid at changes in any trajectory. Supply both sides of a
+discontinuity on adjacent slabs. Use an empty slot for a missing state.
 
 A variant ID must be nonzero and unique across the study. It belongs to a
 separate namespace from object IDs. Leave `candidate_id` empty for a
@@ -52,7 +49,24 @@ All spans must remain valid and unchanged throughout the call. The result
 owns the grid, shape, IDs, summaries and retained records. Archive the input
 states and provenance separately for replay. The function can check slot
 counts but cannot detect a misaligned epoch, incorrect frame, omitted
-secondary or unmodeled maneuver uncertainty.
+secondary or omitted uncertainty.
+
+## Additional reporting times
+
+Use `rescreen::scan_split(plan, variants, times_s)` to divide the original
+slabs at additional times in seconds. Times must fall within the closed
+plan interval. The result sorts and deduplicates them together with the
+original edges. Each trajectory still uses the original grid for its states.
+
+At each new edge the calculation evaluates relative motion from the
+original pair of states. Rounding two absolute positions separately can
+erase a grazing contact when both have a large common offset. The split
+scan bounds errors in the relative displacement and duration. It tests
+every pair on every output slab. A miss against an enlarged volume proves
+exclusion. A hit against a reduced volume proves contact. Intermediate
+cases remain unresolved. These bounds cover arithmetic on the supplied
+binary64 data only. The calculation requires rounding to nearest and
+gradual underflow.
 
 ## Interpret the result
 
@@ -93,18 +107,16 @@ when `new_hits` is zero.
 
 ## Method and limits
 
-The ground implementation sorts a private view of the catalog by object ID.
+The standard `scan` sorts a private view of the catalog by object ID.
 It calls `index::scan` once for the baseline and once per replacement on
 the same grid, shape and secondaries. It joins sorted retained records with
 the nominal records for each comparison. Storage grows with the full
 retained inventory across all scenarios. The numerical assumptions and
 pruning limits of the [fleet index](index.md) apply throughout.
 
-This comparison covers only the supplied piecewise linear geometries.
-It does not generate maneuvers, propagate dynamics, validate dispersion
-coverage, estimate collision probabilities or authorize an action.
-Operational use requires independent validation, risk evaluation and
-release checks.
+Both comparisons cover only the supplied piecewise linear geometries.
+They do not estimate collision probabilities or validate the scope of the
+supplied uncertainty cases.
 
 `tests/rescreen.cpp` compares counts, individual diagnostics and nominal
 classifications with exhaustive `fleet::scan` runs for all three screening

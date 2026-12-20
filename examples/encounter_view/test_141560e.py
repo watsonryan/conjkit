@@ -15,7 +15,6 @@ from unittest.mock import patch
 import numpy as np
 
 import history
-import maneuver
 import review
 import view
 
@@ -24,9 +23,8 @@ import view
 DEMO = Path(__file__).with_name("demo")
 
 
-## @brief Verify the installed native drivers and downstream offline publication.
-@unittest.skipUnless(os.environ.get("CONJKIT_VIEW") and os.environ.get("CONJKIT_MANEUVER"),
-                     "set CONJKIT_VIEW and CONJKIT_MANEUVER to installed examples")
+## @brief Verify the installed CDM exporter and downstream offline publication.
+@unittest.skipUnless(os.environ.get("CONJKIT_VIEW"), "set CONJKIT_VIEW to the CDM exporter")
 class Viewer(unittest.TestCase):
     ## @brief Obtain the same native evidence used by the ordinary report path.
     @classmethod
@@ -35,67 +33,33 @@ class Viewer(unittest.TestCase):
         cls.driver = os.environ["CONJKIT_VIEW"]
         ## @brief Synthetic noon receipt snapshot.
         cls.noon = history.load(DEMO/"history.json", cls.driver)
-        ## @brief Original unscheduled candidate grid.
-        cls.plan = maneuver.load(DEMO/"plan.json", os.environ["CONJKIT_MANEUVER"])
 
-    ## @brief Keep every pair and display the transfer of risk with the target improvement.
+    ## @brief Retain the exact visible message inventory across both cutoffs.
     def test_inventory(self):
         earlier = history.load(DEMO/"history.json", self.driver, "2024-02-28T09:00:00Z")
         for fleet, receipts in [(self.noon, 16), (earlier, 12)]:
             self.assertEqual(len(fleet["events"]), 5)
             self.assertEqual(sum(len(e["revisions"]) for e in fleet["events"]), receipts)
             self.assertTrue(fleet["complete"])
-        plan = deepcopy(self.plan)
-        review.schedule(self.noon, plan)
-        candidates = plan["candidates"]
-        screens = {(row.get("lead_s"), row.get("dv_mps"), s["object"]): s["pc"]
-                   for row in [plan["coast"]] + candidates for s in row["screens"]}
-        self.assertEqual(len(screens), 183)
-        self.assertAlmostEqual(screens[14400, -.075, "TEST-2"]/1.23e-31, 1., delta=.005)
-        self.assertAlmostEqual(screens[14400, -.075, "TEST-11"], .181721, delta=.000001)
-        reduced = [r for r in candidates if r["target_pc"] < 1e-4]
-        below = [r for r in reduced if r["worst_pc"] < 1e-4]
-        self.assertEqual((len(candidates), len(reduced), sum(bool(r["new"]) for r in reduced),
-                          len(below)), (60, 24, 14, 10))
-        open_rows = [r for r in below if r["timing"] == "In window"]
-        self.assertEqual(len(open_rows), 8)
-        self.assertTrue(all(r["current"] for r in open_rows))
-        self.assertEqual(sum(r["refresh_by_review"] for r in open_rows), 4)
-        self.assertEqual(sum(r["refresh_by_burn"] for r in open_rows), 8)
 
-    ## @brief Check age, review and burn equality and each adjacent integer nanosecond.
-    def test_age_and_schedule(self):
-        plan = deepcopy(self.plan)
-        event = next(e for e in self.noon["events"] if e["id"] == plan["event_id"])
+    ## @brief Check message age and the supplied deadline at each adjacent nanosecond.
+    def test_age_and_review(self):
+        event = next(e for e in self.noon["events"] if e["id"] == "TEST-1A")
         self.assertEqual(event["expires"], "2024-02-28T17:15:00Z")
         self.assertEqual(event["age_ns"], "2700000000000")
+        self.assertEqual(event["review_by"], "2024-02-28T20:00:00Z")
         for delta in [-1, 0, 1]:
-            cutoff = history.utc_ns("2024-02-28T17:15:00Z") + delta
-            fleet = history.load(DEMO/"history.json", self.driver, history.utc_text(cutoff))
-            review.schedule(fleet, plan)
-            rows = [r for r in plan["candidates"] if r["timing"] == "In window"
-                    and r["worst_pc"] < 1e-4]
-            self.assertEqual(len(rows), 4)
-            for row in rows:
-                self.assertEqual(row["current"], delta < 0)
-                self.assertEqual(row["refresh_by_review"], delta < 0)
-                self.assertEqual(row["refresh_by_burn"], delta < 0)
-        for row in plan["candidates"]:
-            if history.utc_ns(row["burn_utc"]) > history.utc_ns(event["latest_burn"]):
-                continue
-            for field, after, before in (("burn_utc", "Burn passed", "Review due"),
-                                         ("review_utc", "Review due", "In window")):
-                for delta in [-1, 0, 1]:
-                    instant = history.utc_ns(row[field]) + delta
-                    one = dict(plan, candidates=[row])
-                    review.schedule(dict(self.noon, as_of=history.utc_text(instant)), one)
-                    self.assertEqual(row["timing"], after if delta >= 0 else before)
-                    target = dict(event, expires=history.utc_text(instant))
-                    clone = dict(self.noon, events=[target])
-                    review.schedule(clone, one)
-                    forecast = "refresh_by_" + field.split("_")[0]
-                    if instant > history.utc_ns(clone["as_of"]):
-                        self.assertEqual(row[forecast], delta <= 0)
+            now = history.utc_ns(event["expires"]) + delta
+            updated = history.schedule(event, event["revisions"], self.noon, now)
+            self.assertEqual(updated["current"], delta < 0)
+            self.assertEqual(updated["refresh_by_review"], delta < 0)
+            now = history.utc_ns(event["review_by"]) + delta
+            updated = history.schedule(event, event["revisions"], self.noon, now)
+            self.assertEqual(updated["priority"], "Overdue" if delta >= 0 else "Escalate")
+            deadline = history.utc_text(history.utc_ns(event["expires"]) + delta)
+            updated = history.schedule(dict(event, review_by=deadline), event["revisions"],
+                                       self.noon, history.utc_ns(self.noon["as_of"]))
+            self.assertEqual(updated["refresh_by_review"], delta >= 0)
 
     ## @brief Freeze a zero-speed receipt while retaining the trusted provider record and bytes.
     def test_unavailable(self):
@@ -128,7 +92,7 @@ class Viewer(unittest.TestCase):
             with patch("subprocess.run", side_effect=AssertionError("solver invoked")):
                 dest = Path(root)/"offline"
                 saved = Path(root)/"saved.json"
-                saved.write_text(json.dumps(dict(fleet=fleet, plan=None)))
+                saved.write_text(json.dumps(dict(fleet=fleet)))
                 checksum = hashlib.sha256(saved.read_bytes()).hexdigest()
                 self.assertEqual(review.main(["--saved-review", str(saved), "--sha256", checksum,
                                               "--out", str(dest)]), 0)
@@ -218,34 +182,36 @@ class Viewer(unittest.TestCase):
     ## @brief Reject tampered evidence, broken rosters and altered comparisons.
     def test_saved(self):
         fleet = deepcopy(self.noon)
-        plan = deepcopy(self.plan)
-        review.schedule(fleet, plan)
         with tempfile.TemporaryDirectory() as root:
             path = Path(root)/"review.json"
 
             ## @brief Freeze the current test payload including deliberately mutated versions.
             # @return Trusted digest of precisely the bytes written at this step.
             def save():
-                path.write_text(json.dumps(dict(fleet=fleet, plan=plan)))
+                path.write_text(json.dumps(dict(fleet=fleet)))
                 return hashlib.sha256(path.read_bytes()).hexdigest()
 
             checksum = save()
             with patch("subprocess.run", side_effect=AssertionError("solver invoked")):
                 restored, motion = review.saved(path, checksum)
                 self.assertEqual(len(motion), 16)
-                self.assertEqual(restored["plan"], plan)
+                self.assertEqual(restored, {"fleet": fleet})
             path.write_bytes(path.read_bytes()+b" ")
             with self.assertRaisesRegex(ValueError, "digest"):
                 review.saved(path, checksum)
-            trial = plan["candidates"][0]
-            screen = trial["screens"].pop()
+            # A trusted hash cannot make an unsupported command plan valid input.
+            path.write_text(json.dumps(dict(fleet=fleet, plan={"dv_mps": [0.01]})))
+            with self.assertRaises(ValueError):
+                review.saved(path, hashlib.sha256(path.read_bytes()).hexdigest())
+            fleet["events"].append(fleet["events"][0])
             with self.assertRaisesRegex(ValueError, "roster"):
                 review.saved(path, save())
-            trial["screens"].append(screen)
-            trial["worst_pc"] = 0.
+            fleet["events"].pop()
+            event = fleet["events"][0]
+            event["current"] = not event["current"]
             with self.assertRaisesRegex(ValueError, "summary"):
                 review.saved(path, save())
-            trial["worst_pc"] = max(s["pc"] for s in trial["screens"])
+            event["current"] = not event["current"]
             revision = fleet["events"][0]["revisions"][0]
             for key, wrong in (("review", not revision["review"]),
                                ("method", "unverified"),

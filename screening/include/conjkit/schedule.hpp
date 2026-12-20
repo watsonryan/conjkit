@@ -41,7 +41,7 @@ struct Sweep {
 struct Slab {
     std::optional<Motion> motion; ///< Unavailable when relative trajectory coverage is missing.
     std::optional<Sweep> volume;  ///< Unavailable when the local screening profile is missing.
-    bool impulse_at_start{};      ///< Mark a burn at the lower edge, preserving one-sided evidence.
+    bool impulse_at_start{};      ///< Preserve both supplied limits at a velocity discontinuity.
 };
 
 /// @brief Structural errors that invalidate a whole request or an error bound.

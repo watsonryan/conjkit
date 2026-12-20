@@ -136,8 +136,12 @@ class Replay(unittest.TestCase):
         self.assertEqual(event["priority"], "Escalate")
         self.assertEqual(event["review_by"], "2024-02-28T20:00:00Z")
         self.assertEqual(event["review_h"], 8.)
-        self.assertEqual(event["timeline"][0]["start_h"], 8.)
-        self.assertEqual(event["timeline"][-1]["end_h"], 11.5)
+        self.assertTrue(event["refresh_by_review"])
+        self.event["review_by"] = "2024-02-28T17:14:59.999999999Z"
+        self.assertFalse(self.run_view()["events"][0]["refresh_by_review"])
+        self.event["review_by"] = event["expires"]
+        self.assertTrue(self.run_view()["events"][0]["refresh_by_review"])
+        self.event["review_by"] = event["review_by"]
         self.assertEqual(event["tca_h"], 12.)
         self.driver.return_value["pc"] = 0.
         self.assertEqual(self.run_view()["events"][0]["priority"], "Review")
@@ -201,13 +205,16 @@ class Replay(unittest.TestCase):
     def test_policy(self):
         original = self.data
         for update in (dict(shared="false"), dict(cut=0.), dict(max_age_s=-1),
-                       dict(tai_minus_utc=True), dict(margins_s={}),
-                       dict(margins_s=dict(original["margins_s"], execution=-1))):
+                       dict(tai_minus_utc=True), dict(unsupported={})):
             with self.subTest(update=update), self.assertRaises(ValueError):
                 self.data = dict(original, **update)
                 self.run_view()
         self.data = original
-        self.event["latest_burn"] = "2024-02-29T01:00:00Z"
+        for deadline in ("2024-02-29T00:00:00Z", "2024-02-29T01:00:00Z", "invalid"):
+            self.event["review_by"] = deadline
+            with self.subTest(deadline=deadline), self.assertRaises(ValueError):
+                self.run_view()
+        del self.event["review_by"]
         with self.assertRaises(ValueError):
             self.run_view()
 

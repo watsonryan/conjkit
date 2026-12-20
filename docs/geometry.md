@@ -31,13 +31,10 @@ planning review. No result grants clearance.
 
 ## Review deadlines
 
-`assessment::review_deadline` works backward from a supplied last feasible
-burn instant. Supply nonnegative durations for propagation, trade studies,
-screening, coordination, uplink and execution. Their sum determines the
-time allowance, even if the sum exceeds the range of a signed duration.
-Negative margins or an unrepresentable deadline return a typed failure.
-Pass the result as `Evidence::review_by`. Equality triggers planning review.
-The library has no default mission timeline.
+Set `Evidence::review_by` to the mission's review deadline in TAI. At or
+after that instant, the event is overdue. An absent deadline leaves the
+timing unknown and prevents automatic monitoring. Conjkit does not infer
+the deadline from the trajectory or plan a maneuver.
 
 For an escalation based on a point estimate, the local policy compares
 binary64 values. A supplied decimal is rounded once under round-to-nearest.

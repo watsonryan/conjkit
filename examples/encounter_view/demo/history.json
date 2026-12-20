@@ -9,19 +9,11 @@
   "cut": 0.0001,
   "max_age_s": 21600,
   "max_tca_drift_s": 60,
-  "margins_s": {
-    "propagation": 900,
-    "trade": 1800,
-    "screening": 3600,
-    "coordination": 2700,
-    "uplink": 2700,
-    "execution": 900
-  },
   "events": [
     {
       "id": "TEST-1A",
       "radius_m": 30,
-      "latest_burn": "2024-02-28T23:30:00Z",
+      "review_by": "2024-02-28T20:00:00Z",
       "revisions": [
         {
           "revision": 1,
@@ -64,7 +56,7 @@
     {
       "id": "TEST-3A",
       "radius_m": 15,
-      "latest_burn": "2024-02-29T05:30:00Z",
+      "review_by": "2024-02-29T02:00:00Z",
       "revisions": [
         {
           "revision": 1,
@@ -89,7 +81,7 @@
     {
       "id": "TEST-5A",
       "radius_m": 20,
-      "latest_burn": "2024-02-28T17:30:00Z",
+      "review_by": "2024-02-28T14:00:00Z",
       "revisions": [
         {
           "revision": 1,
@@ -114,7 +106,7 @@
     {
       "id": "TEST-7A",
       "radius_m": 10,
-      "latest_burn": "2024-02-28T21:30:00Z",
+      "review_by": "2024-02-28T18:00:00Z",
       "revisions": [
         {
           "revision": 1,
@@ -133,7 +125,7 @@
     {
       "id": "TEST-9A",
       "radius_m": 18,
-      "latest_burn": "2024-02-29T17:30:00Z",
+      "review_by": "2024-02-29T14:00:00Z",
       "revisions": [
         {
           "revision": 1,

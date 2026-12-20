@@ -1,6 +1,6 @@
 /**
  * @file orbital_rescreen.cpp
- * @brief Associate bounded visits by ordered role, source interval, maneuver side and time.
+ * @brief Associate bounded visits by ordered role, source interval, boundary side and time.
  * @author Watson
  */
 #include <conjkit/orbital_rescreen.hpp>
@@ -71,7 +71,7 @@ std::vector<Piece> pieces(const Study& study, std::size_t index, const orbital_f
             const auto& left = detail.cells[first];
             const auto& right = detail.cells[end - 1];
             Time stop{right.slab, right.end_fraction};
-            // A shared regular boundary is one instant. Opposite burn limits stay distinct.
+            // A shared regular boundary is one instant. Discontinuous limits stay distinct.
             if (right.end_fraction == 1. && !detail.boundaries[right.slab + 1].impulse &&
                 !other.detail.boundaries[right.slab + 1].impulse)
                 stop = {right.slab + 1, 0.};

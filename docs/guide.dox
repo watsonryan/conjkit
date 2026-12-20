@@ -75,7 +75,7 @@
  *
  * - @ref conjkit::io prepares provider data and checks supplied transformations.
  * - @ref conjkit::schedule covers rotating volumes with explicit gaps and impulses.
- * - @ref conjkit::dispersion screens variations of an impulsive burn against the catalog.
+ * - @ref conjkit::rescreen compares complete supplied trajectories against the same catalog.
  * - @ref conjkit::uncertainty tests a common driver and alternative covariance scales.
  * - @ref conjkit::rates and @ref conjkit::ephemeris_pc estimate inward entry counts.
  * - @ref conjkit::credibility reports a separate Gaussian credibility diagnostic.
@@ -95,7 +95,7 @@
  * @section examples Installed examples
  *
  * - @ref quickstart.cpp checks the closed-form mass of a centered Gaussian.
- * - @ref maneuver_comparison.cpp compares expected entries on two supplied trajectories.
+ * - @ref trajectory_comparison.cpp compares expected entries on two supplied trajectories.
  * - @ref monte_carlo.cpp checks a fixed-size disk sample and its confidence interval.
  * - @ref replay.cpp reproduces public reporting criteria.
  * - @ref encounter_pc.cpp projects radial, transverse and normal covariance blocks and integrates an elongated Gaussian.

@@ -2,6 +2,9 @@
 # @brief Validate the printed CDM chronology against the receipt archive and local estimates.
 # @author Watson
 from copy import deepcopy
+import csv
+import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -9,8 +12,6 @@ import tempfile
 import unittest
 
 import history
-import maneuver
-import review
 import revision_figure as revisions
 import view
 
@@ -23,6 +24,8 @@ class RevisionLabels(unittest.TestCase):
         self.assertEqual(revisions.probability(0., 1.e-4), "0")
         self.assertEqual(revisions.probability(9.999999e-5, 1.e-4), "< level")
         self.assertEqual(revisions.probability(1.e-4, 1.e-4), r"$1.0000\times 10^{-4}$")
+        self.assertEqual(revisions.probability(9.9999e-5, 1.e-4), r"$9.9999\times 10^{-5}$")
+        self.assertEqual(revisions.probability(0.10000003, 0.10000002), "≥ level")
 
     ## @brief A late receipt must never displace the current revision from the printed subset.
     def test_late(self):
@@ -35,32 +38,33 @@ class RevisionLabels(unittest.TestCase):
         self.assertEqual(rows, before)
 
 
-## @brief Exercise the verified history with the installed C++ examples.
-@unittest.skipUnless(os.environ.get("CONJKIT_VIEW") and os.environ.get("CONJKIT_MANEUVER"),
-                     "requires both installed examples")
+## @brief Exercise the verified history with the installed encounter viewer.
+@unittest.skipUnless(os.environ.get("CONJKIT_VIEW"), "set CONJKIT_VIEW to the installed example")
 class RevisionFigure(unittest.TestCase):
-    ## @brief Reuse the original plan and messages without modifying receipt times.
+    ## @brief Calculate each message once without modifying receipt times.
     @classmethod
     def setUpClass(cls):
         demo = Path(__file__).with_name("demo")
         ## @brief Visible events and their receipt-ordered revisions.
         cls.fleet = history.load(demo / "history.json", os.environ["CONJKIT_VIEW"])
-        ## @brief Maneuver archive associated with the current revision.
-        cls.plan = maneuver.load(demo / "plan.json", os.environ["CONJKIT_MANEUVER"])
-        review.schedule(cls.fleet, cls.plan)
 
-    ## @brief Reject a wrong plan or receipt order before plotting.
+    ## @brief Reject missing events, mismatched current records or invalid receipt order.
     def test_join(self):
         with self.assertRaises(ValueError):
-            revisions.selected(self.fleet, dict(self.plan, message_id="other"))
+            revisions.selected(self.fleet, "unknown")
         altered = deepcopy(self.fleet)
-        revisions.selected(altered, self.plan)["revisions"].reverse()
+        event = revisions.selected(altered, "TEST-1A")
+        event["revisions"].reverse()
         with self.assertRaises(ValueError):
-            revisions.selected(altered, self.plan)
+            revisions.selected(altered, "TEST-1A")
+        event["revisions"].reverse()
+        event["latest"] = event["revisions"][0]
+        with self.assertRaises(ValueError):
+            revisions.selected(altered, "TEST-1A")
 
     ## @brief Inspect all plotted points and the threshold crossing against the native records.
     def test_traces(self):
-        event = revisions.selected(self.fleet, self.plan)
+        event = revisions.selected(self.fleet, "TEST-1A")
         rows = event["revisions"]
         first, table = revisions.table_rows(rows, self.fleet["cut"])
         self.assertEqual(len(table), 6)
@@ -77,13 +81,27 @@ class RevisionFigure(unittest.TestCase):
                                 and list(line.get_ydata()) == points for line in axis.lines))
             self.assertEqual(axis.get_xlim(), axes[0].get_xlim())
 
-    ## @brief Publish the focused revision figure once at double-column width.
+    ## @brief Reprint a verified snapshot and preserve all receipt values at full precision.
     def test_export(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            revisions.export(self.fleet, self.plan, root)
+            source, root = Path(temp)/"review.json", Path(temp)/"print"
+            source.write_text(json.dumps(dict(fleet=self.fleet)), encoding="utf-8")
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            with self.assertRaises(ValueError):
+                revisions.render(source, "0"*64, "TEST-1A", root)
+            self.assertFalse(root.exists())
+            revisions.render(source, digest, "TEST-1A", root)
             self.assertTrue((root/"revisions.pdf").read_bytes().startswith(b"%PDF"))
             self.assertEqual(int.from_bytes((root/"revisions.png").read_bytes()[16:20], "big"), 4296)
             self.assertIn("TEST-1A-06", (root/"revisions.txt").read_text(encoding="utf-8"))
+            with (root/"revisions.csv").open(encoding="utf-8", newline="") as stream:
+                printed = list(csv.DictReader(stream))
+            rows = revisions.selected(self.fleet, "TEST-1A")["revisions"]
+            self.assertEqual(len(printed), len(rows))
+            for got, expected in zip(printed, rows):
+                self.assertEqual(got["message_id"], expected["message_id"])
+                self.assertEqual(got["received"], expected["received"])
+                for key in ("pc", "miss_m", "sigma_major_m", "sigma_minor_m"):
+                    self.assertEqual(float(got[key]), expected[key])
             with self.assertRaises(ValueError):
-                revisions.export(self.fleet, self.plan, root)
+                revisions.render(source, digest, "TEST-1A", root)

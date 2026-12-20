@@ -26,6 +26,9 @@ find_package(conjkit CONFIG REQUIRED)
 if(TARGET conjkit::reproduction)
   message(FATAL_ERROR "The installed package exposes a retired Pc2D arithmetic profile")
 endif()
+if(TARGET conjkit::dispersion)
+  message(FATAL_ERROR "The installed package still exposes impulse generation")
+endif()
 if(NOT TARGET conjkit::types OR NOT TARGET conjkit::reporting)
   message(FATAL_ERROR "The installed package must provide conjkit::types and conjkit::reporting")
 endif()
@@ -44,7 +47,7 @@ if(NOT DEFINED EXPECT_FLIGHT)
   endif()
 endif()
 foreach(component IN ITEMS
-    analysis assessment audit bfmc credibility diagnostics digest dispersion
+    analysis assessment audit bfmc credibility diagnostics digest
     encounter ephemeris ephemeris_pc evidence fleet foster ground history index
     io manifest methods orbital_fleet orbital_shards orbital_rescreen orbital_sampling pc rates refine
     rescreen sampling scaling schedule screen sequence shards

@@ -13,8 +13,7 @@ comparison can identify changed visits, but it cannot determine whether
 a burn occurred.
 
 Include `<conjkit/orbital_rescreen.hpp>` and link `conjkit::orbital_rescreen`.
-For a constant-velocity study that adds an impulse to a baseline, use
-[linear dispersion](dispersion.md).
+For piecewise linear inputs, use [linear re-screening](rescreen.md).
 
 ## Freeze the campaign
 
@@ -144,8 +143,8 @@ command.
 
 ```sh
 cmake -S . -B build/replacements -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build build/replacements --target test_orbital_rescreen test_dispersion
-ctest --test-dir build/replacements --output-on-failure -R '^conjkit\.(orbital_rescreen|dispersion)$'
+cmake --build build/replacements --target test_orbital_rescreen test_rescreen
+ctest --test-dir build/replacements --output-on-failure -R '^conjkit\.(orbital_rescreen|rescreen)$'
 ```
 
 The fixtures include a circular encounter, two visits in a single slab,

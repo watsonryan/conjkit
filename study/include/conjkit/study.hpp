@@ -28,8 +28,7 @@ enum class Error {
     unavailable_revision,  ///< Required product not available at the frozen cutoff.
     invalid_lineage,       ///< Unknown or cyclic parent, duplicate change or missing provenance.
     duplicate_uncertainty, ///< An error component has two statistical owners.
-    double_burn,           ///< An extra maneuver was requested on a supplied trajectory.
-    reference_only,        ///< An external reference has no executable adapter.
+    reference_only = 6,    ///< An external reference has no executable adapter.
     wrong_input,           ///< Method incompatible with the declared source.
     invalid_options,       ///< Unsupported settings or exhausted preparation budget.
     sink_failure,          ///< A destination rejected a result.
@@ -50,8 +49,6 @@ enum class Error {
         return "invalid_lineage";
     case Error::duplicate_uncertainty:
         return "duplicate_uncertainty";
-    case Error::double_burn:
-        return "double_burn";
     case Error::reference_only:
         return "reference_only";
     case Error::wrong_input:
@@ -199,7 +196,6 @@ struct Scenario {
     std::string parent{};                 ///< Empty only for the baseline.
     std::vector<Product> overlay{};       ///< Complete replacement arcs by object.
     digest::Hash maneuver_history{};      ///< Modeled history or measurement identity.
-    bool apply_delta_v{};                 ///< Rejected for any supplied product.
     std::optional<Execution> execution{}; ///< Required only for reconstructed products.
 };
 /// @brief Independently expected object identity in an execution roster.
