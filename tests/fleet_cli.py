@@ -74,6 +74,55 @@ def examples(tmp):
     assert json.loads(run(*base, "--compute-pc", "never").stdout)["pc_available"] == 0
 
 
+## @brief Screen each alternative against a different catalog's object and exclude self-pairs.
+# @param tmp Temporary directory for synthetic OCM sources.
+def identities(tmp):
+    src = tmp / "identities"
+    src.mkdir()
+    tracks = TRACKS.parent / "tracss" / "tracks"
+    a, b = (tracks / "001.ocm").read_text(), (tracks / "002.ocm").read_text()
+    nominal = a.replace("DESIGNATOR = 001", "DESIGNATOR = 25544\nCATALOG_NAME = SATCAT\n"
+                        "INTERNATIONAL_DESIGNATOR = 1998-067A")
+    other = b.replace("DESIGNATOR = 002", "DESIGNATOR = 025544\nCATALOG_NAME = LOCAL\n"
+                      "INTERNATIONAL_DESIGNATOR = 2025-001B")
+    (src / "a.ocm").write_text(nominal)
+    (src / "b.ocm").write_text(other)
+    alternate = src / "alternative.ocm"
+    args = ["fleet", src, "--screen-radius-m", 100, "--json"]
+    padded = a.replace("DESIGNATOR = 001", "DESIGNATOR = 000025544\nCATALOG_NAME = SATCAT")
+    alias = nominal.replace("25544", "X").replace("SATCAT", "OPS")
+    for label, candidate in [("000025544", padded), ("X", alias)]:
+        alternate.write_text(candidate)
+        row = json.loads(run(*args).stdout)
+        assert row["sources"] == 3 and row["objects"] == row["pairs"] == row["events"] == 2
+        assert {(e["obj1"], e["obj2"], e["miss_m"]) for e in row["sample"]} == {
+            ("25544", "025544", 30), (label, "025544", 30)}
+
+    # TraCSS's external table has a single numeric key for both distinct objects.
+    assert "25544" in run("fleet", src, "--tracss", code=2).stderr
+
+    # Only the last file supplies the link between the local and international IDs.
+    (src / "a.ocm").write_text(padded)
+    bridge = src / "last.ocm"
+    bridge.write_text(nominal)
+    row = json.loads(run(*args).stdout)
+    assert row["objects"] == 2 and row["pairs"] == row["events"] == 3
+    volumes = tmp / "boxes.csv"
+    volumes.write_text("id,u_km,v_km,w_km,radius_m\n000025544,.04,.1,.1,2\n025544,,,,3\n")
+    row = json.loads(run("fleet", src, "--volumes", volumes, "--json").stdout)
+    assert row["pairs"] == row["events"] == 1
+    bridge.unlink()
+    (src / "a.ocm").write_text(nominal)
+
+    # A shared catalog key contradicts the international designators.
+    alternate.write_text(nominal.replace("25544", "000025544").replace("1998-067A", "2025-002A"))
+    run(*args, code=2)
+    # Distinct spacecraft cannot share a report label.
+    alternate.unlink()
+    (src / "b.ocm").write_text(other.replace("025544", "25544"))
+    run(*args, code=2)
+
+
 ## @brief Compare every pair with the closed-form line minimum, including many shared endpoints.
 # @param tmp Temporary case directory.
 def analytic(tmp):
@@ -120,4 +169,5 @@ def analytic(tmp):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as td:
         examples(Path(td))
+        identities(Path(td))
         analytic(Path(td))

@@ -25,13 +25,12 @@ using Clock = std::chrono::steady_clock; ///< Monotonic clock for throughput and
 namespace fs = std::filesystem;
 namespace tr = trajectory;
 
-/// @brief Equate decimal designators with different padding while preserving the original ID.
-/// @param id Source or catalog designator.
-/// @return Lookup key for grouping products of a single object.
-std::string key(std::string id) {
-    if (!id.empty() && id.find_first_not_of("0123456789") == std::string::npos)
-        id.erase(0, std::min(id.find_first_not_of('0'), id.size() - 1));
-    return id;
+/// @brief Match physical properties by report label, with numeric keys for the TraCSS tables.
+/// @param s Fleet input convention.
+/// @param id Source label or table entry.
+/// @return Key in the radius or volume table.
+std::string property_key(const Settings& s, const std::string& id) {
+    return s.official ? std::string(pair::decimal_id(id)) : id;
 }
 
 /// @brief Read positive decimal half widths or physical radii, allowing a leading decimal point.
@@ -53,7 +52,7 @@ std::map<std::string, Source> catalog(const Settings& s) {
     std::map<std::string, Source> entries;
     if (!s.radii.empty()) {
         for (const auto& [id, radius] : pair::read_radii(s.radii)) {
-            auto [it, unique] = entries.try_emplace(key(id));
+            auto [it, unique] = entries.try_emplace(property_key(s, id));
             if (!unique) fail(2, "duplicate radius for " + id);
             it->second.radius = radius;
         }
@@ -81,7 +80,7 @@ std::map<std::string, Source> catalog(const Settings& s) {
         }
         cells[4] = rest;
         if (cells[0].empty() || rest.contains(',')) fail(2, "invalid volume row");
-        auto [it, unique] = entries.try_emplace(key(std::string(cells[0])));
+        auto [it, unique] = entries.try_emplace(property_key(s, std::string(cells[0])));
         if (!unique) fail(2, "duplicate volume designator");
         auto& def = it->second;
         if (!rest.empty()) def.radius = positive(rest);
@@ -273,20 +272,23 @@ struct Span {
 std::size_t eligible(std::vector<Span>& spans, const std::vector<Source>& roster, bool boxes) {
     std::ranges::sort(spans, {}, &Span::begin);
     std::multimap<Instant, std::size_t> active;
-    std::map<std::string, std::size_t> copies;
+    std::vector<std::size_t> copies(roster.size()), boxed(roster.size());
     std::size_t primaries{}, pairs{};
     for (const auto& span : spans) {
         while (!active.empty() && active.begin()->first <= span.begin) {
             const auto& src = roster[active.begin()->second];
-            --copies[src.key];
+            --copies[src.group];
+            boxed[src.group] -= src.box.has_value();
             primaries -= src.box.has_value();
             active.erase(active.begin());
         }
         const auto& src = roster[span.source];
-        pairs += boxes && !src.box ? primaries : active.size() - copies[src.key];
+        pairs +=
+            boxes && !src.box ? primaries - boxed[src.group] : active.size() - copies[src.group];
         active.emplace(span.end, span.source);
         primaries += src.box.has_value();
-        ++copies[src.key];
+        boxed[src.group] += src.box.has_value();
+        ++copies[src.group];
     }
     return pairs;
 }
@@ -340,12 +342,11 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
     Tiles tiles;
     std::vector<Source> roster;
     std::vector<Span> spans;
-    std::set<std::string> identities;
+    std::vector<pair::IdentityKeys> identities;
     List issues;
     digest::Sha256 inputs;
     Progress reading{settings.progress, "Ingest"};
     double bound = boxes ? 0. : o.request.sphere.radius_m;
-    double largest{}, second{};
     for (std::size_t i = 0; i < files.size(); ++i) {
         auto& file = files[i];
         const auto path = file.ephemeris.lexically_relative(settings.folder).generic_string();
@@ -354,10 +355,9 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
             fail(2, "mixed time conventions or inertial frames at " + path);
         relative = p.relative;
         frame = p.frame;
-        const auto identity = key(p.id);
         Source src;
-        if (const auto it = metadata.find(identity); it != metadata.end()) src = it->second;
-        src.key = identity;
+        if (const auto it = metadata.find(property_key(settings, p.id)); it != metadata.end())
+            src = it->second;
         src.id = p.id;
         src.file = path;
         if (settings.radius) src.radius = settings.radius;
@@ -415,15 +415,32 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
             continue;
         }
         bound = std::max(bound, src.bound);
-        if (identities.insert(identity).second && src.radius) {
-            if (*src.radius > largest) {
-                second = largest;
-                largest = *src.radius;
-            } else
-                second = std::max(second, *src.radius);
-        }
+        if (p.identity.format == pair::ProductFormat::csv)
+            identities.push_back({"CSV", p.id, {}});
+        else
+            identities.push_back(p.identity.keys(settings.official));
         roster.push_back(std::move(src));
         reading.update(i + 1, files.size());
+    }
+    const auto groups = pair::identity_groups(identities);
+    std::map<std::string, std::size_t> labels;
+    std::vector<double> radii(roster.size());
+    std::size_t objects{};
+    for (std::size_t i = 0; i < roster.size(); ++i) {
+        auto& src = roster[i];
+        src.group = groups[i];
+        if (labels.emplace(property_key(settings, src.id), src.group).first->second != src.group)
+            fail(2, "ambiguous fleet object ID " + src.id + " identifies different groups");
+        objects += src.group == i;
+        radii[src.group] = std::max(radii[src.group], src.radius.value_or(0.));
+    }
+    double largest{}, second{};
+    for (double radius : radii) {
+        if (radius > largest) {
+            second = largest;
+            largest = radius;
+        } else
+            second = std::max(second, radius);
     }
     if (!boxes && largest + second > bound) fail(2, "combined radii exceed the screening radius");
     if (boxes && !roster.empty() && bound == 0.) fail(2, "no screened object has a volume");
@@ -502,7 +519,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
             {"tracss", flag(settings.official)},
             {"source_files", std::to_string(files.size())},
             {"sources", std::to_string(roster.size())},
-            {"objects", std::to_string(identities.size())},
+            {"objects", std::to_string(objects)},
             {"pairs", std::to_string(pairs)},
             {"ignored_files", std::to_string(ignored)},
             {"clipped", std::to_string(clipped)},

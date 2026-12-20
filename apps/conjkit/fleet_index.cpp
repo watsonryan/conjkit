@@ -135,7 +135,7 @@ void refine(const Settings& settings, std::span<const Source> roster, const Entr
     const auto& p = roster[x.source];
     const auto& q = roster[y.source];
     const bool boxes = !settings.volumes.empty();
-    if (p.id == q.id || (!p.key.empty() && p.key == q.key) || (boxes && !p.box && !q.box)) return;
+    if (p.group == q.group || (boxes && !p.box && !q.box)) return;
     auto request = settings.options.request;
     if (boxes) request.sphere.radius_m = std::max(p.bound, q.bound);
     if (p.radius) request.primary = HardBodyRadius{*p.radius};

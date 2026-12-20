@@ -314,7 +314,7 @@ if(CONJKIT_BUILD_CLI)
   add_executable(conjkit_cli apps/conjkit/main.cpp apps/conjkit/reports.cpp
                  apps/conjkit/fleet.cpp apps/conjkit/fleet_commands.cpp apps/conjkit/fleet_index.cpp
                  apps/conjkit/fleet_report.cpp apps/conjkit/fleet_comparison.cpp
-                 apps/conjkit/ocm.cpp apps/conjkit/tracss.cpp
+                 apps/conjkit/ocm.cpp apps/conjkit/identity.cpp apps/conjkit/tracss.cpp
                  apps/conjkit/commands.cpp apps/conjkit/viewer.cpp apps/conjkit/geometry.cpp
                  apps/conjkit/messages.cpp apps/conjkit/advanced_pc.cpp apps/conjkit/visual_data.cpp
                  apps/conjkit/screen.cpp apps/conjkit/screen_input.cpp apps/conjkit/screen_report.cpp

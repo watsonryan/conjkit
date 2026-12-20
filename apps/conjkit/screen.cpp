@@ -41,12 +41,14 @@ conjkit pc encounter.yaml [--methods LIST] [--json] [--out NEW_DIR]
 
   --proposed-covariance FILE   Separate covariance CSV for the proposed trajectory
 Supply both paths for the same object with maneuvers already included.
+OEM and OCM inputs need a common identifier. If either input is CSV,
+the caller assumes both paths describe the same spacecraft.
 Each comparison uses the time interval shared by both paths and the secondary.
 )";
     if (batch)
         std::cout << R"(
   --against DIR                Read CSV, OEM, OCM, XML and KVN files directly in DIR
-  --radii FILE                 YAML secondary radii keyed by OEM ID or CSV stem
+  --radii FILE                 YAML secondary radii keyed by OEM/OCM ID or CSV stem
                                Use instead of a uniform --secondary-radius-m.
   --sort file|pc|miss|tca      Order results (Pc descending, miss or time ascending)
   --review                     Prioritize unresolved coverage, new visits and missing Pc
@@ -84,7 +86,7 @@ Each comparison uses the time interval shared by both paths and the secondary.
     if (!batch) std::cout << " plus a range SVG";
     std::cout << R"(
 
-Input: OEM 2.0 KVN/XML subset or CSV t_s,x_m,y_m,z_m[,vx_mps,vy_mps,vz_mps].
+Input: OEM 2.0 KVN/XML, OCM 3.0 KVN or CSV t_s,x_m,y_m,z_m[,vx_mps,vy_mps,vz_mps].
 Use a shared elapsed origin or replace t_s with tai_ns or utc for absolute time.
 To mix CSV and OEM, use absolute epochs and matching inertial axes.
 Local 2D Pc needs both radii, velocities, covariance support and --independent.

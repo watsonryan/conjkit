@@ -656,6 +656,13 @@ function catalog() {
       summary, "p",
       data.nominal_file + (compare ? " / " + data.proposed_file : "") + " · " +
           num(data.screen_radius_m) + " m screen");
+  if (compare && data.identity_basis) {
+    if (data.identity_match === "same")
+      make(summary, "p", "Same spacecraft by " + label(data.identity_basis) + " · " +
+           data.nominal_id + " / " + data.proposed_id);
+    else
+      make(summary, "p", "Caller assumes the same spacecraft. CSV has no provider ID.", "warn");
+  }
   const facts = [
     ["Members", results.length], ["Confirmed visits", stats.confirmed_visits],
     ["Unresolved visits", stats.unresolved_visits], ["Missing Pc", stats.missing_pc],

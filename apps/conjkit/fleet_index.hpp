@@ -14,7 +14,7 @@ struct Source {
     std::optional<double> radius; ///< Per-object hard-body radius in meters.
     std::optional<Vec3> box;      ///< Local radial, transverse and normal half widths in meters.
     double bound{};               ///< Radius of an enclosing sphere for broad-phase rejection.
-    std::string key{}; ///< Catalog identity with leading zeros removed from numeric designators.
+    std::size_t group{};          ///< First roster index for this spacecraft.
 };
 /// @brief One nonempty source slice with a one-interval halo on either side.
 struct Slice {

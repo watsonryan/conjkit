@@ -258,7 +258,7 @@ void attach(Product& product, const Object& object, const std::string& contents)
     auto rows = csv(*object.covariance, contents, *object.frame, true, relative).covariances;
     if (relative != product.relative) fail(2, "ephemeris and covariance time origins differ");
     if (auto* native = std::get_if<tr::NativeProduct>(&product.data)) {
-        if (product.ocm &&
+        if (product.identity.format == ProductFormat::ocm &&
             (native->segments.size() != 1 || !native->segments.front().covariances.empty()))
             fail(2, "an OCM sidecar requires one segment without embedded covariance");
         auto& data = native->segments.front().covariances;
@@ -364,7 +364,9 @@ Product read_product(Object& object, std::string fallback) {
         auto& b = decoded->segments.back();
         product.first = absolute_utc(a.usable_start.value_or(a.start));
         product.last = absolute_utc(b.usable_stop.value_or(b.stop));
-        product.oem = true;
+        product.identity = {
+            ProductFormat::oem,  decoded->object_id, decoded->header.originator, {}, {},
+            decoded->object_name};
         product.data = std::move(*decoded);
     } else {
         if (object.id.empty()) object.id = std::move(fallback);
@@ -533,9 +535,13 @@ Inputs normalize_pair(const Product& a, const Product& b, std::chrono::nanosecon
                       const Product* other_primary, const Window& window) {
     auto first = b.first, last = b.last;
     const auto intersect = [&](const Product& primary) {
+        const auto decision = compare_identity(primary.identity, b.identity);
+        if (decision.match == IdentityMatch::same)
+            fail(2, "cannot screen a spacecraft against itself (" + primary.identity.id + " and " +
+                        b.identity.id + " match by " + std::string(decision.basis) + ")");
+        if (primary.id == b.id) fail(2, "object IDs must be distinct");
         if (primary.relative != b.relative) fail(2, "cannot pair elapsed t_s with absolute epochs");
         if (primary.frame != b.frame) fail(2, "both trajectories must use the same frame");
-        if (primary.id == b.id) fail(2, "object IDs must be distinct");
         first = std::max(first, primary.first);
         last = std::min(last, primary.last);
     };

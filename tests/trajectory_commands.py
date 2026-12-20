@@ -53,12 +53,16 @@ def catalog(tmp):
                   "--primary-covariance", cov, "--proposed-covariance", cov,
                   "--independent", "--compute-pc", "required", "--out", output)
     assert data["complete"] and data == json.loads((output / "comparison.json").read_text())
+    assert data["identity_match"] == "indeterminate" and data["identity_basis"] == "caller_assumed"
+    assert data["nominal_id"] is None and data["proposed_id"] is None
     assert [r["change"] for r in data["results"]] == ["removed", "introduced"]
     assert data["results"][1]["proposed"]["visits"][0]["miss_m"] == 30
     assert math.isclose(data["results"][1]["proposed"]["visits"][0]["pc"], reference(),
                         rel_tol=1e-12)
     with (output / "summary.csv").open() as f:
-        assert [r["change"] for r in csv.DictReader(f)] == ["removed", "introduced"]
+        rows = list(csv.DictReader(f))
+        assert [r["change"] for r in rows] == ["removed", "introduced"]
+        assert all(r["identity_basis"] == "caller_assumed" for r in rows)
 
     # A shorter proposal starts after the nominal pass. Compare only after t=7.
     proposed.write_text("t_s,x_m,y_m,z_m,vx_mps,vy_mps,vz_mps\n"
@@ -129,7 +133,9 @@ def frames(tmp):
                         "2025-01-01T00:00:00Z,7000000,0,0,0,7500,0\n"
                         "2025-01-01T00:00:10Z,7000000,75000,0,0,7500,0\n")
     args = ["compare-trajectories", nominal, proposal, "--against", directory]
-    assert invoke(*args, "--frame", "EME2000")["results"][0]["change"] == "inside_both"
+    result = invoke(*args, "--frame", "EME2000")
+    assert result["results"][0]["change"] == "inside_both"
+    assert result["identity_basis"] == "caller_assumed" and result["proposed_id"] is None
     invoke(*args, code=2)
 
 

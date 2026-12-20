@@ -37,9 +37,16 @@ conjkit fleet tracks --screen-radius-m 100 --combined-radius-m 5 \
 input directory separate from previous results and reference files. A CSV
 uses its filename stem as the object ID. Put a separate covariance series
 for `A.csv` in `A_cov.csv` in the same directory. Use one time convention
-and one inertial frame throughout. Different trajectories of the same object
-are each screened against other objects. Decimal IDs ignore leading zeros
-for this test.
+and one inertial frame throughout. Each trajectory of the
+[same spacecraft](pair_screen.md#spacecraft-identity) is screened against
+other spacecraft. Alternatives never screen against each other. CSVs with
+the same stem in separate directories count as alternatives. If distinct
+spacecraft share a report ID, the run stops with exit 2.
+
+Use the exact file IDs in radius and volume tables. With `--tracss`,
+decimal table keys and OCM IDs without a catalog name ignore leading zeros.
+If that would give two distinct spacecraft the same table key, the run
+stops before screening.
 
 The default screen radius is 10 km. Each event is a local minimum inside
 the volume. A pair already inside at the window boundary with its minimum

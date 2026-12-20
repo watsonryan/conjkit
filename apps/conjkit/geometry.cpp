@@ -31,7 +31,7 @@ using json::q;
 void usage(bool inspect) {
     if (inspect)
         std::cout << "conjkit inspect FILE [--covariance FILE] [options]\n"
-                     "Show original sample spacing, frame, covariance and gaps.\n";
+                     "Show spacecraft identifiers, sample spacing, frame, covariance and gaps.\n";
     else
         std::cout << "conjkit closest A B [options]\n"
                      "Estimate the minimum center distance over all usable intervals.\n"
@@ -189,7 +189,10 @@ Review review(const tr::Ledger& ledger) {
 void inspection(const Product& product, const tr::Track& track, json::Object& row,
                 std::ostream& text) {
     const auto counts = sampling(product);
-    const auto format = product.ocm ? "OCM" : product.oem ? "OEM" : "CSV";
+    const auto& identity = product.identity;
+    const auto format = identity.format == ProductFormat::ocm   ? "OCM"
+                        : identity.format == ProductFormat::oem ? "OEM"
+                                                                : "CSV";
     const auto covariance =
         std::ranges::count(track.arcs, tr::Status::available, &tr::Arc::covariance_status);
     std::set<std::string_view> profiles;
@@ -213,7 +216,23 @@ void inspection(const Product& product, const tr::Track& track, json::Object& ro
          << '/' << track.arcs.size() << '\n';
     row["id"] = q(product.id);
     row["format"] = q(format);
-    if (product.ocm) {
+    const auto keys = identity.keys();
+    const auto basis = !keys.international.empty() ? "international_designator"
+                       : keys.local.empty()        ? "unavailable"
+                       : identity.catalog.empty()  ? "provider_id"
+                                                   : "catalog_id";
+    row["identity_basis"] = q(basis);
+    text << "Identity evidence " << basis << '\n';
+    const auto show = [&](const char* key, const char* label, const std::string& value) {
+        row[key] = value.empty() ? "null" : q(value);
+        if (!value.empty()) text << label << ' ' << value << '\n';
+    };
+    show("originator", "Originator", identity.originator);
+    show("catalog", "Catalog", identity.catalog);
+    show("object_name", "Object name", identity.name);
+    show("international_designator", "International designator",
+         identity.format == ProductFormat::oem ? keys.international : identity.international);
+    if (identity.format == ProductFormat::ocm) {
         row["od_epoch_ns"] = product.od_epoch ? integer(product.od_epoch->tai_ns) : "null";
         if (product.od_epoch) {
             const auto label = utc_label(*product.od_epoch).value();

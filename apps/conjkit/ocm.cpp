@@ -247,6 +247,12 @@ struct Reader {
             if (field("TIME_SYSTEM") != "UTC") fail(2, "OCM requires TIME_SYSTEM = UTC");
             zero = absolute_utc(field("EPOCH_TZERO"));
             product.id = native.object_id = field("OBJECT_DESIGNATOR");
+            product.identity = {ProductFormat::ocm,
+                                product.id,
+                                native.producer,
+                                std::string(field("CATALOG_NAME", "")),
+                                std::string(field("INTERNATIONAL_DESIGNATOR", "")),
+                                std::string(field("OBJECT_NAME", ""))};
             if (fields.contains("START_TIME")) first = ocm_epoch(*zero, field("START_TIME"));
             if (fields.contains("STOP_TIME")) last = ocm_epoch(*zero, field("STOP_TIME"));
         } else if (section == "TRAJ") {
@@ -329,7 +335,6 @@ Product read_ocm(std::string_view contents) {
     } catch (const Diagnostic& d) {
         fail(d.code, std::to_string(reader.line) + " " + d.message);
     }
-    reader.product.ocm = true;
     return std::move(reader.product);
 }
 } // namespace conjkit::case_io::pair

@@ -4,6 +4,7 @@
  * @author Watson
  */
 #pragma once
+#include "identity.hpp"
 #include "screen.hpp"
 #include <conjkit/io/trajectory.hpp>
 #include <variant>
@@ -44,8 +45,7 @@ struct Product {
     std::variant<trajectory::NativeProduct, io::Oem> data; ///< Original segments and samples.
     std::string id;                    ///< Display ID after applying any caller override.
     ReferenceFrame frame{};            ///< Common inertial axes of all segments.
-    bool oem{};                        ///< True when the provider supplies an OEM object ID.
-    bool ocm{};                        ///< True for an OCM decoded into the native representation.
+    ObjectIdentity identity;           ///< Provider fields independent of caller labels.
     std::optional<Instant> od_epoch{}; ///< Orbit determination epoch reported by the provider.
     bool relative{};                   ///< Shared elapsed seconds instead of an absolute epoch.
     Instant first{};                   ///< First usable epoch.

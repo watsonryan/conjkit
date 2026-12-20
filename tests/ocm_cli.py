@@ -129,6 +129,77 @@ def check(directory):
         assert reason in run("inspect", a, code=2), field
 
 
+## @brief Prevent a switch of spacecraft from masquerading as a new 85 m encounter.
+# @param root Scratch directory for nominal, replacement and secondary tracks.
+def identity(root):
+    a, b = root / "nominal.ocm", root / "proposed.ocm"
+    folder = root / "against"
+    folder.mkdir()
+    third = PRIMARY.replace("DESIGNATOR = 001", "DESIGNATOR = 003").replace("7000 ", "7000.115 ")
+    (folder / "third.ocm").write_text(third)
+    compare = ["compare-trajectories", a, b, "--against", folder, "--screen-radius-m", 100]
+    a.write_text(PRIMARY)
+    b.write_text(SECONDARY)
+    assert run("closest", b, folder / "third.ocm")["miss_m"] == 85
+    out = root / "invalid"
+    error = run(*compare, "--out", out, code=2)
+    assert "001" in error and "002" in error and not out.exists()
+
+    # The same geometry is legitimate when the provider identifies the same primary.
+    b.write_text(SECONDARY.replace("DESIGNATOR = 002", "DESIGNATOR = 001"))
+    assert run(*compare)["summary"]["introduced"] == 1
+    # Without a shared numeric catalog, a leading zero can be significant.
+    b.write_text(SECONDARY.replace("DESIGNATOR = 002", "DESIGNATOR = 1"))
+    run(*compare, code=2)
+    b.write_text(PRIMARY.replace("ORIGINATOR = Example", "ORIGINATOR = Other"))
+    run(*compare, code=2)
+    base = "OBJECT_DESIGNATOR = 001"
+    meta = ("OBJECT_DESIGNATOR = 25544\nCATALOG_NAME = SATCAT\nOBJECT_NAME = SAME\n"
+            "INTERNATIONAL_DESIGNATOR = 2025-001A")
+    a.write_text(PRIMARY.replace(base, meta))
+    info = run("inspect", a)
+    assert info["id"] == "25544" and info["catalog"] == "SATCAT"
+    assert info["international_designator"] == "2025-001A" and info["object_name"] == "SAME"
+    padded = meta.replace("25544", "000025544").split("\nINTERNATIONAL")[0]
+    b.write_text(SECONDARY.replace("OBJECT_DESIGNATOR = 002", padded))
+    result = run(*compare)
+    assert result["identity_match"] == "same" and result["identity_basis"] == "catalog_id"
+    assert result["catalog"] == "SATCAT"
+    assert (result["nominal_id"], result["proposed_id"]) == ("25544", "000025544")
+    run("closest", a, b, code=2)
+    aliases = root / "aliases"
+    aliases.mkdir()
+    (aliases / "alias.ocm").write_text(a.read_text())
+    run("catalog", b, "--against", aliases, code=2)
+    (aliases / "alias2.ocm").write_text(b.read_text())
+    run("catalog", folder / "third.ocm", "--against", aliases, "--jobs", 2, code=2)
+    config = root / "labels.yaml"
+    config.write_text("objects:\n  - {id: A, ephemeris: nominal.ocm}\n"
+                      "  - {id: B, ephemeris: proposed.ocm}\nscreening: {radius_m: 100}\n")
+    run("screen", config, code=2)
+
+    # Check both directions of contradiction even when one ID agrees.
+    for wrong in (meta.replace("2025-001A", "2025-001B"), meta.replace("25544", "25545"),
+                  meta.replace("2025-001A", "2025-001b"),
+                  padded.replace("SATCAT", "LOCAL"), "OBJECT_DESIGNATOR = UNKNOWN"):
+        b.write_text(SECONDARY.replace("OBJECT_DESIGNATOR = 002", wrong))
+        run(*compare, code=2)
+
+    # A common international designator connects an OCM and OEM. A name alone cannot.
+    oem = (EXAMPLE.parent / "screen/A.oem").read_text().replace("GCRF", "EME2000")
+    mixed = root / "alternative.oem"
+    mixed.write_text(oem)
+    assert run("compare-trajectories", a, mixed, "--against", folder)["identity_basis"] == (
+        "international_designator")
+    run("screen", a, mixed, "--screen-radius-m", 100, code=2)
+    mixed.write_text(oem.replace("2025-001A", "25544").replace("SAT-A", "SAME"))
+    run("compare-trajectories", a, mixed, "--against", folder, code=2)
+    for identifier in ("UNKNOWN", "unknown"):
+        a.write_text(PRIMARY.replace(base, "OBJECT_DESIGNATOR = " + identifier))
+        b.write_text(a.read_text())
+        run(*compare, code=2)
+
+
 ## @brief Reject repeated or reversed epochs across histories, even in unused padding.
 # @param root Scratch directory for a two-object catalog.
 def segments(root):
@@ -214,5 +285,6 @@ def fleet(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         check(Path(tmp))
+        identity(Path(tmp))
         segments(Path(tmp))
         fleet(Path(tmp))

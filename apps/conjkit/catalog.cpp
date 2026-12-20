@@ -176,6 +176,7 @@ void describe(std::ostream& out, const Screen& screen, bool requested, bool expl
 
 /// @brief Retain one catalog member after releasing its interpolation and screening workspace.
 struct Entry {
+    IdentityKeys keys;        ///< Provider evidence retained for duplicate detection.
     std::string id,           ///< Object identifier.
         file,                 ///< Original file name.
         data,                 ///< Serialized JSON member.
@@ -229,7 +230,9 @@ std::string headings(bool compare) {
             line += "," + std::string(role) + "_" + column;
         if (!compare) break;
     }
-    return line + ",full_coverage,error\n";
+    line += ",full_coverage,error";
+    if (compare) line += ",identity_match,identity_basis";
+    return line + "\n";
 }
 
 /// @brief Screen a member in an isolated worker, leaving a row even without an overlap.
@@ -251,6 +254,7 @@ void analyze(Entry& entry, Options o, Object file, const Product& a, const Produ
     }
     entry.file = file.ephemeris.filename().string();
     entry.id = b.id;
+    entry.keys = b.identity.keys();
     o.objects[1] = std::move(file);
     bind_radii(o);
     std::ostringstream csv, text;
@@ -290,7 +294,7 @@ void analyze(Entry& entry, Options o, Object file, const Product& a, const Produ
         }
         const bool covered = !entry.clipped && nominal.result.complete &&
                              (!alternative || alternative->result.complete);
-        csv << ',' << json::flag(covered) << ",\n";
+        csv << ',' << json::flag(covered) << ',';
         row["full_coverage"] = json::flag(covered);
     } catch (const Diagnostic& e) {
         if (e.code != 4) fail(e.code, entry.file + " " + e.message);
@@ -304,7 +308,7 @@ void analyze(Entry& entry, Options o, Object file, const Product& a, const Produ
         }
         csv << ",false," << entry.delta << ",,,"
             << std::string(columns.size() * (proposed ? 2 : 1), ',') << ",false,"
-            << field(e.message) << '\n';
+            << field(e.message);
         text << "indeterminate (" << e.message << ")\n";
         if (o.explain) text << "    " << advice(e.message) << '\n';
         if (o.explain) row["advice"] = q(advice(e.message));
@@ -360,10 +364,17 @@ std::vector<Entry> execute(const Options& o, const Catalog& catalog, const Produ
     for (auto& worker : workers)
         worker.get();
     std::set<std::string> seen;
-    for (const auto& entry : entries) {
+    std::vector<IdentityKeys> keys;
+    keys.reserve(entries.size());
+    for (auto& entry : entries) {
         if (entry.error) std::rethrow_exception(entry.error);
         if (!seen.insert(entry.id).second) fail(2, "duplicate catalog object " + entry.id);
+        keys.push_back(std::move(entry.keys));
     }
+    const auto groups = identity_groups(keys);
+    for (std::size_t i = 0; i < groups.size(); ++i)
+        if (groups[i] != i)
+            fail(2, "duplicate catalog object " + entries[i].id + " and " + entries[groups[i]].id);
     if (catalog.sort != "file")
         std::stable_sort(entries.begin(), entries.end(), [&](const Entry& x, const Entry& y) {
             if (catalog.sort == "review" && x.priority() != y.priority())
@@ -380,15 +391,26 @@ int run_catalog(Options o, Catalog catalog) {
     auto& primary = o.objects[0];
     const auto a = read_product(primary, primary.ephemeris.stem().string());
     std::optional<Product> proposed;
+    IdentityDecision decision;
     if (catalog.proposed) {
         auto& path = *catalog.proposed;
         // Only an explicit --frame can change the GCRF default of a CSV proposal.
         path.frame = o.objects[1].frame;
         path.radius_m = primary.radius_m;
         proposed = read_product(path, primary.id);
-        if (a.oem && proposed->oem && proposed->id != a.id)
-            fail(2, "nominal and proposed OEMs must identify the same primary");
+        decision = compare_identity(a.identity, proposed->identity);
+        if (decision.match == IdentityMatch::different)
+            fail(2, "nominal and proposed spacecraft differ by " + std::string(decision.basis) +
+                        " (" + a.id + " and " + proposed->id + ")");
+        if (decision.match == IdentityMatch::indeterminate) {
+            if (a.identity.format != ProductFormat::csv &&
+                proposed->identity.format != ProductFormat::csv)
+                fail(2, "cannot verify the same spacecraft for " + a.id + " and " + proposed->id +
+                            ". Supply a common catalog or international designator.");
+            decision.basis = "caller_assumed";
+        }
     }
+    const auto match = decision.match == IdentityMatch::same ? "same" : "indeterminate";
     std::vector<std::string> ignored;
     auto files = members(catalog.directory, o.objects[1], ignored);
     auto entries = execute(o, catalog, a, proposed ? &*proposed : nullptr, files);
@@ -404,7 +426,11 @@ int run_catalog(Options o, Catalog catalog) {
         added += entry.delta == "introduced";
         removed += entry.delta == "removed";
         if (o.json || o.output) rows.push_back(std::move(entry.data));
-        if (o.output) csv += entry.csv;
+        if (o.output) {
+            csv += entry.csv;
+            if (proposed) csv += "," + std::string(match) + "," + std::string(decision.basis);
+            csv += '\n';
+        }
     }
     using std::to_string;
     const auto summary = json::obj({{"confirmed_visits", to_string(confirmed)},
@@ -434,7 +460,18 @@ int run_catalog(Options o, Catalog catalog) {
                           {"requested_stop", q(o.window.stop)},
                           {"require_full_coverage", json::flag(o.window.require_full)},
                           {"results", json::list(rows)}};
-        if (proposed) data["proposed_file"] = q(catalog.proposed->ephemeris.filename().string());
+        if (proposed) {
+            const auto& x = a.identity;
+            const auto& y = proposed->identity;
+            data["proposed_file"] = q(catalog.proposed->ephemeris.filename().string());
+            data["identity_match"] = q(match);
+            data["identity_basis"] = q(decision.basis);
+            data["catalog"] = !x.catalog.empty() && x.catalog == y.catalog ? q(x.catalog) : "null";
+            data["nominal_id"] = x.id.empty() ? "null" : q(x.id);
+            data["proposed_id"] = y.id.empty() ? "null" : q(y.id);
+            if (decision.basis == "international_designator")
+                data["international_designator"] = q(x.keys().international);
+        }
         const auto encoded = json::obj(data) + "\n";
         if (o.output)
             publish_report(
@@ -447,6 +484,13 @@ int run_catalog(Options o, Catalog catalog) {
         std::cout << primary.id << " against " << count
                   << (files.size() == 1 ? " object" : " objects") << "   screen " << radius
                   << " m   " << (!incomplete ? "complete" : "incomplete") << '\n';
+        if (proposed) {
+            if (decision.match == IdentityMatch::same)
+                std::cout << "Same spacecraft by " << decision.basis << " (" << a.id << " and "
+                          << proposed->id << ")\n";
+            else
+                std::cout << "Caller assumes the same spacecraft. CSV has no provider ID.\n";
+        }
         for (const auto& name : ignored)
             std::cout << "Ignored " << name << '\n';
         if (o.request.method && o.request.independent)

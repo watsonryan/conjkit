@@ -196,15 +196,6 @@ struct Columns {
     }
 };
 
-/// @brief Normalize leading zeros for numeric satellite IDs only.
-/// @param id Original ID.
-/// @return Comparable identifier.
-Text designator(Text id) {
-    if (id.empty() || id.find_first_not_of("0123456789") != absent) return id;
-    const auto i = id.find_first_not_of('0');
-    return i == absent ? id.substr(0, 1) : id.substr(i);
-}
-
 /// @brief Parse the UTC epoch independently of the lower-resolution Julian date.
 /// @param token ISO calendar or ordinal timestamp, optionally with a space in place of T.
 /// @return TAI nanoseconds.
@@ -303,7 +294,7 @@ struct Detection {
 /// @param index Original event ordinal.
 /// @return Borrowed key in canonical orientation.
 Detection identify(const Event& event, std::size_t index) {
-    Names ids{designator(event.ids[0]), designator(event.ids[1])};
+    Names ids{pair::decimal_id(event.ids[0]), pair::decimal_id(event.ids[1])};
     Names files{event.files[0], event.files[1]};
     if (ids[0] == ids[1] || ids[0].empty() || ids[1].empty())
         fail(3, "fleet event requires two distinct satellite IDs");
@@ -331,7 +322,7 @@ struct Candidates {
 /// @return All eligible events, including an empty range for a missed conjunction.
 Candidates candidates(std::span<const Detection> detections, const Csv& csv, const Columns& col,
                       std::int64_t ns, std::size_t ordinal) {
-    Names ids{designator(csv.get(col.ids[0])), designator(csv.get(col.ids[1]))};
+    Names ids{pair::decimal_id(csv.get(col.ids[0])), pair::decimal_id(csv.get(col.ids[1]))};
     Names files{csv.get(col.files[0]), csv.get(col.files[1])};
     if (ids[0] == ids[1] || ids[0].empty() || ids[1].empty())
         csv.invalid("expected two distinct satellite IDs");
@@ -541,7 +532,7 @@ void compare(std::istream& input, std::span<const Event> events, double toleranc
         if (index != absent) {
             used[index] = true;
             actual = events[index];
-            if (designator(actual.ids[0]) != designator(reference.ids[0])) {
+            if (pair::decimal_id(actual.ids[0]) != pair::decimal_id(reference.ids[0])) {
                 std::swap(actual.ids[0], actual.ids[1]);
                 std::swap(actual.files[0], actual.files[1]);
                 std::swap(actual.criteria[0], actual.criteria[1]);

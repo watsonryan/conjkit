@@ -101,6 +101,8 @@ interpolates the supplied states and covariances. It never applies a burn
 or generates the proposed trajectory. In this example the proposed path
 is offset by 2 km, removing a 30 m approach to B and introducing one to C.
 Each comparison uses the time interval shared by both paths and the secondary.
+Conjkit checks that both primary ephemerides [identify the same spacecraft](docs/pair_screen.md#spacecraft-identity).
+If either path is a CSV, you make that determination.
 
 `screen`, `pc`, `catalog` and `compare-trajectories` accept `--json` for standard output and `--out NEW_DIR`
 for saved reports. Add `--html` to include the interactive viewer. Exit code 4 means required results are incomplete.

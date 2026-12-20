@@ -153,13 +153,11 @@ tracks=examples/screen
 ```
 
 Keep primary files outside the secondary directory. Both commands read
-direct children with `.oem`, `.xml`, `.kvn` or `.csv` extensions in filename
+direct children with `.oem`, `.ocm`, `.xml`, `.kvn` or `.csv` extensions in filename
 order. Extensions are case insensitive. The text and JSON reports
 list ignored entries. Completeness covers the selected tracks only.
-Each secondary needs a unique
-file stem and object ID. The ID comes from the OEM or the CSV file stem.
-The primary and proposed OEMs must identify the same object. For CSV
-the caller identifies the two paths as versions of one object.
+Each secondary needs a unique file stem and object ID. The ID comes from
+the OEM `OBJECT_ID`, OCM `OBJECT_DESIGNATOR` or CSV file stem.
 
 Use `--primary-radius-m` for both versions. Set `--secondary-radius-m`
 for a uniform radius or `--radii FILE` for individual radii. The file
@@ -169,6 +167,36 @@ For separate covariance series, pass `--primary-covariance FILE` and,
 when applicable, `--proposed-covariance FILE`. A secondary file named
 `B_cov.csv` supplies covariance for `B.csv` or `B.oem`. An unmatched
 series or a second source of covariance is an input error.
+
+### Spacecraft identity
+
+`compare-trajectories` checks the nominal and proposed spacecraft before
+reading the secondary directory. Run `conjkit inspect FILE --json` to see
+the available identifiers. A match requires at least one of these conditions.
+
+- Both files give the same international designator, such as `2025-001A`.
+  Conjkit recognizes a four-digit year, a hyphen, three digits and one to
+  three uppercase letters in OEM `OBJECT_ID` or OCM `INTERNATIONAL_DESIGNATOR`.
+  An explicit OCM international designator must use this format or a
+  placeholder such as `UNKNOWN`.
+- Both OCMs give the same `CATALOG_NAME` and `OBJECT_DESIGNATOR`. Decimal
+  IDs ignore leading zeros within `SATCAT`, `NORAD` or `USSPACECOM`.
+  Conjkit compares other catalog IDs exactly and keeps catalog names distinct.
+- Both files use the same format and `ORIGINATOR`, omit the catalog name
+  and give identical object IDs.
+
+Conflicting identifiers or insufficient evidence in provider files cause
+exit 2. Names, filenames and placeholders such as `UNKNOWN` cannot establish
+a match. Pair screens reject self-comparisons even with different YAML
+labels. A catalog rejects repeated spacecraft.
+
+If either primary is CSV, the caller assumes the paths describe one
+spacecraft. The JSON and CSV reports record `identity_match` as
+`indeterminate` and `identity_basis` as `caller_assumed`. A verified pair
+reports `same` and the matching field. JSON preserves each original ID,
+including padding, with `null` for CSV.
+
+### Interpret a comparison
 
 For direct file arguments, `pc`, `catalog` and `compare-trajectories`
 use a 1,000 m screening radius unless you specify `--screen-radius-m`.
