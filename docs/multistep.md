@@ -41,12 +41,14 @@ exact null velocity mode into a rounding-level negative eigenvalue. `run`
 then returns `Error::covariance` where the RTN input gives a reviewed plane
 result.
 
-For an existing CDM use the overload taking the parsed message, a covering
-UTC offset table, and explicit independence or a full inertial cross
-covariance. The CDM needs a combined HBR and both 6×6 RTN covariances. This
-overload builds the RTN study above, so both entry points return identical
-results for the same encounter. Provider scale factors and density comments
-remain unapplied unless the caller opts in.
+For an existing CDM, link `conjkit::cdm_multistep` and include
+`<conjkit/io/multistep.hpp>`. Its overload takes the parsed message, a
+covering UTC offset table, and explicit independence or a full inertial
+cross covariance. The CDM needs a combined HBR and both 6×6 RTN covariances.
+This overload builds the RTN study above, so both entry points return
+identical results for the same encounter. Provider scale factors and density
+comments remain unapplied unless the caller opts in. `conjkit::multistep`
+itself reads no message format.
 
 Set `Options::covariance_policy` once for the [PcCircle plane](pc.md#fixed-order-and-covariance-policy),
 Hall stages and Kepler sampling. It defaults to `pc::CovariancePolicy::cara`
@@ -67,7 +69,7 @@ the velocity variances. `VelocityCheck::none` disables both zero-pattern
 checks. Each method still enforces its numerical input requirements.
 
 ```cpp
-#include <conjkit/multistep.hpp>
+#include <conjkit/io/multistep.hpp>
 
 auto analyze(const conjkit::io::Cdm& message, const conjkit::io::OffsetTable& offsets) {
     conjkit::multistep::Options options;
@@ -90,7 +92,7 @@ The default correlation is one. Set it explicitly when the physical
 model calls for a different value in [−1, 1].
 
 ```cpp
-#include <conjkit/multistep.hpp>
+#include <conjkit/io/multistep.hpp>
 
 namespace ms = conjkit::multistep;
 std::expected<ms::Result, ms::Error>

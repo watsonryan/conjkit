@@ -4,6 +4,7 @@
  * @author Watson
  */
 #pragma once
+#include <conjkit/io/transport.hpp>
 #include <conjkit/analysis.hpp>
 #include <conjkit/audit.hpp>
 #include <conjkit/history.hpp>

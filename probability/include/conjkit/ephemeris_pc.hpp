@@ -7,7 +7,6 @@
 
 #include <conjkit/bfmc.hpp>
 #include <conjkit/encounter.hpp>
-#include <conjkit/io/transport.hpp>
 #include <conjkit/rates.hpp>
 #include <conjkit/trajectory.hpp>
 
@@ -230,20 +229,12 @@ struct Report {
                                                     double radius_m,
                                                     encounter::Independent independent,
                                                     Options options);
-/// @brief Evaluate the common usable window of two inertial OEM products.
-/// @param primary First OEM, in meters and seconds after parsing.
-/// @param secondary Second OEM with a distinct object identifier.
-/// @param offsets UTC offset table covering both products.
-/// @param radius_m Positive combined hard-body radius in meters.
-/// @param independent Explicit independent-error declaration.
-/// @param options Integration and model controls.
-/// @param primary_id Archive ID assigned to the first object for external comparison.
-/// @param secondary_id Archive ID assigned to the second object for external comparison.
-/// @return Report retaining gaps and failures, or a metadata or time error.
-[[nodiscard]] std::expected<Report, Error>
-evaluate(const io::Oem& primary, const io::Oem& secondary, io::OffsetTable offsets, double radius_m,
-         encounter::Independent independent, Options options, std::uint64_t primary_id = 1,
-         std::uint64_t secondary_id = 2);
+/// @brief Check the controls shared by every evaluation before building its inputs.
+/// @param radius_m Combined hard-body radius in meters.
+/// @param options Requested physical and numerical controls.
+/// @return True for a positive finite radius and a consistent set of options.
+[[nodiscard]] bool valid(double radius_m, const Options& options) noexcept;
+
 /// @brief Diagnostic comparison of a verified fixed-trial product with a completed report.
 /// @note This does not join an event or manifest. Use bfmc::requested and evidence::matches
 /// with the independently pinned roster before any assessment.

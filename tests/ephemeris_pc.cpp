@@ -3,7 +3,7 @@
  * @brief Verify merged covariance histories, rate integration and incomplete coverage.
  * @author Watson
  */
-#include <conjkit/ephemeris_pc.hpp>
+#include <conjkit/io/ephemeris_pc.hpp>
 #include "../probability/orbital/ephemeris_covariance.hpp"
 #include "../probability/orbital/ephemeris_search.hpp"
 #include "reporting/check.hpp"

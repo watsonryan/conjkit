@@ -8,11 +8,14 @@ function(conjkit_check_domains)
   # also protects consumers against transitive dependencies through another library.
   set(leaves types io digest reporting assessment encounter pc rates sampling screen)
   set(probability types digest encounter pc rates sampling elrod diagnostics foster scaling
-      methods credibility orbital_sampling hall sdmc simulation uncertainty conditional sequence bfmc)
+      methods credibility orbital_sampling hall sdmc simulation uncertainty conditional sequence bfmc
+      multistep)
   set(screening types digest screen refine fleet schedule index rescreen shards)
   set(policy types digest sequence reporting core assessment evidence history audit manifest)
+  # Adapters bind decoded messages to the numerical methods above them.
+  set(adapters cdm_multistep oem_ephemeris_pc)
   set(composites orbital_fleet orbital_shards orbital_rescreen ephemeris
-      ephemeris_pc multistep probability screening)
+      probability screening ${adapters})
   set(services ground study)
 
   # Recover public header ownership and private implementation directories from CMake.
@@ -55,11 +58,14 @@ function(conjkit_check_domains)
       set(allowed types io trajectory oem_trajectory)
     elseif(component STREQUAL "trajectory_readers")
       set(allowed types io trajectory trajectory_readers)
+    elseif(component STREQUAL "ephemeris_pc")
+      # Probability methods see normalized trajectories, never a file format.
+      set(allowed ${probability} trajectory ephemeris_pc)
     elseif(component STREQUAL "analysis")
       set(allowed types analysis io encounter pc reporting)
     elseif(component IN_LIST composites)
       set(allowed ${probability} ${screening} ${policy} io trajectory oem_trajectory
-          trajectory_readers ${composites})
+          trajectory_readers ephemeris_pc ${composites})
     elseif(component IN_LIST services)
       set(allowed ${conjkit_components})
     else()

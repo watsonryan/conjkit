@@ -52,6 +52,7 @@ foreach(component IN ITEMS
     io manifest methods orbital_fleet orbital_shards orbital_rescreen orbital_sampling pc rates refine
     rescreen sampling scaling schedule screen sequence shards
     conditional uncertainty elrod hall sdmc simulation multistep trajectory oem_trajectory trajectory_readers
+    cdm_multistep oem_ephemeris_pc
     study probability screening)
   if(EXPECT_FLIGHT AND TARGET conjkit::${component})
     message(FATAL_ERROR "Unexpected ground library ${component} in reporting installation")

@@ -98,16 +98,32 @@ conjkit_ground_component(orbital_rescreen screening/fleet/orbital_rescreen.cpp c
 # Composite estimators and reporting from decoded products.
 conjkit_ground_component(analysis study/analysis.cpp conjkit::io conjkit::encounter conjkit::pc conjkit::reporting)
 conjkit_ground_component(ephemeris_pc probability/orbital/ephemeris_pc.cpp conjkit::rates conjkit::encounter conjkit::uncertainty
-                         conjkit::bfmc conjkit::hall conjkit::oem_trajectory)
+                         conjkit::bfmc conjkit::hall conjkit::trajectory)
 target_sources(conjkit_ephemeris_pc PRIVATE
   probability/orbital/ephemeris_sampled.cpp
   probability/orbital/ephemeris_orbital.cpp
   probability/orbital/ephemeris_report.cpp)
 conjkit_ground_component(multistep probability/multistep.cpp conjkit::hall conjkit::simulation conjkit::encounter
-                         conjkit::bfmc conjkit::io conjkit::uncertainty)
+                         conjkit::bfmc conjkit::uncertainty)
+
+## @brief Register an installed adapter between decoded messages and one numerical component.
+function(conjkit_adapter name source header)
+  add_library(conjkit_${name} STATIC ${source})
+  add_library(conjkit::${name} ALIAS conjkit_${name})
+  set_target_properties(conjkit_${name} PROPERTIES EXPORT_NAME ${name})
+  target_sources(conjkit_${name} PUBLIC FILE_SET HEADERS BASE_DIRS io/include FILES ${header})
+  target_link_libraries(conjkit_${name} PUBLIC ${ARGN})
+  conjkit_configure_target(conjkit_${name})
+  list(APPEND conjkit_install conjkit_${name})
+  set(conjkit_install "${conjkit_install}" PARENT_SCOPE)
+endfunction()
+conjkit_adapter(cdm_multistep io/src/cdm_multistep.cpp io/include/conjkit/io/multistep.hpp
+                conjkit::multistep conjkit::io)
+conjkit_adapter(oem_ephemeris_pc io/src/oem_ephemeris_pc.cpp io/include/conjkit/io/ephemeris_pc.hpp
+                conjkit::ephemeris_pc conjkit::oem_trajectory)
 
 # Application services depend on numerical and evidence contracts.
-conjkit_ground_component(ground study/ground.cpp conjkit::orbital_rescreen conjkit::multistep conjkit::analysis
+conjkit_ground_component(ground study/ground.cpp conjkit::orbital_rescreen conjkit::cdm_multistep conjkit::analysis
                          conjkit::history conjkit::audit)
 conjkit_ground_component(study study/preparation.cpp conjkit::orbital_fleet conjkit::ephemeris_pc conjkit::methods
                          conjkit::multistep conjkit::diagnostics conjkit::credibility conjkit::evidence)

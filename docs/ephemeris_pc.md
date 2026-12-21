@@ -197,9 +197,11 @@ the default model reports no count.
 
 Parse two distinct, inertial, frame-matched `io::Oem` products with
 `io::parse_provider_oem_kvn` or `io::parse_provider_oem_xml` to retain full
-covariances. Pin `io::OffsetTable` for UTC-to-TAI conversion. Without a
-window the two-product overload uses positive-duration overlap of usable
-spans at revision 1.
+covariances. Pin `io::OffsetTable` for UTC-to-TAI conversion. Link
+`conjkit::oem_ephemeris_pc` and include `<conjkit/io/ephemeris_pc.hpp>` for
+the two-product overload. Without a window it uses positive-duration overlap
+of usable spans at revision 1. `conjkit::ephemeris_pc` itself takes sampled
+tracks or a normalized ledger and reads no message format.
 
 For explicit revisions, tails or splits, normalize once. Pass the same
 `trajectory::Ledger` to `ephemeris::contacts` and `ephemeris_pc::evaluate`.
@@ -220,7 +222,7 @@ The following example selects five-knot orbital interpolation. It requires
 OEMs without an interpolation declaration.
 
 ```cpp
-#include <conjkit/ephemeris_pc.hpp>
+#include <conjkit/io/ephemeris_pc.hpp>
 
 namespace ep = conjkit::ephemeris_pc;
 std::expected<ep::Report, ep::Error>

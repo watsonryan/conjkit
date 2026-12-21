@@ -45,27 +45,6 @@ bool semidefinite(const hall::Encounter& e, const hall::Matrix6& cross) noexcept
     return spectrum && spectrum->values.front() >= 0.;
 }
 
-/// @brief Rotate the position and velocity portions of an instantaneous RTN density response.
-/// @param state Inertial state defining the object's axes.
-/// @param driver Unscaled RTN response and fractional standard deviation.
-/// @return Response in inertial axes or invalid input for an undefined frame.
-std::expected<uncertainty::StateDriver, Error>
-rotate_driver(const CartesianState& state, const uncertainty::StateDriver& driver) noexcept {
-    const auto rotation = encounter::detail::rtn_rotation(state);
-    if (!rotation) return std::unexpected(Error::invalid_study);
-    auto result = driver;
-    for (unsigned offset : {0u, 3u}) {
-        const auto& v = driver.sensitivity;
-        const encounter::detail::Row<3> original{v[offset], v[offset + 1], v[offset + 2]};
-        for (unsigned j = 0; j < 3; ++j) {
-            const auto x = encounter::detail::inner((*rotation)[j], original);
-            if (!std::isfinite(x.hi)) return std::unexpected(Error::invalid_study);
-            result.sensitivity[offset + j] = x.hi;
-        }
-    }
-    return result;
-}
-
 /// @brief Select the position response without forming a rounded one-sigma displacement.
 /// @param d Unscaled state sensitivity in the source axes.
 /// @return Position contribution to the density model.
@@ -176,6 +155,23 @@ sequence::State reason(hall::Error error) {
 }
 } // namespace
 
+std::expected<uncertainty::StateDriver, Error>
+inertial_driver(const CartesianState& state, const uncertainty::StateDriver& driver) noexcept {
+    const auto rotation = encounter::detail::rtn_rotation(state);
+    if (!rotation) return std::unexpected(Error::invalid_study);
+    auto result = driver;
+    for (unsigned offset : {0u, 3u}) {
+        const auto& v = driver.sensitivity;
+        const encounter::detail::Row<3> original{v[offset], v[offset + 1], v[offset + 2]};
+        for (unsigned j = 0; j < 3; ++j) {
+            const auto x = encounter::detail::inner((*rotation)[j], original);
+            if (!std::isfinite(x.hi)) return std::unexpected(Error::invalid_study);
+            result.sensitivity[offset + j] = x.hi;
+        }
+    }
+    return result;
+}
+
 /// @brief Bind the selector to one verified twelve-dimensional input distribution.
 std::expected<Result, Error> run(const Study& s, const Options& options) {
     using sequence::Indicators;
@@ -241,7 +237,8 @@ std::expected<Result, Error> run(const Study& s, const Options& options) {
             return std::unexpected(Error::invalid_options);
         auto first = d.primary, second = d.secondary;
         if (d.basis == encounter::Basis::rtn) {
-            const auto a = rotate_driver(e.primary, first), b = rotate_driver(e.secondary, second);
+            const auto a = inertial_driver(e.primary, first),
+                       b = inertial_driver(e.secondary, second);
             if (!a || !b) return std::unexpected(Error::invalid_study);
             first = *a;
             second = *b;
@@ -496,60 +493,4 @@ std::expected<Result, Error> run(const Study& s, const Options& options) {
     return r;
 }
 
-std::expected<uncertainty::StateDriver, Error> density_driver(const io::CdmObject& object,
-                                                              encounter::Basis basis) noexcept {
-    if (basis != encounter::Basis::rtn && basis != encounter::Basis::inertial)
-        return std::unexpected(Error::invalid_options);
-    if (!object.density || (object.frame != io::Frame::gcrf && object.frame != io::Frame::eme2000))
-        return std::unexpected(Error::invalid_study);
-    const auto& d = *object.density;
-    if (!(d.uncertainty >= 0.) || !std::isfinite(d.uncertainty) ||
-        !finite({d.position_m, d.velocity_m_s}))
-        return std::unexpected(Error::invalid_study);
-    uncertainty::StateDriver driver{};
-    driver.sigma = d.uncertainty;
-    for (unsigned j = 0; j < 3; ++j) {
-        driver.sensitivity[j] = d.position_m[j];
-        driver.sensitivity[j + 3] = d.velocity_m_s[j];
-    }
-    if (basis == encounter::Basis::inertial)
-        return rotate_driver({object.state.position_m, object.state.velocity_m_s}, driver);
-    return driver;
-}
-
-std::expected<Density, Error> density_from_cdm(const io::Cdm& message,
-                                               encounter::Basis basis) noexcept {
-    if (message.objects[0].frame != message.objects[1].frame)
-        return std::unexpected(Error::invalid_study);
-    const auto first = density_driver(message.objects[0], basis);
-    const auto second = density_driver(message.objects[1], basis);
-    if (!first || !second) return std::unexpected(!first ? first.error() : second.error());
-    Density result{*first, *second};
-    result.basis = basis;
-    return result;
-}
-
-/// @brief Bind a decoded message to a study that keeps each covariance in its RTN axes.
-std::expected<Result, Error>
-run(const io::Cdm& message, const io::OffsetTable& table,
-    const std::variant<encounter::Independent, hall::Matrix6>& dependence, const Options& options) {
-    const auto epoch = io::resolve(message.tca, table);
-    if (!epoch || !message.hbr_m) return std::unexpected(Error::invalid_study);
-    const auto& [a, b] = message.objects;
-    if ((a.frame != io::Frame::eme2000 && a.frame != io::Frame::gcrf) || a.frame != b.frame ||
-        !a.covariance_si || !b.covariance_si)
-        return std::unexpected(Error::invalid_study);
-    Study s{};
-    s.epoch = *epoch;
-    s.frame = a.frame == io::Frame::eme2000 ? encounter::Frame::eme2000 : encounter::Frame::gcrf;
-    s.covariance_basis = encounter::Basis::rtn;
-    auto& e = s.encounter;
-    e.primary = {a.state.position_m, a.state.velocity_m_s};
-    e.secondary = {b.state.position_m, b.state.velocity_m_s};
-    e.primary_covariance = *a.covariance_si;
-    e.secondary_covariance = *b.covariance_si;
-    if (const auto* x = std::get_if<hall::Matrix6>(&dependence)) e.cross_covariance = *x;
-    e.radius_m = *message.hbr_m;
-    return run(s, options);
-}
 } // namespace conjkit::multistep

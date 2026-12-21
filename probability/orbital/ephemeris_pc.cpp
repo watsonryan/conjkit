@@ -5,7 +5,6 @@
  */
 #include "ephemeris_interval.hpp"
 #include "ephemeris_support.hpp"
-#include <conjkit/io/trajectory.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -80,28 +79,6 @@ Status analyze(Track primary, std::size_t i, Track secondary, std::size_t j, dou
     }
     s.history = std::move(*result);
     return Status::integrated;
-}
-
-/// @brief Validate controls shared by both sampled and ledger-backed studies.
-/// @param radius_m Combined hard-body radius in meters.
-/// @param options Requested physical and numerical controls.
-/// @return True for a consistent study.
-bool valid(double radius_m, const Options& options) noexcept {
-    if (!(radius_m > 0) || !std::isfinite(radius_m) || options.max_spacing.count() <= 0 ||
-        static_cast<std::uint64_t>(options.max_spacing.count()) > largest_step ||
-        !rates::valid(options.integration))
-        return false;
-    if (options.orbital &&
-        (!(options.orbital->mu_m3_s2 > 0) || !std::isfinite(options.orbital->mu_m3_s2) ||
-         !(options.orbital->tail_sigma == 0. ||
-           (options.orbital->tail_sigma >= 6. && options.orbital->tail_sigma <= 32.)) ||
-         (options.orbital->conditioning != rates::Conditioning::cara &&
-          options.orbital->conditioning != rates::Conditioning::strict) ||
-         !options.orbital->iterations))
-        return false;
-    return options.transport == Transport::sampled ||
-           (!options.orbital && (options.transport == Transport::ballistic ||
-                                 options.transport == Transport::position_only));
 }
 
 /// @brief Include every requested segment while keeping incomplete evidence separate.
@@ -299,8 +276,8 @@ Status cell(const trajectory::Ledger& ledger, const std::array<Anchors, 2>& sten
         }
         if (pair[1] != trajectory::Status::available) return unavailable(pair[1], false);
     }
-    const auto frame = ledger.request().frame == io::Frame::eme2000 ? encounter::Frame::eme2000
-                                                                    : encounter::Frame::gcrf;
+    const auto frame = ledger.request().frame == ReferenceFrame::eme2000 ? encounter::Frame::eme2000
+                                                                         : encounter::Frame::gcrf;
     if (options.orbital) {
         if (s.covariance_mismatch[0] || s.covariance_mismatch[1])
             return Status::missing_velocity_covariance;
@@ -317,6 +294,24 @@ Status cell(const trajectory::Ledger& ledger, const std::array<Anchors, 2>& sten
     return detail::integrate_sampled({x, u}, {y, v}, radius, options, s);
 }
 } // namespace
+
+bool valid(double radius_m, const Options& options) noexcept {
+    if (!(radius_m > 0) || !std::isfinite(radius_m) || options.max_spacing.count() <= 0 ||
+        static_cast<std::uint64_t>(options.max_spacing.count()) > largest_step ||
+        !rates::valid(options.integration))
+        return false;
+    if (options.orbital &&
+        (!(options.orbital->mu_m3_s2 > 0) || !std::isfinite(options.orbital->mu_m3_s2) ||
+         !(options.orbital->tail_sigma == 0. ||
+           (options.orbital->tail_sigma >= 6. && options.orbital->tail_sigma <= 32.)) ||
+         (options.orbital->conditioning != rates::Conditioning::cara &&
+          options.orbital->conditioning != rates::Conditioning::strict) ||
+         !options.orbital->iterations))
+        return false;
+    return options.transport == Transport::sampled ||
+           (!options.orbital && (options.transport == Transport::ballistic ||
+                                 options.transport == Transport::position_only));
+}
 
 std::expected<Report, Error> evaluate(Track primary, Track secondary, TcaWindow window,
                                       double radius_m, encounter::Independent, Options options) {
@@ -370,50 +365,4 @@ std::expected<Report, Error> evaluate(const trajectory::Ledger& ledger, double r
     return detail::aggregate(std::move(result), options);
 }
 
-std::expected<Report, Error> evaluate(const io::Oem& primary, const io::Oem& secondary,
-                                      io::OffsetTable offsets, double radius_m,
-                                      encounter::Independent independent, Options options,
-                                      std::uint64_t primary_id, std::uint64_t secondary_id) {
-    if (primary.object_id.empty() || secondary.object_id.empty() ||
-        primary.object_id == secondary.object_id || !primary_id || !secondary_id ||
-        primary_id == secondary_id)
-        return std::unexpected(Error::invalid_pair);
-    if (!valid(radius_m, options)) return std::unexpected(Error::invalid_options);
-    if (primary.segments.empty() || secondary.segments.empty())
-        return std::unexpected(Error::invalid_track);
-    const auto frame = primary.segments.front().frame;
-    if (frame != io::Frame::eme2000 && frame != io::Frame::gcrf)
-        return std::unexpected(Error::invalid_frame);
-    trajectory::Request request{};
-    request.max_spacing = options.max_spacing;
-    request.max_intervals = options.max_intervals;
-    request.frame = frame;
-    for (const auto* product : {&primary, &secondary}) {
-        for (const auto& segment : product->segments) {
-            if (segment.frame != frame) return std::unexpected(Error::invalid_frame);
-            for (const auto& c : segment.covariances)
-                if (c.frame != frame) return std::unexpected(Error::invalid_frame);
-        }
-        const auto& first = product->segments.front();
-        const auto& last = product->segments.back();
-        const auto lo = io::resolve(first.usable_start.value_or(first.start), offsets);
-        const auto hi = io::resolve(last.usable_stop.value_or(last.stop), offsets);
-        if (!lo || !hi) return std::unexpected(Error::invalid_utc);
-        request.begin = product == &primary ? *lo : std::max(request.begin, *lo);
-        request.end = product == &primary ? *hi : std::min(request.end, *hi);
-    }
-    if (request.begin >= request.end) return std::unexpected(Error::invalid_track);
-    const std::array sources{trajectory::Source{primary, primary_id, 1},
-                             trajectory::Source{secondary, secondary_id, 1}};
-    auto ledger = trajectory::normalize(sources, offsets, request);
-    if (!ledger) {
-        using E = trajectory::Error;
-        if (ledger.error() == E::invalid_epoch) return std::unexpected(Error::invalid_utc);
-        if (ledger.error() == E::interval_limit) return std::unexpected(Error::interval_limit);
-        if (ledger.error() == E::unsupported_environment)
-            return std::unexpected(Error::numerical_range);
-        return std::unexpected(Error::invalid_track);
-    }
-    return evaluate(*ledger, radius_m, independent, options);
-}
 } // namespace conjkit::ephemeris_pc
