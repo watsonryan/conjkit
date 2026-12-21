@@ -156,7 +156,7 @@ source products. Preserve gaps and numerical failures. Reporting edges do
 not define encounters. Assess initial occupancy and overlap probability
 separately.
 
-In [`scale.exact`](../tests/tiles.cpp), A and E miss the 1 m sphere by
+In [`conjkit.tiles.exact`](../tests/tiles.cpp), A and E miss the 1 m sphere by
 99 m. With 5,001 m² of relative position variance per axis, the reported
 calculation gave about 2.81 × 10⁻⁶ expected entries in six seconds.
 The test checks the result against an independent flux lower bound
@@ -208,9 +208,10 @@ overhead and vector slack. Each run prints input and result digests.
 | Staggered, all | 438f2dbe93005e42b5855c006e9c882587a3dd4288d9dca7bdb0384940fdc830 |
 | Staggered, protected | 88ce96b6a286742d4edcf0fa8a3d4ec13b9c8376777107db7d07e88583ee86e8 |
 
-`scale.exact` also checks separating axes, brackets and ownership across
-tile widths. `scale.shards` exercises six jobs, retries, reordering,
-interruption, capacity errors, conflicting duties and stale revisions.
+`conjkit.tiles.exact` also checks separating axes, brackets and ownership
+across tile widths. `conjkit.tiles.shards` exercises six jobs, retries,
+reordering, interruption, capacity errors, conflicting duties and stale
+revisions.
 
 ## Verification
 

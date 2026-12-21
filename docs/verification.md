@@ -82,6 +82,24 @@ value. It ignores release identity, timing and memory fields. Exit code 1
 means at least one result changed.
 
 Run `ctest --preset cli -L cli` for the process tests.
+Each directory registers its own libraries and tests in its `CMakeLists.txt`,
+using the helpers in [components.cmake](../cmake/components.cmake). Tests
+that span components are in [tests/CMakeLists.txt](../tests/CMakeLists.txt).
+A test that reproduces an acceptance case of the
+[141560e review](verification/141560e.md#r13--evidence-by-acceptance-case)
+carries the case ID as a label. For example, `ctest --preset cli -L '^f4\.grid$'`
+runs `conjkit.grid`.
+
+| Case ID | Test |
+| --- | --- |
+| `f4.grid` | `conjkit.grid` |
+| `f5.link` | `conjkit.replay_linkage` |
+| `f5.units` | `conjkit.io.units` |
+| `f9.edges` | `conjkit.plane_edges` |
+| `registry.coverage` | `study.adapters` |
+| `scale.exact` | `conjkit.tiles.exact` |
+| `scale.preparation` | `conjkit.preparation_scaling` |
+| `scale.shards` | `conjkit.tiles.shards` |
 The optional [viewer tests](../examples/encounter_view/README.md)
 use the installed tools and saved studies. To reproduce the original 44 host cases,
 use the recorded revision with the CLI and pinned corpus, then
