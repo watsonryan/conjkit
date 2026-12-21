@@ -14,7 +14,6 @@ authors:
   - family-names: Watson
     given-names: Ryan
 version: 0.4.0
-date-released: 2026-12-19
 license: BSD-2-Clause
 repository-code: "https://github.com/watsonryan/conjkit"
 keywords:
