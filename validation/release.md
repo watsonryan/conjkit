@@ -132,9 +132,10 @@ can include original provider data.
 
 In the [ground review](../docs/verification/ground_review.md#c10-final-comparison-inventory)
 (Apple Clang 17, arm64, Release), all 53 results passed the mathematical
-checks. The largest relative difference was 1.0042e-13. Only 3/53 met
-the same tolerance against the workbook. Both comparisons matched all
-212 threshold decisions. The strict run exited with status 3 because
+checks. The largest relative difference was 1.0042e-13. Against the
+workbook, 3/53 met the same tolerance and all 53 [agreed at 1e-6](../docs/coverage.md#agreement-with-the-cara-workbook),
+with a largest relative difference of 1.5202e-8. Both comparisons matched
+all 212 threshold decisions. The strict run exited with status 3 because
 MATLAB was unavailable.
 
 On 49 rows the two inclusive relative tolerance intervals are disjoint.

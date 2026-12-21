@@ -184,6 +184,9 @@ MATLAB capture with identical decoded inputs. None is available. The
 native batch met the 10⁻¹² relative tolerance on [53/53 independent
 calculations](#high-precision-diagnostics) and 3/53 workbook values.
 Both workbook comparators exit with status 1 for the same 50 differences.
+The largest is 1.54 × 10⁻⁸ relative. All 53 values [agree with the
+workbook](coverage.md#agreement-with-the-cara-workbook) at 10⁻⁶ relative,
+the tolerance of CARA's own plane integral.
 All 212 inclusive decisions agree (53 values at 10⁻⁸, 10⁻⁷, 10⁻⁶ and 10⁻⁴).
 Workbook and [Octave results](../validation/engine.md#gnu-octave-comparison)
 are diagnostics.

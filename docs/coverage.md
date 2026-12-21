@@ -7,9 +7,13 @@
 # Collision method coverage
 
 Conjkit's circular Gaussian integral meets the 10⁻¹² relative tolerance
-on [181/181 independent calculations](#planar-comparison) and 3/53
-workbook values. [Automatic selection](#orbital-comparison) agrees with
-the workbook on 32/53 values and 212/212 threshold decisions. The
+on [181/181 independent calculations](#planar-comparison). It differs
+from the CARA workbook by at most 1.54 × 10⁻⁸ relative and [agrees with
+it](#agreement-with-the-cara-workbook) on 53/53 values at 10⁻⁶, the
+tolerance of CARA's own plane integral. Three values reproduce the
+workbook at 10⁻¹². [Automatic selection](#orbital-comparison) agrees with
+the workbook on 53/53 selected values and 212/212 threshold decisions.
+With the plane held to 10⁻¹², 32/53 selected values agree. The
 [verification record](verification/141560e.md#r11--external-comparisons-and-fixed-trials)
 identifies failures and missing evidence.
 
@@ -24,7 +28,7 @@ has flight or operational qualification.
 
 | Method | Native verification | Additional evidence and limits |
 | --- | --- | --- |
-| [Circular Gaussian integral](pc.md) | Independent disk series, 181/181 | 3/53 forced Pc2D values match the workbook at 10⁻¹² relative tolerance |
+| [Circular Gaussian integral](pc.md) | Independent disk series, 181/181 | 53/53 forced Pc2D values [agree with the workbook](#agreement-with-the-cara-workbook) at 10⁻⁶ relative and 3/53 reproduce it at 10⁻¹² |
 | [Principal-axis rules and diagnostics](pc.md) | Checked order 64, circumscribed and equal-area squares, 181/181 each | Independent geometry comparison 17/17 fields and one invalid covariance rejected |
 | [Foster regions](foster.md) | Circle and both oriented squares, 181/181 each | Separate covariance policy, unnormalized area and tolerance checks |
 | [Elrod](elrod.md) | Paired quadrature, 181/181 | Rotated inputs, tails, reverse factor, CARA variance floor and strict mode |
@@ -41,7 +45,7 @@ has flight or operational qualification.
 | [Covariance correlation](uncertainty.md) | Full 6×6 cross block, shared driver, residual checks and stage selection | [106/106 automatic plane results](verification.md#density-correlation-and-plane-accuracy) against independent mathematics. Both density examples pass within the combined 79/79 [uncertainty assertions](uncertainty.md#optional-pinned-fixtures) |
 | [Maximum Pc and dilution](uncertainty.md) | Single missing object, finite-radius maxima and four scaling policies | Published Frisbee and Omitron checks, bounded searches retain unresolved peaks |
 | [2D and 3D credibility](credibility.md) | Oblique disk minimum, sphere optimum and off-grid maximum | 64/64 plane and 64/64 spatial optima, with a separate [source comparison](credibility.md#direct-reference-checks) |
-| [Automatic selection](multistep.md) | Forced, automatic, prevented, proxy, external and low-precision paths | The workbook agrees on 53/53 method families, 53/53 review states, 159/159 stage flag sets and 32/53 selected values. The exact code matches on 30/53 in the [Octave diagnostic](verification.md#direct-selector-diagnostic) |
+| [Automatic selection](multistep.md) | Forced, automatic, prevented, proxy, external and low-precision paths | The workbook agrees on 53/53 method families, 53/53 review states, 159/159 stage flag sets and 53/53 selected values, 32/53 at 10⁻¹² on the plane. The exact code matches on 30/53 in the [Octave diagnostic](verification.md#direct-selector-diagnostic) |
 
 ## CARA method names
 
@@ -109,6 +113,38 @@ calculation uses the projected miss at closest approach. An independent
 Cartesian moment calculation and eigenvalue search agree with the
 native values to within 6.6 × 10⁻¹⁵ relative.
 
+## Agreement with the CARA workbook
+
+The two tolerances answer different questions. The 10⁻¹² relative
+tolerance checks Conjkit against the [independent calculation](#planar-comparison).
+[CARA's selector test](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/UnitTests/PcMultiStep_UnitTest.m)
+applies the same tolerance to check that CARA's code reproduces its own
+archived values. Agreement between the two implementations uses the
+tolerance that CARA's plane routine requests from [its adaptive integral](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/PcCircle.m#L586),
+10⁻⁶ relative with an absolute floor of 10⁻³⁰⁰. A value agrees when its
+difference is within the larger of the two terms. Both values come from
+that source. Neither was chosen from the measured differences.
+
+| Comparison with the workbook | Plane at 10⁻⁶ | Plane at 10⁻¹² | Largest relative difference | Changed decisions |
+| --- | ---: | ---: | ---: | ---: |
+| Forced Pc2D on 53 CDMs | 53/53 | 3/53 | 1.54 × 10⁻⁸, row 46 | 0/212 |
+| [CLI replay](../validation/README.md#replay-the-public-cara-files) of the 52 eligible public messages | 52/52 | 3/52 | 1.54 × 10⁻⁸, row 46 | 0/208 |
+| Selected values, 24 plane and 29 Hall | 53/53 | 32/53 | 4.39 × 10⁻¹⁰ on the plane | 0/212 |
+
+Revision `bfa10e8` produced these values with Apple Clang 17 on arm64.
+The median forced difference is 2.49 × 10⁻¹¹. The largest absolute
+difference is 8.99 × 10⁻¹³, on row 8. The workbook values range from
+3.86 × 10⁻¹⁶⁸ to 0.0212, and four are below 10⁻¹³. An absolute tolerance
+of 10⁻¹³ alone would accept an estimate of zero for those four. Selected
+Hall counts keep CARA's 10⁻³ relative tolerance in both columns.
+
+The strict comparisons still report every difference. On 49 rows no
+value can meet 10⁻¹² against both the workbook and the independent
+calculation, as [described above](#planar-comparison). The
+[error budget](../validation/native_trace.md#all-case-error-budget)
+separates the decoding, rotation, projection and integration stages.
+The CLI replay needs only a clone and the public CARA files.
+
 ## Orbital comparison
 
 The [reference selector tests](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/UnitTests/PcMultiStep_UnitTest.m)
@@ -128,6 +164,10 @@ The workbook flags identify the family only. Native codes are in tenths
 | Plane, code 10 | 24 | 24 | 3 |
 | Full reduction, code 25 | 26 | 26 | 26 |
 | Extended integration, code 35 | 3 | 3 | 3 |
+
+The numeric column uses the test tolerances above. At the [agreement
+tolerance](#agreement-with-the-cara-workbook) all 24 plane selections
+agree with the workbook. Their largest relative difference is 4.39 × 10⁻¹⁰.
 
 Rows 53 and 54 retain the time-offset warning. The largest forced 3D
 relative error was 9.08 × 10⁻⁴. On [row 52](hall.md), forcing a reduction

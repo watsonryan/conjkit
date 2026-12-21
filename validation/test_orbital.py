@@ -64,6 +64,32 @@ class Orbital(unittest.TestCase):
         self.assertFalse(orbital.close(None, 1e-18, 1e-12))
         self.assertFalse(orbital.close(0, 1e-18, .001))
 
+    ## @brief Count plane agreement at the integration tolerance beside the strict scores.
+    def test_agreement(self):
+        near, far = 1e-5 * (1 + 1e-8), 1e-5 * (1 + 1e-5)
+        rows = [
+            dict(reference=dict(flags=[0, 0, 0], stages=[1e-5, 1e-5, 1e-5]),
+                 actual=dict(adopted=near, stages=[near, None, None]),
+                 passed=dict(route=True, selected=False)),
+            dict(reference=dict(flags=[0, 0, 0], stages=[1e-5, 1e-5, 1e-5]),
+                 actual=dict(adopted=far, stages=[far, None, None]),
+                 passed=dict(route=True, selected=False)),
+            dict(reference=dict(flags=[1, 0, 0], stages=[1e-5, 2e-5, 2e-5]),
+                 actual=dict(adopted=2e-5, stages=[near, 2e-5, None]),
+                 passed=dict(route=True, selected=True)),
+            dict(reference=dict(flags=[1, 0, 0], stages=[1e-5, 2e-5, 2e-5]),
+                 actual=dict(adopted=3e-5, stages=[None, 3e-5, None]),
+                 passed=dict(route=True, selected=False)),
+            dict(reference=dict(flags=[0, 0, 0], stages=[1e-5, 1e-5, 1e-5]),
+                 actual=dict(adopted=1e-5, stages=[1e-5, None, None]),
+                 passed=dict(route=False, selected=False)),
+        ]
+        result = orbital.agreement(rows)
+        largest = result.pop("largest_plane_selection_difference")
+        self.assertAlmostEqual(largest, 1e-5, delta=1e-12)
+        self.assertEqual(result, dict(relative_tolerance=1e-6, absolute_tolerance=1e-300,
+                                      plane=3, selected=2, plane_selections=3))
+
     ## @brief Inclusive decision checks distinguish an adopted result from a forced one.
     def test_decisions(self):
         import math
