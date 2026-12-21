@@ -40,17 +40,39 @@ bundle, `CARA` to the [pinned CARA checkout](https://github.com/nasa/CARA_Analys
 and `CONJKIT_CANDIDATE` to the native validation executable. Keep generated
 evidence private. Use fresh output paths for each run.
 
+## What each comparison needs
+
+The [fetch script](fetch_cara.py) checks out the pinned public revision and
+verifies the 53 messages and workbook against the recorded SHA-256 manifest.
+It needs Git and network access. The reference bundle is not public.
+
+| You have | You can rerun |
+| --- | --- |
+| A clone | The offline tool tests above and the [portable numerical report](#portable-numerical-report) |
+| The public messages, `fetch_cara.py --out build/cara` (2 MB) | The [CLI replay](#replay-the-public-cara-files) of 53 messages against the independent Decimal integral |
+| A complete public checkout, `fetch_cara.py --out build/cara --full` (900 MB) | The comparisons under [orbital and region studies](#orbital-and-region-studies) that take only `"$CARA"`, such as the uncertainty, Alfano plane, independent geometry and Kepler references |
+| GNU Octave as well | The [Octave workflow](engine.md#gnu-octave-comparison) and the `--octave` probes |
+| The reference bundle, `HANDOFF` | The workbook, selector, precision, trace and long Monte Carlo comparisons |
+| MATLAB | The [strict check](release.md) |
+
+With `--full`, set `CARA` to the output directory itself.
+
 ## Replay the public CARA files
 
-Set `CARA` to the pinned checkout above. The [CLI replay](cdm_cli.py) checks
-the SHA-256 manifest of the 53 messages and workbook. It uses the states,
-covariances and combined radii from the messages. No handoff files or
-external numerical engine are needed.
+Fetch the messages into a new directory. The script prints the verified
+fixture directory. The [CLI replay](cdm_cli.py) checks the same SHA-256
+manifest of the 53 messages and workbook. It uses the states, covariances
+and combined radii from the messages. No handoff files or external
+numerical engine are needed.
 
 ```sh
-python3 -B validation/cdm_cli.py build/presets/cli/conjkit \
-  "$CARA/DataFiles/PcTestCaseCDMs" > build/cdm-comparison.csv
+fixtures=$(python3 -B validation/fetch_cara.py --out build/cara)
+python3 -B validation/cdm_cli.py build/presets/cli/conjkit "$fixtures" \
+  > build/cdm-comparison.csv
 ```
+
+With an existing pinned checkout, pass `"$CARA/DataFiles/PcTestCaseCDMs"`
+as the fixture directory.
 
 The CLI assumes independent errors. Its 1 m/s speed limit excluded one
 encounter. For the other 52, the largest relative difference from the
