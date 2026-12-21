@@ -7,7 +7,6 @@
 
 #include <conjkit/bfmc.hpp>
 #include <conjkit/encounter.hpp>
-#include <conjkit/io/transport.hpp>
 #include <conjkit/rates.hpp>
 #include <conjkit/trajectory.hpp>
 
@@ -18,6 +17,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 /// @brief Ground studies on independently sampled inertial position distributions.
@@ -119,6 +119,31 @@ enum class Status {
     missing_velocity_covariance,   ///< A full-state model received a position-only covariance.
     unexpected_velocity_covariance ///< The position-only model received a full covariance.
 };
+
+/// @brief Name the coverage of one segment for a diagnostic or report.
+/// @param status Disposition of a merged interval.
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view status_name(Status status) noexcept {
+    constexpr std::array<std::string_view, 17> names{"missing_both",
+                                                     "missing_primary",
+                                                     "missing_secondary",
+                                                     "gap_primary",
+                                                     "gap_secondary",
+                                                     "spacing_limit",
+                                                     "missing_covariance",
+                                                     "invalid_sample",
+                                                     "rate_failure",
+                                                     "integrated",
+                                                     "invalid_interpolant",
+                                                     "unsupported_interpolation",
+                                                     "unsupported_frame",
+                                                     "unresolved_interpolant",
+                                                     "inconsistent_transport",
+                                                     "missing_velocity_covariance",
+                                                     "unexpected_velocity_covariance"};
+    const auto index = static_cast<std::size_t>(status);
+    return index < names.size() ? names[index] : std::string_view{"unknown"};
+}
 
 /// @brief One cell on the merged time grid, including any requested uncovered edges.
 struct Segment {
@@ -230,20 +255,12 @@ struct Report {
                                                     double radius_m,
                                                     encounter::Independent independent,
                                                     Options options);
-/// @brief Evaluate the common usable window of two inertial OEM products.
-/// @param primary First OEM, in meters and seconds after parsing.
-/// @param secondary Second OEM with a distinct object identifier.
-/// @param offsets UTC offset table covering both products.
-/// @param radius_m Positive combined hard-body radius in meters.
-/// @param independent Explicit independent-error declaration.
-/// @param options Integration and model controls.
-/// @param primary_id Archive ID assigned to the first object for external comparison.
-/// @param secondary_id Archive ID assigned to the second object for external comparison.
-/// @return Report retaining gaps and failures, or a metadata or time error.
-[[nodiscard]] std::expected<Report, Error>
-evaluate(const io::Oem& primary, const io::Oem& secondary, io::OffsetTable offsets, double radius_m,
-         encounter::Independent independent, Options options, std::uint64_t primary_id = 1,
-         std::uint64_t secondary_id = 2);
+/// @brief Check the controls shared by every evaluation before building its inputs.
+/// @param radius_m Combined hard-body radius in meters.
+/// @param options Requested physical and numerical controls.
+/// @return True for a positive finite radius and a consistent set of options.
+[[nodiscard]] bool valid(double radius_m, const Options& options) noexcept;
+
 /// @brief Diagnostic comparison of a verified fixed-trial product with a completed report.
 /// @note This does not join an event or manifest. Use bfmc::requested and evidence::matches
 /// with the independently pinned roster before any assessment.

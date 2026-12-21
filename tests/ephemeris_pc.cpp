@@ -3,7 +3,7 @@
  * @brief Verify merged covariance histories, rate integration and incomplete coverage.
  * @author Watson
  */
-#include <conjkit/ephemeris_pc.hpp>
+#include <conjkit/io/ephemeris_pc.hpp>
 #include "../probability/orbital/ephemeris_covariance.hpp"
 #include "../probability/orbital/ephemeris_search.hpp"
 #include "reporting/check.hpp"
@@ -903,6 +903,10 @@ void invalid() {
  * @return Nonzero if any check fails.
  */
 int main(int argc, char** argv) {
+    static_assert(status_name(Status::missing_both) == "missing_both" &&
+                  status_name(Status::integrated) == "integrated" &&
+                  status_name(Status::unexpected_velocity_covariance) ==
+                      "unexpected_velocity_covariance");
     if (argc == 4 &&
         (std::string_view(argv[1]) == "--reference" || std::string_view(argv[1]) == "--refined"))
         return reference(argv[2], argv[3], std::string_view(argv[1]) == "--refined");

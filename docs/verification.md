@@ -6,13 +6,15 @@
 
 # Verification record
 
-On macOS arm64 with Apple Clang 17 and the numerical code at `21c7308`,
-the release preset passed **67/67 tests**. The CLI preset passed **79/79**,
-including those same tests and 12 command-line suites.
-The [installed examples](../examples/README.md) passed 13/13 tests.
-With the [viewer tests](../examples/encounter_view/README.md) at `6712129`,
-63/63 passed. These runs used synthetic trajectories and local fixtures.
-They did not repeat the external numerical studies below.
+The [test inventory](test_inventory.md) lists every test the CLI preset
+registers. It is generated from the build, and `cli.test_inventory` fails
+when the list and the build differ. On macOS arm64 with Apple Clang 17 and
+the numerical code at `07a857b`, every test in the inventory passed under
+the CLI preset and the library tests passed under the release preset.
+The [installed examples](../examples/README.md) and the installed consumer
+also passed. With the [viewer tests](../examples/encounter_view/README.md)
+at `6712129`, 63/63 passed. These runs used synthetic trajectories and local
+fixtures. They did not repeat the external numerical studies below.
 
 The earlier 141560e campaign passed 56 of its 58 [named regressions](verification/141560e.md#r13--evidence-by-acceptance-case).
 Its trial generation and scheduling results are historical. The current
@@ -25,7 +27,7 @@ complete samples.
 | Scope | Evidence |
 | --- | --- |
 | Reproducible numerical checks | [Synthetic region and cross-build reports](../validation/README.md#portable-numerical-report) and [bounded row 45 study](../validation/rare_event.md) |
-| Ground review | [Original failures](Conjkit_Implementation_Plan.md#failure-to-test-map) and [follow-up tests](verification/141560e.md#integrated-rerun) |
+| Ground review | [Original failures](verification/ground_review.md#failure-to-test-map) and [follow-up tests](verification/141560e.md#integrated-rerun) |
 | Workbook and independent calculation | [Method coverage](coverage.md), [stage differences](#ground-review-comparisons) and [high-precision diagnostics](#high-precision-diagnostics) |
 | Installed CLI | [52 eligible CARA estimates and one slow encounter](../validation/README.md#replay-the-public-cara-files). [Synthetic fleet and OCM comparison](tracss.md#check-the-workflow-offline) passed. Official TraCSS comparison pending. |
 | CARA method selection | [Octave replay](#full-octave-comparison) and [correlated 3D results](#correlated-3d-counts) |
@@ -59,8 +61,53 @@ ctest --preset validation
 CONJKIT_CANDIDATE="$PWD/build/presets/validation/conjkit_candidate" python3 -B -m unittest discover -s validation -v
 ```
 
-For the [CLI preset](../README.md#verification), `ctest --preset cli -L cli`
-runs just the process tests. The optional [viewer tests](../examples/encounter_view/README.md)
+The [CLI preset](../README.md#verification) builds one executable from
+[command families](../apps/conjkit). With `BUILD_TESTING=ON`, CMake checks
+[which headers each family can use](../cmake/check_cli.cmake) at configuration
+time. For example, trajectory readers cannot include command handlers.
+The same check lists the private library headers the commands still
+include. A new private include fails the configuration. So does a listed
+include that is no longer used, so the list can only shrink.
+
+Before relocating or extracting code, record the scientific output of the
+24 bundled examples. Repeat the capture afterwards with the same toolchain
+and build settings.
+
+```sh
+python3 -B tools/baseline.py capture --cli build/presets/cli/conjkit --out build/baseline/before
+python3 -B tools/baseline.py capture --cli build/presets/cli/conjkit --out build/baseline/after
+python3 -B tools/baseline.py compare build/baseline/before build/baseline/after
+```
+
+The comparison reads every number as written and reports each differing
+value. It ignores release identity, timing and memory fields. Exit code 1
+means at least one result changed.
+
+Run `ctest --preset cli -L cli` for the process tests.
+Each directory registers its own libraries and tests in its `CMakeLists.txt`,
+using the helpers in [components.cmake](../cmake/components.cmake). Tests
+that span components are in [tests/CMakeLists.txt](../tests/CMakeLists.txt).
+A test that reproduces an acceptance case of the
+[141560e review](verification/141560e.md#r13--evidence-by-acceptance-case)
+carries the case ID as a label. For example, `ctest --preset cli -L '^f4\.grid$'`
+runs `conjkit.grid`. The inventory lists
+[each case label](test_inventory.md#review-case-labels).
+
+The application also configures as its own project against an
+[installed package](../README.md#use-the-installed-package). It then uses
+only installed headers and libraries.
+
+```sh
+cmake -S apps/conjkit -B build/cli-only -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$PWD/stage" -DCONJKIT_DEPENDENCIES=FETCH
+cmake --build build/cli-only --parallel 2
+ctest --test-dir build/cli-only
+```
+
+CI repeats this build from a copy of the repository that holds no library
+source directory.
+
+The optional [viewer tests](../examples/encounter_view/README.md)
 use the installed tools and saved studies. To reproduce the original 44 host cases,
 use the recorded revision with the CLI and pinned corpus, then
 [capture unabridged JUnit output](verification/141560e.md#r13--evidence-by-acceptance-case).
@@ -119,7 +166,7 @@ does not establish a universal rounding guarantee.
   and recorded alerts. [Bounded replay](bounded.md) compares a 70-record
   trace and rejects truncation. Target hardware, full stack and timing
   remain unverified.
-- The [fleet index](index.md) and [candidate comparisons](rescreen.md)
+- The [fleet index](fleet_index.md) and [candidate comparisons](rescreen.md)
   use exhaustive scans to check coverage. These share a contact kernel.
   Separate analytical cases test the kernel itself. The [stress workload](replay_study.md)
   recovers 2,048 planted contacts and detects a dropped contact even
@@ -143,7 +190,7 @@ are diagnostics.
 
 ## Ground review comparisons
 
-In the [ground review](Conjkit_Implementation_Plan.md#c10-final-comparison-inventory), advancing positions
+In the [ground review](verification/ground_review.md#c10-final-comparison-inventory), advancing positions
 to closest approach accounted for most of the row 8 difference. Covariance
 rotation and projection dominated row 46. The [trace driver](../validation/plane_diagnosis.py)
 substituted Octave intermediates in the order below. Each entry is the
@@ -348,7 +395,7 @@ the two discrepancies above 0.1%.
 
 ## High-precision diagnostics
 
-The [ground review](Conjkit_Implementation_Plan.md#c10-final-comparison-inventory) compared Conjkit
+The [ground review](verification/ground_review.md#c10-final-comparison-inventory) compared Conjkit
 with an [independent Decimal calculation](../validation/README.md#separating-projection-from-integration)
 using identical decoded binary64 states and covariances. Each row uses
 the second quantity as the denominator and a relative tolerance of 10⁻¹².

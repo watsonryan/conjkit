@@ -5,7 +5,7 @@
  */
 #include "reporting/subcase.hpp"
 #include "orbital_controls.hpp"
-#include <conjkit/ephemeris_pc.hpp>
+#include <conjkit/io/ephemeris_pc.hpp>
 #include <conjkit/orbital_rescreen.hpp>
 #include <cstdio>
 #include <numbers>

@@ -1,0 +1,32 @@
+/**
+ * @file index.hpp
+ * @brief Stage common-time searches without materializing an all-pairs ledger.
+ * @author Watson
+ */
+#pragma once
+#include "fleet/event.hpp"
+#include "fleet/settings.hpp"
+
+namespace conjkit::case_io::tracss {
+/// @brief Input metadata retained across time tiles.
+using Source = fleet_minima::Source;
+/// @brief One nonempty source slice with a one-interval halo on either side.
+using Slice = fleet_minima::Slice;
+using fleet_minima::tile_of;
+/// @brief Search results for one time tile.
+struct Batch {
+    std::vector<Event> events; ///< Local minima in canonical order.
+    std::size_t refined{},     ///< Overlapping interval pairs submitted to the stationary search.
+        unresolved{};          ///< Overlaps with no conclusive minimum classification.
+    json::List issues;         ///< Sample of unresolved pair intervals and causes.
+};
+/// @brief Compare all supported source arcs whose overlap starts in this tile.
+/// @param settings Command controls.
+/// @param roster Immutable source metadata.
+/// @param tracks Source slices in this tile.
+/// @param tile Signed tile number on the time axis.
+/// @return Ordered events and unresolved counts.
+Batch search(const Settings& settings, std::span<const Source> roster,
+             std::span<const Slice> tracks, std::int64_t tile);
+
+} // namespace conjkit::case_io::tracss

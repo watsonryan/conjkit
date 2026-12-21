@@ -197,9 +197,11 @@ the default model reports no count.
 
 Parse two distinct, inertial, frame-matched `io::Oem` products with
 `io::parse_provider_oem_kvn` or `io::parse_provider_oem_xml` to retain full
-covariances. Pin `io::OffsetTable` for UTC-to-TAI conversion. Without a
-window the two-product overload uses positive-duration overlap of usable
-spans at revision 1.
+covariances. Pin `io::OffsetTable` for UTC-to-TAI conversion. Link
+`conjkit::oem_ephemeris_pc` and include `<conjkit/io/ephemeris_pc.hpp>` for
+the two-product overload. Without a window it uses positive-duration overlap
+of usable spans at revision 1. `conjkit::ephemeris_pc` itself takes sampled
+tracks or a normalized ledger and reads no message format.
 
 For explicit revisions, tails or splits, normalize once. Pass the same
 `trajectory::Ledger` to `ephemeris::contacts` and `ephemeris_pc::evaluate`.
@@ -220,7 +222,7 @@ The following example selects five-knot orbital interpolation. It requires
 OEMs without an interpolation declaration.
 
 ```cpp
-#include <conjkit/ephemeris_pc.hpp>
+#include <conjkit/io/ephemeris_pc.hpp>
 
 namespace ep = conjkit::ephemeris_pc;
 std::expected<ep::Report, ep::Error>
@@ -418,3 +420,16 @@ difference from about 0.74% to \(2.16\times10^{-7}\) relative. The
 uniform grid retains the source angular quadrature, overlap iteration
 and interpolation. The remaining differences in grids, integration and
 passage definitions limit what this pair can establish.
+
+## Sources
+
+The reference implementation is [EphemerisPc](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/EphemerisPc/EphemerisPc.m) in the pinned CARA
+release, which cites the method as follows.
+
+- Hall, D. T., "Ephemeris-Based Satellite Collision Rates and Probabilities,"
+  Journal of Spacecraft and Rockets, Vol. 62, No. 4, pp. 1152-1169, 2025,
+  https://doi.org/10.2514/1.A36227
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Hall_2025_Ephemeris-Based_Satellite_Collision_Rates_and_Probabilities.pdf)).
+
+[Method coverage](coverage.md) records where this implementation agrees with
+and differs from that reference.

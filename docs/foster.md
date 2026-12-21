@@ -129,3 +129,15 @@ arithmetic, truncating before total degree 120 or 180 gave the same first
 
 These checks cover ground studies. They do not establish agreement with
 an external implementation, flight qualification or operational suitability.
+
+## Sources
+
+The reference implementation is [Pc2D_Foster](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Pc2D_Foster.m) in the pinned
+CARA release. The pinned sources cite the method as follows.
+
+- Foster, J. L., and Estes, H. S., "A Parametric Analysis of Orbital Debris
+  Collision Probability and Maneuver Rate for Space Vehicles," NASA/JSC-25898,
+  Aug. 1992.
+
+[Method coverage](coverage.md) records where this implementation agrees with
+and differs from that reference.

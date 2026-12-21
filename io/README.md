@@ -23,6 +23,13 @@ if (result) {
 }
 ```
 
+For trajectories, link `conjkit::trajectory_readers` and include
+`<conjkit/io/readers.hpp>`. `parse_ocm_kvn` decodes an [OCM](../docs/ocm.md).
+`parse_csv_trajectory` and `parse_csv_covariance` read the
+[CSV columns](../docs/pair_screen.md) accepted by the command-line tool.
+Each takes the caller's `OffsetTable` and returns SI values with TAI epochs.
+`parse_epoch` and `utc_label` convert single timestamps exactly.
+
 Here `event` is a caller-owned `conjkit::ProviderEvent`. A successful read owns
 `raw` and every decoded value. Replay the received message by writing `raw`
 verbatim. Editing a field leaves those bytes untouched. On failure, inspect

@@ -84,6 +84,13 @@ for the full window. Projected methods produce one row per visit.
 `Entry::is_disk()` selects point estimates of circular disk mass. Two
 such estimates can still have different physical inputs or variance floors.
 
+`executable()` lists the methods this build can run, `references()` the
+pinned identities without a native implementation and `supporting(source)`
+the methods that accept one kind of study source. Each is a view over
+`registry()` in catalog order. `name(value)` gives the published name of
+a `Family`, `Input`, `OptionKind`, `Output`, `Workspace`, `Comparator`
+or `Adapter`. `conjkit methods --json` prints these names.
+
 `valid_plane_request(request)` checks the option type and numerical limits
 before execution. The native kernels use the same limits. Direct calls to
 `evaluate` preserve the kernel's error and completed work, including trial

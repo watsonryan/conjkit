@@ -8,11 +8,13 @@
 #include <conjkit/geometry.hpp>
 #include <conjkit/covariance_policy.hpp>
 
+#include <array>
 #include <cstddef>
 #include <expected>
 #include <functional>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 /// @brief Time-dependent Gaussian models of inward crossings of a hard-body sphere.
@@ -121,6 +123,17 @@ enum class Error {
     time_convergence,      ///< Rate history did not converge within the available mesh halvings.
     work_limit             ///< Total node or time sample budget exhausted.
 };
+
+/// @brief Name a rate fault for a diagnostic or report.
+/// @param error Fault returned by a rate or count calculation.
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    constexpr std::array<std::string_view, 7> names{
+        "invalid_input",       "covariance",       "numerical_range", "nonpositive_curvature",
+        "surface_convergence", "time_convergence", "work_limit"};
+    const auto index = static_cast<std::size_t>(error);
+    return index < names.size() ? names[index] : std::string_view{"unknown"};
+}
 
 /// @brief Single-time inward sphere flux and angular diagnostics.
 struct Rate {

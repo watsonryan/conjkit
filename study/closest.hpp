@@ -4,7 +4,7 @@
  * @author Watson
  */
 #pragma once
-#include "pair_geometry.hpp"
+#include "pair_stencil.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>

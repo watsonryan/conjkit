@@ -4,10 +4,13 @@
  * @author Watson
  */
 #pragma once
+#include <conjkit/methods.hpp>
+#include <conjkit/pair_geometry.hpp>
 #include <conjkit/orbital_fleet.hpp>
 #include <conjkit/pc.hpp>
 #include <conjkit/units.hpp>
 
+#include <array>
 #include <expected>
 #include <optional>
 #include <string_view>
@@ -22,6 +25,42 @@ enum class Method {
     foster,          ///< Foster circle in miss-aligned coordinates.
     principal_circle ///< Principal-axis circle with adaptive fallback.
 };
+/// @brief Every pair-screen estimator, in the order of its enumeration.
+inline constexpr std::array<Method, 4> all_methods = {Method::disk, Method::elrod, Method::foster,
+                                                      Method::principal_circle};
+
+/// @brief Identify a pair-screen estimator in the method registry.
+/// @param method Estimator selected for a screen.
+/// @return Registry identity, or methods::Method::unknown for an invalid value.
+[[nodiscard]] methods::Method registered(Method method) noexcept;
+
+/// @brief Give the short name of an estimator used in options and reports.
+/// @param method Estimator selected for a screen.
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view method_name(Method method) noexcept {
+    switch (method) {
+    case Method::disk:
+        return "disk";
+    case Method::elrod:
+        return "elrod";
+    case Method::foster:
+        return "foster";
+    case Method::principal_circle:
+        return "principal_circle";
+    }
+    return "unknown";
+}
+
+/// @brief Give the persistent registry name of an estimator, such as conjkit.pc.disk.
+/// @param method Estimator selected for a screen.
+/// @return Registered name with static storage, empty for an invalid value.
+[[nodiscard]] std::string_view method_id(Method method) noexcept;
+
+/// @brief Resolve a short name or a registry name without substitution.
+/// @param text Exact, case-sensitive name.
+/// @return Estimator, or no value for any other method.
+[[nodiscard]] std::optional<Method> find_method(std::string_view text) noexcept;
+
 /// @brief Decision on contact anywhere in the common interval.
 enum class Decision {
     inside,       ///< At least one contact.
@@ -84,13 +123,6 @@ struct Visit {
     std::optional<pc::CovarianceAudit> covariance{}; ///< Single method's covariance diagnostics.
 };
 
-/// @brief Source or numerical issue affecting one interval.
-struct Gap {
-    Instant begin{};         ///< First instant lacking classification.
-    Instant end{};           ///< End of this interval.
-    std::string_view reason; ///< Stable reason for retaining the interval.
-};
-
 /// @brief Independent decisions about the screening and physical spheres.
 struct Result {
     Decision decision{Decision::indeterminate}; ///< Any-time screening decision.
@@ -101,6 +133,47 @@ struct Result {
     std::vector<Gap> gaps;           ///< Unavailable or unresolved intervals.
     std::vector<Visit> visits;       ///< Ordered screening visits and candidates.
 };
+
+/// @brief Effect of a proposed trajectory on the any-time screening decision.
+enum class Change {
+    indeterminate, ///< Either screen is incomplete or undecided.
+    inside_both,   ///< Both trajectories enter the screening sphere.
+    removed,       ///< Only the nominal trajectory enters it.
+    introduced,    ///< Only the proposed trajectory enters it.
+    outside_both   ///< Neither trajectory enters it.
+};
+
+/// @brief Compare any-visit decisions only over two fully classified windows.
+/// @param nominal Screen of the baseline trajectory against one secondary.
+/// @param proposed Screen of the alternative trajectory against the same secondary.
+/// @return Change in the decision, or indeterminate for incomplete coverage.
+[[nodiscard]] constexpr Change change(const Result& nominal, const Result& proposed) noexcept {
+    if (!nominal.complete || !proposed.complete || nominal.decision == Decision::indeterminate ||
+        proposed.decision == Decision::indeterminate)
+        return Change::indeterminate;
+    if (nominal.decision == Decision::inside)
+        return proposed.decision == Decision::inside ? Change::inside_both : Change::removed;
+    return proposed.decision == Decision::inside ? Change::introduced : Change::outside_both;
+}
+
+/// @brief Name a change for a report.
+/// @param value Result of change().
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view change_name(Change value) noexcept {
+    switch (value) {
+    case Change::inside_both:
+        return "inside_both";
+    case Change::removed:
+        return "removed";
+    case Change::introduced:
+        return "introduced";
+    case Change::outside_both:
+        return "outside_both";
+    case Change::indeterminate:
+        break;
+    }
+    return "indeterminate";
+}
 
 /// @brief Screen a normalized track pair in ledger order.
 /// @param ledger Two tracks with explicit motion bounds on one common time grid.

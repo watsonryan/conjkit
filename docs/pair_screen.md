@@ -54,7 +54,7 @@ state and covariance series, before either grid is merged.
   nanoseconds since 1970-01-01 00:00:00 TAI, or `utc` for an ISO timestamp
   such as `2025-01-01T00:00:05Z`. Use up to nine decimal places. Only
   absolute CSV times can be paired with OEM or OCM. UTC conversion uses the
-  [pinned offset history](../apps/conjkit/screen_input.cpp) from January 1,
+  [pinned offset history](../apps/conjkit/inputs/trajectory.cpp) from January 1,
   1972 through June 27, 2027.
 - **Interpolation** uses cubic Hermite for position and velocity samples,
   and straight chords for positions alone. Each state CSV needs at least two
@@ -107,6 +107,10 @@ set `assessment.pc_method`. The short names and their
 | `elrod` | `conjkit.pc.elrod` | [Conditional Gaussian quadrature](elrod.md) |
 | `foster` | `conjkit.pc.foster.circle` | [Miss-aligned circular integral](foster.md) |
 | `principal_circle` | `conjkit.pc.principal_circle` | Fixed-order principal-axis integral with adaptive fallback |
+
+From C++, `pair_screen::find_method` resolves either spelling.
+`pair_screen::method_name` and `pair_screen::method_id` return them, and
+`pair_screen::registered` gives the entry in the [method registry](methods.md).
 
 All four estimate **local 2D Pc per visit**. Use them when relative
 motion is nearly rectilinear and covariance changes negligibly during
@@ -320,7 +324,7 @@ For native clients, link `conjkit::study` and call
 
 ## Convert SP3 or SPK
 
-The [optional converter](../apps/conjkit/screen_extra.py) writes GCRF
+The [optional converter](../tools/screen_extra.py) writes GCRF
 state CSV with `tai_ns` timestamps. It does not generate covariance.
 Use Python 3.9–3.12 and new output paths.
 
@@ -328,9 +332,9 @@ Use Python 3.9–3.12 and new output paths.
 python3 -m venv build/orbits
 build/orbits/bin/python -m pip install --only-binary=:all: --no-deps -r requirements/ephemerides.lock
 build/orbits/bin/python -m pip check
-build/orbits/bin/python apps/conjkit/screen_extra.py sp3 orbits.sp3 \
+build/orbits/bin/python tools/screen_extra.py sp3 orbits.sp3 \
   --satellite G01 --assume-itrs --out A.csv
-build/orbits/bin/python apps/conjkit/screen_extra.py spk orbit.bsp \
+build/orbits/bin/python tools/screen_extra.py spk orbit.bsp \
   --target -123 --assume-gcrf --start-tai 2025-01-01T00:00:00 \
   --stop-tai 2025-01-01T01:00:00 --step-s 10 --out B.csv
 ```

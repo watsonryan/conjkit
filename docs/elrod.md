@@ -59,3 +59,16 @@ The [unit tests](../tests/elrod.cpp) include a correlated plane, a tail near
 10⁻²⁶, an exact centered solution, rotated inputs, a singular covariance and
 work exhaustion. The [larger comparison](coverage.md) uses independent
 Cartesian moments.
+
+## Sources
+
+The reference implementation is [PcElrod](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/PcElrod.m) in the pinned CARA
+release, which cites the dissertation below.
+
+- Elrod, C., "Computational Bayesian Methods Applied to Complex Problems in
+  Bio and Astro Statistics," doctoral dissertation, Department of Statistical
+  Science, Baylor University, 2019
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Elrod_2019_Dissertation.pdf)).
+
+[Method coverage](coverage.md) records where this implementation agrees with
+and differs from that reference.

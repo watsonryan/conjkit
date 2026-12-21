@@ -199,3 +199,16 @@ source objective with tighter angular resolution reduced the largest
 3D difference to 6.67 × 10⁻¹⁶. The comparison uses 10⁻¹² for the
 plane, 10⁻¹⁰ for the analytic and refined spatial checks, and 10⁻⁴
 for the default spatial search.
+
+## Sources
+
+The reference implementations are [Uc2D_Credibility](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/CredibilityOfCollision/Uc2D_Credibility.m) and
+[Uc3D_Credibility](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/CredibilityOfCollision/Uc3D_Credibility.m) in the pinned CARA release, which cite the
+method as follows.
+
+- Delande, E. D., Jones, B. A., and Jah, M. K., "Exploring an Alternative
+  Approach to the Assessment of Collision Risk," Journal of Guidance, Control,
+  and Dynamics, Vol. 46, No. 3, pp. 467-482, 2023.
+
+[Method coverage](coverage.md) records where this implementation agrees with
+and differs from that reference.

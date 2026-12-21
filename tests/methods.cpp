@@ -420,6 +420,27 @@ void unsupported_middle() {
  * @return Nonzero on any failed check.
  */
 int main() {
+    // Each registry category has one stable name, and the views partition the catalog.
+    static_assert(name(Family::plane) == "plane" && name(Family::ephemeris) == "ephemeris");
+    static_assert(name(Input::unavailable) == "unavailable" && name(Input::product) == "product");
+    static_assert(name(OptionKind::principal) == "principal" &&
+                  name(OptionKind::specialized) == "specialized");
+    static_assert(name(Output::none) == "none" && name(Output::geometry) == "geometry");
+    static_assert(name(Workspace::fixed_local) == "fixed_local" &&
+                  name(Workspace::dynamic) == "dynamic");
+    static_assert(name(Comparator::counts_and_limits) == "counts_and_limits" &&
+                  name(Comparator::decisions) == "decisions");
+    static_assert(name(Adapter::reference) == "reference" &&
+                  name(Adapter::specialized) == "specialized");
+    std::size_t runnable{}, pinned{}, planar{};
+    for (const auto& entry : executable())
+        runnable += entry.executable() && entry.access == Access::ground_study;
+    for (const auto& entry : references())
+        pinned += !entry.executable() && entry.access == Access::unavailable;
+    for (const auto& entry : supporting(Source::plane))
+        planar += entry.contract(Source::plane).supported;
+    CHECK(runnable == 34 && pinned == 21 && runnable + pinned == registry().size());
+    CHECK(planar > 0 && planar < runnable);
     external_requests();
     native_registry();
     contracts();

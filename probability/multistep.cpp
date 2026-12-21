@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/multistep.hpp>
+#include "../core/state_covariance.hpp"
 #include "../core/symmetric_eigen.hpp"
 #include "../screening/encounter/encounter_density.hpp"
 #include <cmath>
@@ -44,27 +45,6 @@ bool semidefinite(const hall::Encounter& e, const hall::Matrix6& cross) noexcept
     return spectrum && spectrum->values.front() >= 0.;
 }
 
-/// @brief Rotate the position and velocity portions of an instantaneous RTN density response.
-/// @param state Inertial state defining the object's axes.
-/// @param driver Unscaled RTN response and fractional standard deviation.
-/// @return Response in inertial axes or invalid input for an undefined frame.
-std::expected<uncertainty::StateDriver, Error>
-rotate_driver(const CartesianState& state, const uncertainty::StateDriver& driver) noexcept {
-    const auto rotation = encounter::detail::rtn_rotation(state);
-    if (!rotation) return std::unexpected(Error::invalid_study);
-    auto result = driver;
-    for (unsigned offset : {0u, 3u}) {
-        const auto& v = driver.sensitivity;
-        const encounter::detail::Row<3> original{v[offset], v[offset + 1], v[offset + 2]};
-        for (unsigned j = 0; j < 3; ++j) {
-            const auto x = encounter::detail::inner((*rotation)[j], original);
-            if (!std::isfinite(x.hi)) return std::unexpected(Error::invalid_study);
-            result.sensitivity[offset + j] = x.hi;
-        }
-    }
-    return result;
-}
-
 /// @brief Select the position response without forming a rounded one-sigma displacement.
 /// @param d Unscaled state sensitivity in the source axes.
 /// @return Position contribution to the density model.
@@ -92,6 +72,21 @@ bool finite(const CartesianState& state) {
     for (double x : state.velocity_mps)
         if (!std::isfinite(x)) return false;
     return true;
+}
+
+/// @brief Derive one object's inertial covariance from the RTN axes of its own state.
+/// @param state Finite inertial state defining the instantaneous axes.
+/// @param rtn Position then velocity covariance in those axes, in SI units.
+/// @return Inertial covariance, or no value for undefined axes or an unusable matrix.
+std::optional<hall::Matrix6> inertial(const CartesianState& state,
+                                      const hall::Matrix6& rtn) noexcept {
+    using namespace encounter::detail;
+    const auto basis = frozen_rotation(state.position_m, state.velocity_mps, FrozenFrame::rsw);
+    if (!basis) return {};
+    // An explicit zero velocity row is a valid deterministic component in its source axes.
+    const auto rotated = inertial_from_rtn(rtn, *basis, true);
+    if (!rotated) return {};
+    return *rotated;
 }
 
 /// @brief Select the physical time domain of a native trial ensemble.
@@ -158,15 +153,35 @@ sequence::State reason(hall::Error error) {
         return S::unsupported;
     }
 }
+} // namespace
+
+std::expected<uncertainty::StateDriver, Error>
+inertial_driver(const CartesianState& state, const uncertainty::StateDriver& driver) noexcept {
+    const auto rotation = encounter::detail::rtn_rotation(state);
+    if (!rotation) return std::unexpected(Error::invalid_study);
+    auto result = driver;
+    for (unsigned offset : {0u, 3u}) {
+        const auto& v = driver.sensitivity;
+        const encounter::detail::Row<3> original{v[offset], v[offset + 1], v[offset + 2]};
+        for (unsigned j = 0; j < 3; ++j) {
+            const auto x = encounter::detail::inner((*rotation)[j], original);
+            if (!std::isfinite(x.hi)) return std::unexpected(Error::invalid_study);
+            result.sensitivity[offset + j] = x.hi;
+        }
+    }
+    return result;
+}
+
 /// @brief Bind the selector to one verified twelve-dimensional input distribution.
-/// @param s Common orbital distribution.
-/// @param options Execution controls.
-/// @param source Original RTN blocks for a message, otherwise null.
-/// @return Trace and raw stage evidence or a rejected request.
-std::expected<Result, Error> execute(const Study& s, const Options& options,
-                                     const io::Cdm* source) {
+std::expected<Result, Error> run(const Study& s, const Options& options) {
     using sequence::Indicators;
-    const auto& e = s.encounter;
+    // The supplied blocks stay in their source axes for the exact zero patterns and the
+    // plane projection. Every other stage uses the inertial blocks held in e.
+    const auto& source = s.encounter;
+    auto e = s.encounter;
+    const bool rtn = s.covariance_basis == encounter::Basis::rtn;
+    if (!rtn && s.covariance_basis != encounter::Basis::inertial)
+        return std::unexpected(Error::invalid_study);
     auto p = options.plan;
     const auto* trials = std::get_if<Trials>(&options.sampling);
     const auto* ext = std::get_if<External>(&options.sampling);
@@ -177,6 +192,13 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
         !(e.mu_m3_s2 > 0 && std::isfinite(e.mu_m3_s2)) ||
         (s.frame != encounter::Frame::eme2000 && s.frame != encounter::Frame::gcrf))
         return std::unexpected(Error::invalid_study);
+    if (rtn) {
+        const auto first = inertial(e.primary, source.primary_covariance);
+        const auto second = inertial(e.secondary, source.secondary_covariance);
+        if (!first || !second) return std::unexpected(Error::invalid_study);
+        e.primary_covariance = *first;
+        e.secondary_covariance = *second;
+    }
     if (options.velocity_check < VelocityCheck::none ||
         options.velocity_check > VelocityCheck::diagonal_and_cross ||
         !pc::valid_policy(options.covariance_policy) || p.usage || p.upper || p.log_correction ||
@@ -199,9 +221,7 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
                 static_cast<double>(ext->request.scope.radius_um) / 1e6 != e.radius_m))
         return std::unexpected(Error::external_scope);
     Result r{};
-    r.velocity_quality = {
-        quality(source ? *source->objects[0].covariance_si : e.primary_covariance),
-        quality(source ? *source->objects[1].covariance_si : e.secondary_covariance)};
+    r.velocity_quality = {quality(source.primary_covariance), quality(source.secondary_covariance)};
     r.quality_stop = std::ranges::any_of(r.velocity_quality, [&](const VelocityQuality& q) {
         return (options.velocity_check >= VelocityCheck::diagonal && q.zero_diagonal) ||
                (options.velocity_check == VelocityCheck::diagonal_and_cross && q.zero_cross);
@@ -217,7 +237,8 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
             return std::unexpected(Error::invalid_options);
         auto first = d.primary, second = d.secondary;
         if (d.basis == encounter::Basis::rtn) {
-            const auto a = rotate_driver(e.primary, first), b = rotate_driver(e.secondary, second);
+            const auto a = inertial_driver(e.primary, first),
+                       b = inertial_driver(e.secondary, second);
             if (!a || !b) return std::unexpected(Error::invalid_study);
             first = *a;
             second = *b;
@@ -239,10 +260,10 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
         p.sample != sequence::Mode::prevent && trial_cross == hall::Matrix6{} && dynamics &&
         trials->orbital_elements &&
         (*dynamics == sdmc::Dynamics::two_body || *dynamics == sdmc::Dynamics::alternate);
-    // A source CDM with independent objects was validated before rotation. A zero
-    // velocity row can rotate into a null mode with no zero diagonal entries.
+    // Independent RTN blocks were validated before rotation. A zero velocity row can
+    // rotate into a null mode with no zero diagonal entries.
     if (!factor && r.quality_stop) {
-        if ((!source || trial_cross != hall::Matrix6{}) && !semidefinite(e, trial_cross))
+        if ((!rtn || trial_cross != hall::Matrix6{}) && !semidefinite(e, trial_cross))
             return std::unexpected(Error::covariance);
     } else if (!factor && !independent_kepler)
         return std::unexpected(Error::covariance);
@@ -250,10 +271,10 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
                         position(e.primary_covariance)};
     encounter::Object b{e.secondary, s.epoch, s.frame, encounter::Basis::inertial,
                         position(e.secondary_covariance)};
-    if (source) {
+    if (rtn) {
         a.basis = b.basis = encounter::Basis::rtn;
-        a.covariance_m2 = position(*source->objects[0].covariance_si);
-        b.covariance_m2 = position(*source->objects[1].covariance_si);
+        a.covariance_m2 = position(source.primary_covariance);
+        b.covariance_m2 = position(source.secondary_covariance);
     }
     if (options.density && options.density->plane) {
         const auto& d = *options.density;
@@ -471,66 +492,5 @@ std::expected<Result, Error> execute(const Study& s, const Options& options,
     }
     return r;
 }
-} // namespace
 
-std::expected<uncertainty::StateDriver, Error> density_driver(const io::CdmObject& object,
-                                                              encounter::Basis basis) noexcept {
-    if (basis != encounter::Basis::rtn && basis != encounter::Basis::inertial)
-        return std::unexpected(Error::invalid_options);
-    if (!object.density || (object.frame != io::Frame::gcrf && object.frame != io::Frame::eme2000))
-        return std::unexpected(Error::invalid_study);
-    const auto& d = *object.density;
-    if (!(d.uncertainty >= 0.) || !std::isfinite(d.uncertainty) ||
-        !finite({d.position_m, d.velocity_m_s}))
-        return std::unexpected(Error::invalid_study);
-    uncertainty::StateDriver driver{};
-    driver.sigma = d.uncertainty;
-    for (unsigned j = 0; j < 3; ++j) {
-        driver.sensitivity[j] = d.position_m[j];
-        driver.sensitivity[j + 3] = d.velocity_m_s[j];
-    }
-    if (basis == encounter::Basis::inertial)
-        return rotate_driver({object.state.position_m, object.state.velocity_m_s}, driver);
-    return driver;
-}
-
-std::expected<Density, Error> density_from_cdm(const io::Cdm& message,
-                                               encounter::Basis basis) noexcept {
-    if (message.objects[0].frame != message.objects[1].frame)
-        return std::unexpected(Error::invalid_study);
-    const auto first = density_driver(message.objects[0], basis);
-    const auto second = density_driver(message.objects[1], basis);
-    if (!first || !second) return std::unexpected(!first ? first.error() : second.error());
-    Density result{*first, *second};
-    result.basis = basis;
-    return result;
-}
-
-/// @brief Evaluate the common Cartesian inputs without an intermediate message.
-std::expected<Result, Error> run(const Study& s, const Options& options) {
-    return execute(s, options, nullptr);
-}
-
-/// @brief Transport the complete state while preserving the source RTN data for the plane.
-std::expected<Result, Error>
-run(const io::Cdm& message, const io::OffsetTable& table,
-    const std::variant<encounter::Independent, hall::Matrix6>& dependence, const Options& options) {
-    const auto epoch = io::resolve(message.tca, table);
-    if (!epoch || !message.hbr_m) return std::unexpected(Error::invalid_study);
-    const auto a = io::inertial_cartesian(message.objects[0], *epoch, true);
-    const auto b = io::inertial_cartesian(message.objects[1], *epoch, true);
-    if (!a || !b || !a->covariance || !b->covariance || a->frame != b->frame)
-        return std::unexpected(Error::invalid_study);
-    Study s{};
-    s.epoch = *epoch;
-    s.frame = a->frame == io::Frame::eme2000 ? encounter::Frame::eme2000 : encounter::Frame::gcrf;
-    auto& e = s.encounter;
-    e.primary = {a->state.position_m, a->state.velocity_m_s};
-    e.secondary = {b->state.position_m, b->state.velocity_m_s};
-    e.primary_covariance = *a->covariance;
-    e.secondary_covariance = *b->covariance;
-    if (const auto* x = std::get_if<hall::Matrix6>(&dependence)) e.cross_covariance = *x;
-    e.radius_m = *message.hbr_m;
-    return execute(s, options, &message);
-}
 } // namespace conjkit::multistep

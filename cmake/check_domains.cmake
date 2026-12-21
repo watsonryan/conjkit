@@ -8,11 +8,14 @@ function(conjkit_check_domains)
   # also protects consumers against transitive dependencies through another library.
   set(leaves types io digest reporting assessment encounter pc rates sampling screen)
   set(probability types digest encounter pc rates sampling elrod diagnostics foster scaling
-      methods credibility orbital_sampling hall sdmc simulation uncertainty conditional sequence bfmc)
+      methods credibility orbital_sampling hall sdmc simulation uncertainty conditional sequence bfmc
+      multistep)
   set(screening types digest screen refine fleet schedule index rescreen shards)
   set(policy types digest sequence reporting core assessment evidence history audit manifest)
+  # Adapters bind decoded messages to the numerical methods above them.
+  set(adapters cdm_multistep oem_ephemeris_pc)
   set(composites orbital_fleet orbital_shards orbital_rescreen ephemeris
-      ephemeris_pc multistep probability screening)
+      probability screening ${adapters})
   set(services ground study)
 
   # Recover public header ownership and private implementation directories from CMake.
@@ -39,7 +42,43 @@ function(conjkit_check_domains)
     endforeach()
   endforeach()
 
-  foreach(target IN LISTS conjkit_install)
+  # Directories register targets in any order. Visit each target after the installed
+  # targets it links, so the implementation directories of its dependencies are known.
+  set(ordered "")
+  set(waiting ${conjkit_install})
+  while(waiting)
+    set(blocked "")
+    foreach(target IN LISTS waiting)
+      set(ready TRUE)
+      foreach(property IN ITEMS LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
+        get_property(links TARGET ${target} PROPERTY ${property})
+        foreach(link IN LISTS links)
+          string(REGEX REPLACE "^\\$<LINK_ONLY:([^>]+)>$" "\\1" dependency "${link}")
+          if(TARGET "${dependency}")
+            get_property(alias TARGET "${dependency}" PROPERTY ALIASED_TARGET)
+            if(alias)
+              set(dependency "${alias}")
+            endif()
+          endif()
+          if(dependency IN_LIST conjkit_install AND NOT dependency IN_LIST ordered
+             AND NOT dependency STREQUAL target)
+            set(ready FALSE)
+          endif()
+        endforeach()
+      endforeach()
+      if(ready)
+        list(APPEND ordered ${target})
+      else()
+        list(APPEND blocked ${target})
+      endif()
+    endforeach()
+    if("${blocked}" STREQUAL "${waiting}")
+      message(FATAL_ERROR "Installed libraries link each other in a cycle: ${blocked}")
+    endif()
+    set(waiting ${blocked})
+  endwhile()
+
+  foreach(target IN LISTS ordered)
     get_target_property(component ${target} EXPORT_NAME)
     if(component IN_LIST leaves)
       set(allowed types ${component})
@@ -53,10 +92,16 @@ function(conjkit_check_domains)
       set(allowed ${policy})
     elseif(component STREQUAL "oem_trajectory")
       set(allowed types io trajectory oem_trajectory)
+    elseif(component STREQUAL "trajectory_readers")
+      set(allowed types io trajectory trajectory_readers)
+    elseif(component STREQUAL "ephemeris_pc")
+      # Probability methods see normalized trajectories, never a file format.
+      set(allowed ${probability} trajectory ephemeris_pc)
     elseif(component STREQUAL "analysis")
       set(allowed types analysis io encounter pc reporting)
     elseif(component IN_LIST composites)
-      set(allowed ${probability} ${screening} ${policy} io trajectory oem_trajectory ${composites})
+      set(allowed ${probability} ${screening} ${policy} io trajectory oem_trajectory
+          trajectory_readers ephemeris_pc ${composites})
     elseif(component IN_LIST services)
       set(allowed ${conjkit_components})
     else()
@@ -85,7 +130,7 @@ function(conjkit_check_domains)
       endforeach()
     endforeach()
 
-    # Targets are registered from leaves to services. Expose implementation
+    # Each target follows the targets it links. Expose implementation
     # directories only along verified links, including transitive dependencies.
     list(APPEND private_${component} ${shared})
     list(REMOVE_DUPLICATES private_${component})

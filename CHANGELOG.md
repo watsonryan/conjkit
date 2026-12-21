@@ -1,0 +1,55 @@
+<!--
+@file CHANGELOG.md
+@brief Changes in each release.
+@author Watson
+-->
+
+# Changelog
+
+## 0.4.0
+
+First public release, under the BSD 2-Clause License. The release date is
+set when the version is tagged.
+
+### Library
+
+- Local collision probability on an encounter plane: disk, principal-axis,
+  Foster and Elrod integrals, projected sampling and covariance scaling.
+- Expected inward entries: instantaneous rates, Hall reductions and integrals,
+  and counts along supplied trajectories.
+- Contact over a time window from jointly sampled trajectories or a joint
+  trajectory error model.
+- Automatic selection across the plane, orbital and sampling stages, with
+  every stage's evidence retained.
+- Trajectory normalization on one time grid, pair and fleet screening,
+  closest approach and every local minimum of a pair or fleet.
+- Readers for CDM and OEM messages in `conjkit::io` and for CSV and OCM
+  trajectories in `conjkit::trajectory_readers`.
+- Adapters from decoded messages to the numerical methods:
+  `conjkit::cdm_multistep`, `conjkit::oem_ephemeris_pc` and
+  `conjkit::oem_trajectory`. The probability methods read no message format.
+- CARA covariance policies across the plane, orbital and sampling methods,
+  with a strict mode that disables clipping.
+- Reporting rules, evidence records and replay of supplied histories.
+
+### Command-line tool
+
+- `screen`, `pc`, `catalog`, `compare-trajectories`, `inspect` and `closest`
+  for trajectories. `cdm` and `history` for messages. `fleet` and
+  `benchmark tracss` for all pairs. `validate`, `run`, `compare`, `assess`,
+  `verify` and `render` for YAML studies.
+- The tool builds with the library or on its own against an installed package.
+
+### Changes from earlier snapshots
+
+Commits before the tag carried the same version number. Compared with those:
+
+- The decoded-message overloads of `multistep::run`, `density_driver` and
+  `density_from_cdm` are declared in `<conjkit/io/multistep.hpp>`.
+- The two-product overload of `ephemeris_pc::evaluate` is declared in
+  `<conjkit/io/ephemeris_pc.hpp>`.
+- `multistep::Study` gained `covariance_basis`, which changes its layout.
+- State epochs must increase strictly across all segments of an ephemeris.
+- Burn simulation, the CDM trial calculator, the impulse and free-drift
+  interfaces and two-body trajectory Pc were removed. Supply trajectories
+  with maneuvers already applied.

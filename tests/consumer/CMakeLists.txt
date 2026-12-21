@@ -51,7 +51,9 @@ foreach(component IN ITEMS
     encounter ephemeris ephemeris_pc evidence fleet foster ground history index
     io manifest methods orbital_fleet orbital_shards orbital_rescreen orbital_sampling pc rates refine
     rescreen sampling scaling schedule screen sequence shards
-    conditional uncertainty elrod hall sdmc simulation multistep trajectory oem_trajectory study probability screening)
+    conditional uncertainty elrod hall sdmc simulation multistep trajectory oem_trajectory trajectory_readers
+    cdm_multistep oem_ephemeris_pc
+    study probability screening)
   if(EXPECT_FLIGHT AND TARGET conjkit::${component})
     message(FATAL_ERROR "Unexpected ground library ${component} in reporting installation")
   elseif(NOT EXPECT_FLIGHT AND NOT TARGET conjkit::${component})
@@ -69,6 +71,12 @@ if(NOT EXPECT_FLIGHT)
   add_executable(installed_pair_screen ../pair_screen.cpp)
   target_link_libraries(installed_pair_screen PRIVATE conjkit::study)
   add_test(NAME installed.pair_screen COMMAND installed_pair_screen)
+  add_executable(installed_pair_geometry ../pair_geometry.cpp)
+  target_link_libraries(installed_pair_geometry PRIVATE conjkit::study)
+  add_test(NAME installed.pair_geometry COMMAND installed_pair_geometry)
+  add_executable(installed_fleet_search ../fleet_search.cpp)
+  target_link_libraries(installed_fleet_search PRIVATE conjkit::study)
+  add_test(NAME installed.fleet_search COMMAND installed_fleet_search)
   add_executable(installed_adapters ../study/adapters.cpp)
   target_link_libraries(installed_adapters PRIVATE conjkit::study)
   add_test(NAME installed.adapters COMMAND installed_adapters)
@@ -76,4 +84,9 @@ if(NOT EXPECT_FLIGHT)
   add_executable(installed_conditional ../conditional.cpp)
   target_link_libraries(installed_conditional PRIVATE conjkit::conditional conjkit::io)
   add_test(NAME installed.conditional COMMAND installed_conditional)
+
+  add_executable(installed_readers ../readers.cpp)
+  target_link_libraries(installed_readers PRIVATE conjkit::trajectory_readers)
+  add_test(NAME installed.readers COMMAND installed_readers
+           "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tracss/tracks/001.ocm")
 endif()

@@ -271,6 +271,9 @@ void invalid() {
  * @return Nonzero when any check fails.
  */
 int main() {
+    static_assert(error_name(Error::invalid_input) == "invalid_input" &&
+                  error_name(Error::mixed_study) == "mixed_study" &&
+                  error_name(Error::incomplete) == "incomplete");
     binomial();
     zero_hits();
     fixed_trials();

@@ -483,6 +483,9 @@ void variation() {
 /// @brief Run independent flux, count, time and limit checks.
 /// @return Nonzero on failed expectations.
 int main() {
+    static_assert(error_name(Error::invalid_input) == "invalid_input" &&
+                  error_name(Error::nonpositive_curvature) == "nonpositive_curvature" &&
+                  error_name(Error::work_limit) == "work_limit");
     subcase("f7.alias", aliasing);
     subcase("f7.omissions", supported);
     subcase("f7.variation", variation);

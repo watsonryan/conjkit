@@ -8,6 +8,7 @@
 #include <conjkit/adapters.hpp>
 #include <conjkit/ephemeris_pc.hpp>
 #include <conjkit/evidence.hpp>
+#include <conjkit/io/trajectory.hpp>
 #include <conjkit/methods.hpp>
 #include <conjkit/orbital_fleet.hpp>
 #include <conjkit/units.hpp>

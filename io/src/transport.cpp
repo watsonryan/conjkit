@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include <conjkit/io/transport.hpp>
-#include "../../core/frozen_rotation.hpp"
+#include "../../core/state_covariance.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -20,8 +20,6 @@ using namespace std::chrono;
 using Vector = std::array<double, 3>;
 /// @brief Alias for preparation errors.
 using E = TransportError;
-/// @brief Smallest accepted dimensionless correlation pivot.
-constexpr double pivot_floor = 1e-12;
 
 /**
  * @brief Validate the entire schedule, including transitions after the query.
@@ -141,34 +139,26 @@ Prepared<void> orientation(const Rotation& t, OffsetTable table) noexcept {
 }
 
 /**
+ * @brief Report a shared covariance fault in the transport error domain.
+ * @param fault Shape, conditioning or range failure.
+ * @return Corresponding preparation error.
+ */
+E transport_error(encounter::detail::CovarianceFault fault) noexcept {
+    using enum encounter::detail::CovarianceFault;
+    return fault == invalid ? E::invalid_covariance
+           : fault == range ? E::range
+                            : E::ill_conditioned;
+}
+
+/**
  * @brief Check the dimensionless correlation Cholesky pivots.
  * @param p SI Cartesian or RTN covariance.
  * @param allow_deterministic Accept zero velocity variance only with zero covariances.
  * @return Success or a shape, range or conditioning error.
  */
 Prepared<void> check_covariance(const Matrix6& p, bool allow_deterministic = false) noexcept {
-    Matrix6 l{};
-    for (int i = 0; i < 6; ++i) {
-        if (allow_deterministic && i >= 3 && p[i][i] == 0.) {
-            for (int j = 0; j < 6; ++j)
-                if (p[i][j] != 0. || p[j][i] != 0.) return std::unexpected(E::invalid_covariance);
-            continue;
-        }
-        if (!(p[i][i] > 0) || !std::isfinite(p[i][i]))
-            return std::unexpected(E::invalid_covariance);
-        for (int j = 0; j <= i; ++j) {
-            if (p[j][j] == 0.) continue;
-            if (!std::isfinite(p[i][j]) || p[i][j] != p[j][i])
-                return std::unexpected(E::invalid_covariance);
-            double x = i == j ? 1 : p[i][j] / std::sqrt(p[i][i]) / std::sqrt(p[j][j]);
-            if (!std::isfinite(x) || std::abs(x) > 1) return std::unexpected(E::invalid_covariance);
-            for (int k = 0; k < j; ++k)
-                x = std::fma(-l[i][k], l[j][k], x);
-            if (i == j && !(x > 0)) return std::unexpected(E::invalid_covariance);
-            if (i == j && x <= pivot_floor) return std::unexpected(E::ill_conditioned);
-            l[i][j] = i == j ? std::sqrt(x) : x / l[j][j];
-        }
-    }
+    if (const auto fault = encounter::detail::covariance_fault(p, allow_deterministic))
+        return std::unexpected(transport_error(*fault));
     return {};
 }
 
@@ -260,18 +250,9 @@ Prepared<Cartesian> inertial_cartesian(const CdmObject& object, Instant epoch,
     if (!basis) return std::unexpected(E::ill_conditioned);
     Cartesian result{object.frame, epoch, object.state, {}};
     if (object.covariance_si) {
-        const auto& source = *object.covariance_si;
-        if (auto ok = check_covariance(source, allow_deterministic); !ok)
-            return std::unexpected(ok.error());
-        result.covariance = frozen_covariance(source, *basis);
-        if (!result.covariance) return std::unexpected(E::range);
-        // An orthogonal rotation preserves rank. A source null axis can rotate away
-        // from a coordinate axis, so the result cannot pass a full-rank Cholesky check.
-        const bool singular = source[3][3] == 0. || source[4][4] == 0. || source[5][5] == 0.;
-        if (!singular) {
-            if (auto ok = check_covariance(*result.covariance); !ok)
-                return std::unexpected(ok.error());
-        }
+        const auto rotated = inertial_from_rtn(*object.covariance_si, *basis, allow_deterministic);
+        if (!rotated) return std::unexpected(transport_error(rotated.error()));
+        result.covariance = *rotated;
     }
     return result;
 }

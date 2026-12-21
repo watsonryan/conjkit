@@ -16,7 +16,7 @@ multiple visits per slab, one-sided states and reconstruction checks, use
 [orbital re-screening](orbital_rescreen.md).
 
 Link `conjkit::rescreen` and include `<conjkit/rescreen.hpp>`. The
-[fleet index](index.md) plan must contain one protected object.
+[fleet index](fleet_index.md) plan must contain one protected object.
 
 ## Prepare the trajectories
 
@@ -112,7 +112,7 @@ It calls `index::scan` once for the baseline and once per replacement on
 the same grid, shape and secondaries. It joins sorted retained records with
 the nominal records for each comparison. Storage grows with the full
 retained inventory across all scenarios. The numerical assumptions and
-pruning limits of the [fleet index](index.md) apply throughout.
+pruning limits of the [fleet index](fleet_index.md) apply throughout.
 
 Both comparisons cover only the supplied piecewise linear geometries.
 They do not estimate collision probabilities or validate the scope of the

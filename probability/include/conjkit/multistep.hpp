@@ -8,7 +8,6 @@
 #include <conjkit/encounter.hpp>
 #include <conjkit/hall.hpp>
 #include <conjkit/pc.hpp>
-#include <conjkit/io/transport.hpp>
 #include <conjkit/simulation.hpp>
 #include <conjkit/uncertainty.hpp>
 #include <variant>
@@ -16,11 +15,17 @@
 /// @brief End-to-end selection with derived applicability and retained stage evidence.
 namespace conjkit::multistep {
 /// @brief The same physical event for every stage. An all-zero cross block declares independence.
+/// @details Supply each object's covariance once, in the axes of its source. For RTN axes,
+/// run() checks the zero patterns and projects the plane in those axes and derives the inertial
+/// blocks itself. A covariance rotated from RTN beforehand can lose an exact null velocity mode
+/// to rounding.
 struct Study {
-    hall::Encounter
-        encounter{}; ///< Inertial orbital means, SI covariance blocks, radius and gravity.
+    hall::Encounter encounter{}; ///< Inertial states, both object covariances in covariance_basis,
+                                 ///< the inertial cross block, radius and gravity, all in SI.
     Instant epoch{}; ///< Common event epoch, also required to match any external product TCA.
     encounter::Frame frame{encounter::Frame::eme2000}; ///< Inertial axes shared by both states.
+    encounter::Basis covariance_basis{
+        encounter::Basis::inertial}; ///< Common inertial axes or each object's own RTN axes.
 };
 /// @brief Perturbed trajectories and numerical error controls for brute-force Monte Carlo.
 struct Numerical {
@@ -95,7 +100,8 @@ struct Options {
 };
 /// @brief Invalid common input or violated stage contract.
 enum class Error {
-    invalid_study,   ///< Nonfinite input or invalid frame, gravity or radius.
+    invalid_study,   ///< Nonfinite input, invalid frame, gravity, radius or covariance basis,
+                     ///< or an RTN covariance that cannot be rotated.
     covariance,      ///< Joint covariance factorization failed.
     invalid_options, ///< Ambiguous stage controls, invalid plan or missing sampling policy.
     external_scope,  ///< Missing event identity or inconsistent external study scope.
@@ -128,33 +134,16 @@ struct Result {
     std::optional<hall::IntegrationWork> diagnostic_work{}; ///< Separate diagnostic costs.
     std::optional<sdmc::KeplerAudit> sampling_covariance{}; ///< Independent Kepler spectra.
 };
-/// @brief Convert one object's instantaneous density sensitivity without assuming a shared driver.
-/// @param object Source object with a complete response in RTN coordinates.
-/// @param basis Requested output axes.
-/// @return Position and velocity response, or an error for missing or invalid inputs.
+/// @brief Rotate an instantaneous RTN density response to the inertial axes of its state.
+/// @param state Inertial state defining the object's radial, transverse and normal axes.
+/// @param driver Unscaled RTN response and fractional standard deviation.
+/// @return Response in inertial axes, or invalid_study for an undefined frame.
 [[nodiscard]] std::expected<uncertainty::StateDriver, Error>
-density_driver(const io::CdmObject& object, encounter::Basis basis) noexcept;
-
-/// @brief Read a pair of density responses from a CDM with both sets of metadata present.
-/// @param message Source message with instantaneous RTN sensitivities in SI.
-/// @param basis Retain RTN inputs for projection or request inertial components for inspection.
-/// @return Responses with unit correlation and all stages enabled, or invalid input.
-[[nodiscard]] std::expected<Density, Error>
-density_from_cdm(const io::Cdm& message, encounter::Basis basis = encounter::Basis::rtn) noexcept;
+inertial_driver(const CartesianState& state, const uncertainty::StateDriver& driver) noexcept;
 
 /// @brief Derive applicability and run each requested method without caller-provided callbacks.
 /// @param study Common Cartesian orbital state distribution in SI.
 /// @param options Selection policy, count interpretation, budgets and optional sampling method.
 /// @return Stage trace with all evidence, or a rejected common input or plan.
 [[nodiscard]] std::expected<Result, Error> run(const Study& study, const Options& options = {});
-/// @brief Run a common-epoch orbital study directly on a decoded CDM with both state covariances.
-/// @param message Two inertial states, RTN covariances and a positive combined HBR in SI.
-/// @param table UTC to TAI offsets covering the CDM TCA.
-/// @param dependence Explicit independence or the full cross block in common inertial axes.
-/// @param options Selection policy and numerical controls.
-/// @return Stage evidence or failure before a coherent study could be formed.
-[[nodiscard]] std::expected<Result, Error>
-run(const io::Cdm& message, const io::OffsetTable& table,
-    const std::variant<encounter::Independent, hall::Matrix6>& dependence,
-    const Options& options = {});
 } // namespace conjkit::multistep

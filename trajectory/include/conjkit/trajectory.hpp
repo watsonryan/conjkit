@@ -18,6 +18,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /// @brief Immutable ground analysis inputs shared by contact and probability calculations.
@@ -41,6 +42,26 @@ enum class Status {
     invalid_covariance,        ///< Nonfinite or asymmetric covariance endpoint.
     arithmetic_range           ///< Position polynomial or error bounds out of range.
 };
+
+/// @brief Name the reason an interval is unusable.
+/// @param status Geometry or covariance disposition of one interval.
+/// @return Stable identifier with static storage, or an empty string for usable support.
+[[nodiscard]] constexpr std::string_view status_reason(Status status) noexcept {
+    constexpr std::string_view names[]{"",
+                                       "outside_product",
+                                       "gap",
+                                       "outside_usable_window",
+                                       "outside_validity",
+                                       "unsupported_frame",
+                                       "unsupported_interpolation",
+                                       "spacing_limit",
+                                       "missing_covariance",
+                                       "invalid_covariance",
+                                       "arithmetic_range"};
+    static_assert(std::size(names) == static_cast<unsigned>(Status::arithmetic_range) + 1);
+    const auto index = static_cast<unsigned>(status);
+    return index < std::size(names) ? names[index] : std::string_view{"unknown"};
+}
 
 /// @brief Structural failures precluding a consistent ledger.
 enum class Error {

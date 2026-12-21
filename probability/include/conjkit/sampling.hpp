@@ -12,6 +12,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string_view>
 
 /** @brief Reproducible projected Gaussian studies with predeclared sample counts. */
 namespace conjkit::sampling {
@@ -38,6 +39,16 @@ enum class Error : std::uint8_t {
     mixed_study,     ///< Shards belong to different plans.
     incomplete       ///< The required index sequence has a gap, repeat or overlap.
 };
+
+/// @brief Name a sampling fault for a diagnostic or report.
+/// @param error Fault returned by a sampling calculation.
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    constexpr std::array<std::string_view, 6> names{"invalid_input",   "work_limit",  "covariance",
+                                                    "numerical_range", "mixed_study", "incomplete"};
+    const auto index = static_cast<std::size_t>(error);
+    return index < names.size() ? names[index] : std::string_view{"unknown"};
+}
 
 /** @brief Number of Bernoulli observations and successes. */
 struct Counts {
