@@ -6,6 +6,7 @@
 #pragma once
 
 #include <conjkit/adapters.hpp>
+#include <conjkit/catalog.hpp>
 #include <conjkit/ephemeris_pc.hpp>
 #include <conjkit/evidence.hpp>
 #include <conjkit/io/trajectory.hpp>
@@ -116,6 +117,19 @@ struct Method {
     rates::Options integration{}; ///< Time and surface budgets for an entry count.
     std::optional<pc::CovariancePolicy>
         orbital{}; ///< Explicit orbital covariance transport and policy.
+    /// Comparison identity with static storage and no native method. When set, the
+    /// request is recorded as reference_only and request.method stays unknown.
+    const catalog::Reference* reference{};
+
+    /// @return Registered name of the method or of the reference identity, else empty.
+    [[nodiscard]] std::string_view name() const noexcept;
+    /// @return Registered revision of the method or of the reference identity, else empty.
+    [[nodiscard]] std::string_view revision() const noexcept;
+    /// @brief Determine the row scope and quantity of this request before dispatch.
+    /// @param source Owned study input.
+    /// @return Contract of the registered method, one unavailable attempt for a reference
+    /// identity, or no value for a request without a registered identity.
+    [[nodiscard]] std::optional<methods::Contract> contract(methods::Source source) const noexcept;
 };
 
 /// @brief Archive identity and uncertainty ownership shared by both trajectory formats.

@@ -1,6 +1,6 @@
 /**
  * @file methods.cpp
- * @brief Inspect ground study identities and dispatch an ordered comparison.
+ * @brief Resolve executable method identities and dispatch an ordered comparison.
  * @author Watson
  */
 #include <conjkit/methods.hpp>
@@ -11,367 +11,95 @@
 namespace conjkit::methods {
 namespace {
 
-/**
- * @brief Describe a local projected method with fixed work storage.
- * @param method In-process native identity.
- * @param name Stable name for persistence.
- * @param family Study category.
- * @param options Permitted request settings.
- * @param output Quantity returned by this method.
- * @param comparator Applicable comparison type.
- * @return Metadata for the native study revision.
- */
-constexpr Entry native(Method method, std::string_view name, Family family, OptionKind options,
-                       Output output, Comparator comparator) noexcept {
-    Entry entry{method,
-                name,
-                native_revision,
-                family,
-                Access::ground_study,
-                Input::plane_and_radius,
-                options,
-                output,
-                Workspace::fixed_local,
-                comparator};
-    entry.domain = "local_plane";
-    entry.request_type = "methods::Request";
-    entry.provider = "none";
-    switch (options) {
-    case OptionKind::principal:
-        entry.settings = "optional positive mode, variance floor, adaptive fallback";
-        entry.budget = "quadrature order";
-        break;
-    case OptionKind::elrod:
-        entry.settings = "optional order, maximum order, variance floor";
-        entry.budget = "quadrature order";
-        break;
-    case OptionKind::foster:
-        entry.settings = "optional zero-miss policy, tolerances and refinement limit";
-        entry.budget = "refinements";
-        break;
-    case OptionKind::sampling:
-        entry.settings = "required seed, trials and confidence";
-        entry.budget = "trials";
-        break;
-    case OptionKind::none:
-        entry.settings = "none";
-        entry.budget = "fixed";
-        break;
-    default:
-        break;
-    }
-    return entry;
+/// @brief Register a local projected method.
+/// @param method In-process native identity.
+/// @param name Stable name for persistence.
+/// @param options Permitted request settings.
+/// @param output Quantity returned by this method.
+/// @return Dispatch contract for the native study revision.
+constexpr Entry plane(Method method, std::string_view name, OptionKind options,
+                      Output output) noexcept {
+    return {method, name, native_revision, options, output, Adapter::plane};
 }
 
-/**
- * @brief Preserve a pinned reference identity without authorizing execution.
- * @param method In-process reference identity.
- * @param name Full name of the reference method.
- * @param family Reference category.
- * @return Unavailable entry with no local execution contract.
- */
-constexpr Entry reference(Method method, std::string_view name, Family family) noexcept {
-    return {method,
-            name,
-            cara_revision,
-            family,
-            Access::unavailable,
-            Input::unavailable,
-            OptionKind::unavailable,
-            Output::none,
-            Workspace::none,
-            Comparator::none};
-}
-
-/// @brief Method-specific input, domain and work settings for a typed adapter.
+/// @brief Call surface of a method outside the ordered plane comparison.
 struct Binding {
-    std::string_view request_type;     ///< Compiled C++ argument type.
-    std::string_view settings;         ///< Accepted controls.
-    std::string_view domain;           ///< Support of the returned result.
-    std::string_view budget;           ///< Limits on numerical work.
-    std::string_view provider{"none"}; ///< Named provider for a callback.
-    std::optional<Source> source{};    ///< Corresponding specialized study source, if any.
+    Adapter adapter{Adapter::specialized}; ///< Typed adapter or supplied tracks.
+    std::string_view provider{"none"};     ///< Named provider for a callback.
+    std::optional<Source> source{};        ///< Corresponding specialized study source, if any.
 };
 
-/// @brief Bind the input and output types to the numerical contract.
+/// @brief Register a method with its own typed request.
 /// @param method In-process identity.
 /// @param name Stable name for persistence.
-/// @param family Study category.
-/// @param input Data contract.
 /// @param output Quantity returned.
-/// @param workspace Storage required beyond the result.
-/// @param comparator Applicable comparison.
-/// @param binding Method-specific controls and support.
-/// @return A native contract for a typed C++ call.
-constexpr Entry typed(Method method, std::string_view name, Family family, Input input,
-                      Output output, Workspace workspace, Comparator comparator,
-                      Binding binding) noexcept {
-    Entry e{method,
-            name,
-            native_revision,
-            family,
-            Access::ground_study,
-            input,
-            OptionKind::specialized,
-            output,
-            workspace,
-            comparator};
-    e.request_type = binding.request_type;
-    e.settings = binding.settings;
-    e.domain = binding.domain;
-    e.budget = binding.budget;
+/// @param binding Call surface, provider and owned source.
+/// @return Dispatch contract for a typed C++ call.
+constexpr Entry typed(Method method, std::string_view name, Output output,
+                      Binding binding = {}) noexcept {
+    Entry e{method, name, native_revision, OptionKind::specialized, output, binding.adapter};
     e.provider = binding.provider;
     e.specialized_source = binding.source;
     return e;
 }
 
-/// @brief Immutable catalog of local studies followed by reference identities.
+/// @brief Immutable list of executable methods in published order.
 constexpr std::array catalog{
-    native(Method::disk, "conjkit.pc.disk", Family::plane, OptionKind::none, Output::disk,
-           Comparator::numerical),
-    native(Method::principal_circle, "conjkit.pc.principal_circle", Family::plane,
-           OptionKind::principal, Output::disk, Comparator::numerical),
-    native(Method::elrod, "conjkit.pc.elrod", Family::plane, OptionKind::elrod, Output::disk,
-           Comparator::numerical),
-    native(Method::principal_equal_area_square, "conjkit.pc.principal_equal_area_square",
-           Family::plane, OptionKind::none, Output::equal_area, Comparator::numerical),
-    native(Method::principal_square, "conjkit.pc.principal_square", Family::plane, OptionKind::none,
-           Output::square, Comparator::numerical),
-    native(Method::foster_circle, "conjkit.pc.foster.circle", Family::plane, OptionKind::foster,
-           Output::disk, Comparator::numerical),
-    native(Method::foster_square, "conjkit.pc.foster.square", Family::plane, OptionKind::foster,
-           Output::square, Comparator::numerical),
-    native(Method::foster_equal_area_square, "conjkit.pc.foster.equal_area_square", Family::plane,
-           OptionKind::foster, Output::equal_area, Comparator::numerical),
-    native(Method::sample_disk, "conjkit.sampling.disk", Family::sampling, OptionKind::sampling,
-           Output::sample, Comparator::counts_and_limits),
-    native(Method::global_bound, "conjkit.scaling.global_bound", Family::scaling, OptionKind::none,
-           Output::upper_bound, Comparator::inequality),
-    typed(Method::uncertainty_correlate, "conjkit.uncertainty.correlate", Family::correlation,
-          Input::density_disk, Output::correction, Workspace::fixed_local, Comparator::numerical,
-          {.request_type = "adapters::Correlation",
-           .settings = "limits, drivers and correlation",
-           .domain = "common_epoch",
-           .budget = "fixed"}),
-    typed(Method::uncertainty_frisbee, "conjkit.uncertainty.frisbee", Family::scaling,
-          Input::marginal_pair, Output::replacement, Workspace::fixed_local, Comparator::numerical,
-          {.request_type = "adapters::Marginals",
-           .settings = "separate projected blocks and radius",
-           .domain = "local_plane",
-           .budget = "fixed"}),
-    typed(Method::uncertainty_maximum, "conjkit.uncertainty.maximum", Family::scaling,
-          Input::marginal_pair, Output::peak, Workspace::dynamic, Comparator::numerical,
-          {.request_type = "adapters::Maximum",
-           .settings = "uncertainty::Search",
-           .domain = "local_plane",
-           .budget = "scale evaluations"}),
-    typed(Method::rates_instantaneous, "conjkit.rates.instantaneous", Family::time_dependent,
-          Input::gaussian, Output::rate, Workspace::fixed_local, Comparator::numerical,
-          {.request_type = "adapters::Instantaneous",
-           .settings = "rates::Surface",
-           .domain = "instant",
-           .budget = "angular order"}),
-    typed(Method::rates_hall_2d, "conjkit.rates.hall_2d", Family::time_dependent, Input::arc,
-          Output::count, Workspace::fixed_local, Comparator::numerical,
-          {.request_type = "adapters::Reduction",
-           .settings = "rates::Surface and rates::Probability",
-           .domain = "all_time",
-           .budget = "angular order"}),
-    typed(Method::rates_integrate, "conjkit.rates.integrate", Family::time_dependent, Input::flow,
-          Output::history, Workspace::dynamic, Comparator::numerical,
-          {.request_type = "adapters::Integration",
-           .settings = "window and rates::Options",
-           .domain = "finite_window",
-           .budget = "samples, nodes, refinements",
-           .provider = "ballistic"}),
-    typed(Method::ephemeris_pc_evaluate, "conjkit.ephemeris_pc.evaluate", Family::ephemeris,
-          Input::tracks, Output::history, Workspace::dynamic, Comparator::numerical,
-          {.request_type = "study::Campaign",
-           .settings = "interval, covariance transport and rates integration controls",
-           .domain = "finite_window",
-           .budget = "intervals, samples, nodes"}),
-    typed(Method::sequence_run, "conjkit.sequence.run", Family::composite, Input::providers,
-          Output::trace, Workspace::dynamic, Comparator::decisions,
-          {.request_type = "adapters::Sequence",
-           .settings = "sequence::Plan and stage inputs",
-           .domain = "per_stage",
-           .budget = "fixed",
-           .provider = "disk"}),
-    typed(Method::sequence_applicability, "conjkit.sequence.applicability", Family::correlation,
-          Input::diagnostics, Output::usage, Workspace::fixed_local, Comparator::numerical,
-          {.request_type = "adapters::Applicability",
-           .settings = "window, period, log factor and covariance warning",
-           .domain = "encounter_window",
-           .budget = "fixed"}),
-    typed(Method::credibility_disk, "conjkit.credibility.disk", Family::credibility,
-          Input::plane_study, Output::credibility, Workspace::fixed_local, Comparator::numerical,
-          {.request_type = "adapters::DiskScore",
-           .settings = "maximum bisections",
-           .domain = "local_plane",
-           .budget = "iterations"}),
-    typed(Method::credibility_sphere, "conjkit.credibility.sphere", Family::credibility,
-          Input::gaussian, Output::credibility, Workspace::dynamic, Comparator::numerical,
-          {.request_type = "adapters::SphereScore",
-           .settings = "credibility::Options",
-           .domain = "instant",
-           .budget = "cells"}),
-    typed(Method::credibility_maximum, "conjkit.credibility.maximum", Family::credibility,
-          Input::samples, Output::credibility, Workspace::dynamic, Comparator::numerical,
-          {.request_type = "adapters::Scores",
-           .settings = "time samples and credibility::Options",
-           .domain = "time_grid",
-           .budget = "time samples, cells"}),
-    typed(Method::orbital_sampling_sample, "conjkit.orbital_sampling.sample", Family::sampling,
-          Input::orbits, Output::trials, Workspace::fixed_local, Comparator::counts_and_limits,
-          {.request_type = "adapters::Trials",
-           .settings = "study, first trial index and count",
-           .domain = "trial_window",
-           .budget = "trials, intervals",
-           .source = Source::generated_ensemble}),
-    typed(Method::bfmc_read, "conjkit.bfmc.read", Family::sampling, Input::product, Output::trials,
-          Workspace::fixed_local, Comparator::counts_and_limits,
-          {.request_type = "adapters::External",
-           .settings = "trial bytes and pinned bfmc::Request",
-           .domain = "trial_window",
-           .budget = "bytes, trials",
-           .source = Source::imported_evidence}),
-    typed(Method::hall_assess, "conjkit.hall.assess", Family::correlation, Input::encounter,
-          Output::usage, Workspace::fixed_local, Comparator::numerical,
-          {.request_type = "hall::Encounter",
-           .settings = "joint state, radius and gravity",
-           .domain = "common_epoch",
-           .budget = "fixed",
-           .source = Source::local_encounter}),
-    typed(Method::hall_two, "conjkit.hall.two_dimensional", Family::time_dependent,
-          Input::encounter, Output::count, Workspace::dynamic, Comparator::numerical,
-          {.request_type = "adapters::Hall",
-           .settings = "hall::Options",
-           .domain = "all_time",
-           .budget = "orbit iterations, refinements",
-           .source = Source::local_encounter}),
-    typed(Method::hall_three, "conjkit.hall.three_dimensional", Family::time_dependent,
-          Input::encounter, Output::history, Workspace::dynamic, Comparator::numerical,
-          {.request_type = "adapters::Hall",
-           .settings = "hall::Options",
-           .domain = "encounter_window",
-           .budget = "orbit iterations, refinements",
-           .source = Source::local_encounter}),
-    typed(Method::sdmc_run, "conjkit.sdmc.run", Family::sampling, Input::orbits, Output::sample,
-          Workspace::dynamic, Comparator::counts_and_limits,
-          {.request_type = "sdmc::Study",
-           .settings = "sampling plan, seed and dynamics",
-           .domain = "trial_window",
-           .budget = "trials, intervals",
-           .source = Source::generated_ensemble}),
-    typed(Method::simulation_run, "conjkit.simulation.run", Family::sampling, Input::orbits,
-          Output::sample, Workspace::dynamic, Comparator::counts_and_limits,
-          {.request_type = "simulation::Study",
-           .settings = "sampling and propagation controls",
-           .domain = "trial_window",
-           .budget = "trials, intervals",
-           .source = Source::generated_ensemble}),
-    typed(Method::multistep_run, "conjkit.multistep.run", Family::composite, Input::encounter,
-          Output::trace, Workspace::dynamic, Comparator::decisions,
-          {.request_type = "adapters::Selection",
-           .settings = "multistep::Options including stage and sampling policy",
-           .domain = "per_stage",
-           .budget = "samples, refinements, trials",
-           .source = Source::local_encounter}),
-    typed(Method::uncertainty_dcp, "conjkit.uncertainty.dcp", Family::correlation,
-          Input::density_disk, Output::correction, Workspace::fixed_local, Comparator::numerical,
-          {.request_type = "adapters::Density",
-           .settings = "full state drivers, limits and correlation",
-           .domain = "common_epoch",
-           .budget = "fixed"}),
-    typed(Method::uncertainty_dilution, "conjkit.uncertainty.dilution", Family::scaling,
-          Input::marginal_pair, Output::peak, Workspace::dynamic, Comparator::numerical,
-          {.request_type = "adapters::Dilution",
-           .settings = "uncertainty::DilutionOptions",
-           .domain = "local_plane",
-           .budget = "scale evaluations"}),
-    typed(Method::credibility_peak, "conjkit.credibility.peak", Family::credibility, Input::arc,
-          Output::credibility, Workspace::dynamic, Comparator::numerical,
-          {.request_type = "adapters::Peak",
-           .settings = "offsets and credibility::PeakOptions",
-           .domain = "sampled_window",
-           .budget = "time samples, cells",
-           .provider = "ballistic"}),
-    typed(Method::diagnostics_circle, "conjkit.diagnostics.circle", Family::plane, Input::encounter,
-          Output::geometry, Workspace::fixed_local, Comparator::numerical,
-          {.request_type = "adapters::Circle",
-           .settings = "dependence, encounter limits and pc::PrincipalOptions",
-           .domain = "local_plane",
-           .budget = "quadrature order"}),
-    reference(Method::Pc2D_Foster, "Pc2D_Foster", Family::plane),
-    reference(Method::PcElrod, "PcElrod", Family::plane),
-    reference(Method::PcCircle, "PcCircle", Family::plane),
-    reference(Method::PcCircleWithConjData, "PcCircleWithConjData", Family::plane),
-    reference(Method::Pc_CovXCorr, "Pc_CovXCorr", Family::correlation),
-    reference(Method::UsageViolationPc2D, "UsageViolationPc2D", Family::correlation),
-    reference(Method::Pc2D_Hall, "Pc2D_Hall", Family::time_dependent),
-    reference(Method::Pc3D_Hall, "Pc3D_Hall", Family::time_dependent),
-    reference(Method::PcMultiStep, "PcMultiStep", Family::composite),
-    reference(Method::PcMultiStepWithSDMC, "PcMultiStepWithSDMC", Family::composite),
-    reference(Method::PcMultiStepWithPlots, "PcMultiStepWithPlots", Family::composite),
-    reference(Method::Pc_SDMC, "Pc_SDMC", Family::sampling),
-    reference(Method::Pc_MC_Kep2body_parallel, "Pc_MC_Kep2body_parallel", Family::sampling),
-    reference(Method::MC_Pc_limits, "MC_Pc_limits", Family::sampling),
-    reference(Method::FrisbeeMaxPc, "FrisbeeMaxPc", Family::scaling),
-    reference(Method::PcDilution, "PcDilution", Family::scaling),
-    reference(Method::DilutionMaxPc, "DilutionMaxPc", Family::scaling),
-    reference(Method::Uc2D_Credibility, "Uc2D_Credibility", Family::credibility),
-    reference(Method::Uc3D_Credibility, "Uc3D_Credibility", Family::credibility),
-    reference(Method::EphPc, "EphPc", Family::ephemeris),
-    reference(Method::EphemerisPc, "EphemerisPc", Family::ephemeris)};
-
-/// @brief Derive shared scientific assumptions from the registered input type.
-/// @param input Physical data supplied to the adapter.
-/// @return Assumptions the caller must establish.
-constexpr std::string_view assumptions(Input input) noexcept {
-    using enum Input;
-    switch (input) {
-    case plane_and_radius:
-    case plane_study:
-        return "projected Gaussian covariance";
-    case marginal_pair:
-        return "independent marginal covariance blocks";
-    case density_disk:
-        return "density response and valid joint residual";
-    case gaussian:
-        return "joint Gaussian state";
-    case flow:
-        return "differentiable Gaussian flow";
-    case arc:
-        return "ballistic Gaussian errors";
-    case samples:
-        return "joint Gaussian states";
-    case encounter:
-        return "common epoch and validated dependence";
-    case tracks:
-        return "independent tracks with covariance support";
-    case orbits:
-        return "joint factor and fixed indexed trials";
-    case product:
-        return "authenticated fixed independent trials";
-    case providers:
-        return "common event and explicit stage applicability";
-    case diagnostics:
-        return "supplied period and correction model";
-    case unavailable:
-        return {};
-    }
-    return {};
-}
+    plane(Method::disk, "conjkit.pc.disk", OptionKind::none, Output::disk),
+    plane(Method::principal_circle, "conjkit.pc.principal_circle", OptionKind::principal,
+          Output::disk),
+    plane(Method::elrod, "conjkit.pc.elrod", OptionKind::elrod, Output::disk),
+    plane(Method::principal_equal_area_square, "conjkit.pc.principal_equal_area_square",
+          OptionKind::none, Output::equal_area),
+    plane(Method::principal_square, "conjkit.pc.principal_square", OptionKind::none,
+          Output::square),
+    plane(Method::foster_circle, "conjkit.pc.foster.circle", OptionKind::foster, Output::disk),
+    plane(Method::foster_square, "conjkit.pc.foster.square", OptionKind::foster, Output::square),
+    plane(Method::foster_equal_area_square, "conjkit.pc.foster.equal_area_square",
+          OptionKind::foster, Output::equal_area),
+    plane(Method::sample_disk, "conjkit.sampling.disk", OptionKind::sampling, Output::sample),
+    plane(Method::global_bound, "conjkit.scaling.global_bound", OptionKind::none,
+          Output::upper_bound),
+    typed(Method::uncertainty_correlate, "conjkit.uncertainty.correlate", Output::correction),
+    typed(Method::uncertainty_frisbee, "conjkit.uncertainty.frisbee", Output::replacement),
+    typed(Method::uncertainty_maximum, "conjkit.uncertainty.maximum", Output::peak),
+    typed(Method::rates_instantaneous, "conjkit.rates.instantaneous", Output::rate),
+    typed(Method::rates_hall_2d, "conjkit.rates.hall_2d", Output::count),
+    typed(Method::rates_integrate, "conjkit.rates.integrate", Output::history,
+          {.provider = "ballistic"}),
+    typed(Method::ephemeris_pc_evaluate, "conjkit.ephemeris_pc.evaluate", Output::history,
+          {.adapter = Adapter::ephemeris}),
+    typed(Method::sequence_run, "conjkit.sequence.run", Output::trace, {.provider = "disk"}),
+    typed(Method::sequence_applicability, "conjkit.sequence.applicability", Output::usage),
+    typed(Method::credibility_disk, "conjkit.credibility.disk", Output::credibility),
+    typed(Method::credibility_sphere, "conjkit.credibility.sphere", Output::credibility),
+    typed(Method::credibility_maximum, "conjkit.credibility.maximum", Output::credibility),
+    typed(Method::orbital_sampling_sample, "conjkit.orbital_sampling.sample", Output::trials,
+          {.source = Source::generated_ensemble}),
+    typed(Method::bfmc_read, "conjkit.bfmc.read", Output::trials,
+          {.source = Source::imported_evidence}),
+    typed(Method::hall_assess, "conjkit.hall.assess", Output::usage,
+          {.source = Source::local_encounter}),
+    typed(Method::hall_two, "conjkit.hall.two_dimensional", Output::count,
+          {.source = Source::local_encounter}),
+    typed(Method::hall_three, "conjkit.hall.three_dimensional", Output::history,
+          {.source = Source::local_encounter}),
+    typed(Method::sdmc_run, "conjkit.sdmc.run", Output::sample,
+          {.source = Source::generated_ensemble}),
+    typed(Method::simulation_run, "conjkit.simulation.run", Output::sample,
+          {.source = Source::generated_ensemble}),
+    typed(Method::multistep_run, "conjkit.multistep.run", Output::trace,
+          {.source = Source::local_encounter}),
+    typed(Method::uncertainty_dcp, "conjkit.uncertainty.dcp", Output::correction),
+    typed(Method::uncertainty_dilution, "conjkit.uncertainty.dilution", Output::peak),
+    typed(Method::credibility_peak, "conjkit.credibility.peak", Output::credibility,
+          {.provider = "ballistic"}),
+    typed(Method::diagnostics_circle, "conjkit.diagnostics.circle", Output::geometry)};
 
 /// @brief Derive capabilities from the same contracts used for preflight and dispatch.
 constexpr auto entries = [] {
     auto result = catalog;
     for (auto& entry : result) {
-        if (entry.access == Access::unavailable) continue;
-        entry.adapter = entry.input == Input::plane_and_radius ? Adapter::plane
-                        : entry.input == Input::tracks         ? Adapter::ephemeris
-                                                               : Adapter::specialized;
-        entry.assumptions = assumptions(entry.input);
         if (entry.output == Output::trace) entry.selector_revision = sequence::revision;
         if (entry.contract(Source::plane).supported) entry.sources[0] = "encounter_plane";
         if (entry.contract(Source::campaign).supported)
@@ -380,21 +108,20 @@ constexpr auto entries = [] {
     return result;
 }();
 
-/// @brief Reject ambiguous keys and incomplete executable contracts at compile time.
+/// @brief Reject ambiguous keys and inconsistent dispatch contracts at compile time.
 static_assert([] {
     for (const auto& entry : entries) {
         for (const auto& other : entries) {
             if (&other == &entry) break;
             if (entry.method == other.method || entry.name == other.name) return false;
         }
-        if (entry.access == Access::unavailable) continue;
+        if (entry.method == Method::unknown || entry.name.empty()) return false;
         if (entry.adapter == Adapter::plane && entry.output != Output::disk &&
             entry.output != Output::square && entry.output != Output::equal_area &&
             entry.output != Output::sample && entry.output != Output::upper_bound)
             return false;
         if (entry.adapter == Adapter::ephemeris && entry.output != Output::history) return false;
-        if (entry.request_type.empty() || entry.settings.empty() || entry.domain.empty() ||
-            entry.budget.empty() || entry.assumptions.empty() || entry.output == Output::none)
+        if ((entry.adapter == Adapter::plane) == (entry.options == OptionKind::specialized))
             return false;
     }
     return true;
@@ -462,7 +189,6 @@ Outcome run(pc::Plane plane, double radius, const Request& request, std::uint64_
             std::uint64_t& trials) noexcept {
     const auto* entry = describe(request.method);
     if (!entry) return std::unexpected(Error::unknown_method);
-    if (entry->access != Access::ground_study) return std::unexpected(Error::unsupported);
     if (entry->adapter != Adapter::plane) return std::unexpected(Error::wrong_input);
     if (!matches(*entry, request.options)) return std::unexpected(Error::wrong_options);
     switch (request.method) {
@@ -499,7 +225,7 @@ Outcome run(pc::Plane plane, double radius, const Request& request, std::uint64_
 }
 } // namespace
 
-/// @brief Expose the catalog in declaration order.
+/// @brief Expose the executable methods in declaration order.
 std::span<const Entry> registry() noexcept {
     return entries;
 }

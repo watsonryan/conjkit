@@ -73,18 +73,20 @@ void reject(const a::Request& request, a::Error code) {
 void inventory() {
     using enum methods::Adapter;
     const auto registry = methods::registry();
-    CHECK(registry.size() == 55);
+    CHECK(registry.size() == 34 && catalog::descriptions().size() == registry.size());
     std::set<std::string_view> references;
     std::set<std::string_view> actual;
+    for (const auto& row : catalog::references()) {
+        CHECK(row.revision == catalog::cara_revision);
+        reject({row.name, row.revision, a::Hall{}}, a::Error::reference_only);
+        reject({row.name, revision, a::Hall{}}, a::Error::wrong_revision);
+        references.insert(row.name);
+    }
     for (const auto& row : registry) {
-        if (row.access == methods::Access::unavailable) {
-            CHECK(row.adapter == reference && row.revision == methods::cara_revision);
-            reject({row.name, row.revision, a::Hall{}}, a::Error::reference_only);
-            references.insert(row.name);
-            continue;
-        }
-        CHECK(row.revision == revision && !row.provider.empty() && !row.domain.empty() &&
-              !row.assumptions.empty() && !row.budget.empty());
+        const auto* published = catalog::description(row.method);
+        CHECK(row.revision == revision && !row.provider.empty() && published &&
+              !published->domain.empty() && !published->assumptions.empty() &&
+              !published->budget.empty());
         CHECK(actual.insert(row.name).second);
         reject({row.name, revision, {}}, a::Error::wrong_input);
     }

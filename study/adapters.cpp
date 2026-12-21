@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/adapters.hpp>
+#include <conjkit/catalog.hpp>
 
 namespace conjkit::adapters {
 namespace {
@@ -34,12 +35,15 @@ sequence::Outcome<double> disk_provider(const Sequence& source) {
 /// @brief Resolve the native revision and reject mismatched inputs before numerical work.
 std::expected<Outcome, Error> evaluate(const Request& request) {
     const auto method = methods::find(request.name, request.revision);
-    if (!method)
-        return std::unexpected(method.error() == methods::LookupError::unknown_method
-                                   ? Error::unknown_method
-                                   : Error::wrong_revision);
+    if (!method) {
+        // A reference identity is recorded for comparison and never executed.
+        const auto reference = catalog::find_reference(request.name, request.revision);
+        if (reference) return std::unexpected(Error::reference_only);
+        const bool unknown = method.error() == methods::LookupError::unknown_method &&
+                             reference.error() == methods::LookupError::unknown_method;
+        return std::unexpected(unknown ? Error::unknown_method : Error::wrong_revision);
+    }
     const auto& entry = *methods::describe(*method);
-    if (entry.access == methods::Access::unavailable) return std::unexpected(Error::reference_only);
     const auto* in = &request.input;
     using enum methods::Method;
     switch (*method) {

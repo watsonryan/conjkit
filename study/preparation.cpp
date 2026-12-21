@@ -12,6 +12,24 @@
 #include <set>
 
 namespace conjkit::study {
+std::string_view Method::name() const noexcept {
+    if (reference) return reference->name;
+    const auto* entry = methods::describe(request.method);
+    return entry ? entry->name : std::string_view{};
+}
+
+std::string_view Method::revision() const noexcept {
+    if (reference) return reference->revision;
+    const auto* entry = methods::describe(request.method);
+    return entry ? entry->revision : std::string_view{};
+}
+
+std::optional<methods::Contract> Method::contract(methods::Source source) const noexcept {
+    if (!detail::identified(*this)) return {};
+    if (reference) return methods::unavailable(source);
+    return methods::describe(request.method)->contract(source);
+}
+
 const StudySpec& PreparedStudy::spec() const noexcept {
     return data_->spec;
 }
@@ -101,12 +119,12 @@ Result<void> validate(const StudySpec& spec) {
     bool full_window = false;
     for (const auto& method : spec.methods) {
         const auto& request = method.request;
-        const auto* entry = methods::describe(request.method);
-        if (!entry) return std::unexpected(Error::invalid_input);
-        if (entry->access == methods::Access::unavailable) {
+        if (!detail::identified(method)) return std::unexpected(Error::invalid_input);
+        if (method.reference) {
             if (method.required) return std::unexpected(Error::reference_only);
             continue;
         }
+        const auto* entry = methods::describe(request.method);
         const auto contract =
             entry->contract(plane ? methods::Source::plane : methods::Source::campaign);
         if (!contract.supported) {

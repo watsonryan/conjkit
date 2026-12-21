@@ -48,6 +48,15 @@ Commits before the tag carried the same version number. Compared with those:
   `density_from_cdm` are declared in `<conjkit/io/multistep.hpp>`.
 - The two-product overload of `ephemeris_pc::evaluate` is declared in
   `<conjkit/io/ephemeris_pc.hpp>`.
+- `methods::registry()` lists executable methods only. The published
+  description of each method and the 21 reference identities moved to
+  `<conjkit/catalog.hpp>` in the study service: `catalog::descriptions()`,
+  `catalog::description()`, `catalog::references()`,
+  `catalog::find_reference()`, `catalog::name()` and `catalog::cara_revision`.
+- `methods::Method` has no reference enumerators and `methods::Entry` keeps
+  only identity and dispatch fields. `methods::Family`, `Access`, `Input`,
+  `Workspace`, `Comparator`, `executable()` and `references()` were removed.
+- A study requests a reference identity through `study::Method::reference`.
 - `multistep::Study` gained `covariance_basis`, which changes its layout.
 - State epochs must increase strictly across all segments of an ephemeris.
 - Burn simulation, the CDM trial calculator, the impulse and free-drift

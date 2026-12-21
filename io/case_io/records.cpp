@@ -344,11 +344,14 @@ void reconcile(const Saved& saved, const Value& inventory) {
         }
         for (unsigned j = 0; j < methods.Size(); ++j) {
             const auto& m = methods[j];
-            const auto method = methods::find(str(m, "method"), str(m, "revision"));
-            if (!method) fail(3, "unknown recorded method revision");
-            const auto* e = methods::describe(*method);
-            const auto contract =
-                e->contract(plane ? methods::Source::plane : methods::Source::campaign);
+            const auto name = str(m, "method"), revision = str(m, "revision");
+            const auto method = methods::find(name, revision);
+            // A recorded reference identity has one unavailable attempt and no native entry.
+            const bool reference = !method && catalog::find_reference(name, revision);
+            if (!method && !reference) fail(3, "unknown recorded method revision");
+            const auto source = plane ? methods::Source::plane : methods::Source::campaign;
+            const auto contract = method ? methods::describe(*method)->contract(source)
+                                         : methods::unavailable(source);
             const bool local = contract.local();
             const bool integral = contract.quantity == st::Quantity::expected_inward_entries;
             const auto count = local ? array(geometry[i], "visits").Size() : 1u;
@@ -368,7 +371,7 @@ void reconcile(const Saved& saved, const Value& inventory) {
                     if (dump(field(row, "visit_scope")) != expected_scope)
                         fail(3, "substituted visit scope");
                 }
-                if (str(row, "method") != e->name || str(row, "revision") != e->revision ||
+                if (str(row, "method") != name || str(row, "revision") != revision ||
                     boolean(row, "required") != boolean(m, "required") ||
                     str(row, "domain") != wire::domain(contract.domain) ||
                     str(row, "stage") != "comparison" || boolean(row, "adopted") ||
@@ -397,8 +400,7 @@ void reconcile(const Saved& saved, const Value& inventory) {
                                          : "diagnostic_point";
                 if (str(row, "evidence") != quality ||
                     (!contract.supported &&
-                     state != (e->access == methods::Access::unavailable ? "reference_only"
-                                                                         : "unsupported_method")))
+                     state != (reference ? "reference_only" : "unsupported_method")))
                     fail(3, "inconsistent evidence");
                 check_intervals(row, integral);
                 if (valid != field(row, "value").IsNumber() ||

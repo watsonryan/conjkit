@@ -48,54 +48,28 @@ template <class E> bool failed(const Record& row, E reason) {
     return error && *error == reason;
 }
 
-/// @brief Ensure each reference name resolves exactly and cannot invoke a native substitute.
-void external_requests() {
+/// @brief Ensure a name or identity outside the registry never selects a native method.
+void unregistered_requests() {
     constexpr std::string_view sha = "4d1d54e69f8c425084c6b9dba0ff76ed9201badd";
-    constexpr std::array names{"Pc2D_Foster",
-                               "PcElrod",
-                               "PcCircle",
-                               "PcCircleWithConjData",
-                               "Pc_CovXCorr",
-                               "UsageViolationPc2D",
-                               "Pc2D_Hall",
-                               "Pc3D_Hall",
-                               "PcMultiStep",
-                               "PcMultiStepWithSDMC",
-                               "PcMultiStepWithPlots",
-                               "Pc_SDMC",
-                               "Pc_MC_Kep2body_parallel",
-                               "MC_Pc_limits",
-                               "FrisbeeMaxPc",
-                               "PcDilution",
-                               "DilutionMaxPc",
-                               "Uc2D_Credibility",
-                               "Uc3D_Credibility",
-                               "EphPc",
-                               "EphemerisPc"};
-    std::array<Request, names.size()> plan{};
-    for (std::size_t i = 0; i < names.size(); ++i) {
-        const auto method = find(names[i], sha);
-        CHECK(method);
-        if (!method) continue;
-        const auto* entry = describe(*method);
-        CHECK(entry && entry->name == names[i] && entry->revision == sha);
-        CHECK(entry && entry->access == Access::unavailable && entry->output == Output::none &&
-              entry->workspace == Workspace::none && entry->comparator == Comparator::none);
-        CHECK(!find(names[i], native_revision));
-        plan[i].method = *method;
+    // Reference identities belong to the study catalog and are not executable here.
+    for (const auto name : {"Pc2D_Foster", "PcCircle", "PcMultiStep", "EphemerisPc"}) {
+        const auto external = find(name, sha);
+        CHECK(!external && external.error() == LookupError::unknown_method);
+        CHECK(!find(name, native_revision));
     }
-    plan.front().options = FosterSettings{};
-    std::array<Record, names.size()> rows{};
+    const auto bad_case = find("Conjkit.pc.disk", native_revision);
+    CHECK(!bad_case && bad_case.error() == LookupError::unknown_method);
+    const auto bad_revision = find("conjkit.pc.disk", sha);
+    CHECK(!bad_revision && bad_revision.error() == LookupError::wrong_revision);
+    CHECK(!describe(Method::unknown) && !describe(static_cast<Method>(255)));
+    constexpr std::array plan{Request{Method::unknown}, Request{static_cast<Method>(255)},
+                              Request{Method::unknown, FosterSettings{}}};
+    std::array<Record, plan.size()> rows{};
     const auto result = evaluate(unit, 1., plan, {plan.size(), 0}, rows);
     CHECK(result && result->used == plan.size() && result->attempted == 0 &&
           result->succeeded == 0 && result->trials == 0);
     for (std::size_t i = 0; i < rows.size(); ++i)
-        CHECK(rows[i].request.method == plan[i].method && failed(rows[i], Error::unsupported));
-    const auto bad_case = find("pc2d_foster", sha);
-    CHECK(!bad_case && bad_case.error() == LookupError::unknown_method);
-    const auto bad_rev = find("Pc2D_Foster", sha.substr(0, 7));
-    CHECK(!bad_rev && bad_rev.error() == LookupError::wrong_revision);
-    CHECK(!describe(static_cast<Method>(255)));
+        CHECK(rows[i].request.method == plan[i].method && failed(rows[i], Error::unknown_method));
 }
 
 /// @brief Verify unique revision keys and that native identifiers describe executable studies.
@@ -121,14 +95,11 @@ void native_registry() {
         std::pair{"conjkit.scaling.global_bound", Method::global_bound}};
     for (const auto& [name, expected] : names) {
         const auto id = find(name, native_revision);
-        CHECK(id && *id == expected && !find(name, cara_revision));
+        CHECK(id && *id == expected && !find(name, "4d1d54e69f8c425084c6b9dba0ff76ed9201badd"));
         if (!id) continue;
         const auto* entry = describe(*id);
-        CHECK(entry && entry->access == Access::ground_study &&
-              entry->input == Input::plane_and_radius &&
-              entry->workspace == Workspace::fixed_local);
-        CHECK(entry && entry->output != Output::none && entry->comparator != Comparator::none &&
-              entry->options != OptionKind::unavailable);
+        CHECK(entry && entry->adapter == Adapter::plane &&
+              entry->options != OptionKind::specialized && entry->provider == "none");
     }
     constexpr std::array specialized{"conjkit.uncertainty.correlate",
                                      "conjkit.uncertainty.frisbee",
@@ -159,8 +130,8 @@ void native_registry() {
         CHECK(id);
         if (!id) continue;
         const auto* e = describe(*id);
-        CHECK(e && e->access == Access::ground_study && e->input != Input::unavailable &&
-              e->input != Input::plane_and_radius && e->workspace != Workspace::none);
+        CHECK(e && e->adapter != Adapter::plane && e->options == OptionKind::specialized &&
+              !e->provider.empty());
         const std::array plan{Request{*id}};
         std::array<Record, 1> output{};
         auto r = evaluate(unit, 1., plan, {1, 0}, output);
@@ -170,25 +141,21 @@ void native_registry() {
     CHECK(!find("conjkit.pc.disk", "conjkit-study-v1"));
     for (auto method : {Method::sequence_run, Method::multistep_run}) {
         const auto* entry = describe(method);
-        CHECK(entry && entry->output == Output::trace &&
-              entry->comparator == Comparator::decisions);
+        CHECK(entry && entry->output == Output::trace && !entry->selector_revision.empty());
     }
     for (auto method : {Method::sample_disk, Method::sdmc_run, Method::simulation_run}) {
         const auto* entry = describe(method);
-        CHECK(entry && entry->output == Output::sample &&
-              entry->comparator == Comparator::counts_and_limits);
+        CHECK(entry && entry->output == Output::sample);
     }
     for (auto method : {Method::hall_two, Method::rates_hall_2d}) {
         const auto* entry = describe(method);
-        CHECK(entry && entry->output == Output::count &&
-              entry->comparator == Comparator::numerical);
+        CHECK(entry && entry->output == Output::count);
     }
     const auto entries = registry();
     unsigned plane = 0, campaign = 0, selectors = 0;
     for (const auto& e : entries) {
         CHECK(!e.accepts("") && !e.accepts("Encounter_Plane") && !e.accepts("unknown"));
-        CHECK(e.request_type.empty() == (e.access == Access::unavailable));
-        CHECK(e.settings.empty() == (e.access == Access::unavailable));
+        CHECK(e.revision == native_revision && !e.name.empty());
         CHECK(e.selector_revision.empty() == (e.output != Output::trace));
         CHECK(e.accepts("encounter_plane") == (e.adapter == Adapter::plane));
         CHECK(e.accepts("supplied_ephemerides") ==
@@ -235,7 +202,15 @@ void contracts() {
     CHECK(describe(sdmc_run)->contract(Source::generated_ensemble).supported);
     CHECK(!describe(sdmc_run)->contract(Source::imported_evidence).supported);
     CHECK(describe(bfmc_read)->contract(Source::imported_evidence).supported);
-    CHECK(!describe(Pc2D_Foster)->contract(Source::plane).supported);
+    for (auto source : {Source::plane, Source::campaign, Source::local_encounter,
+                        Source::generated_ensemble, Source::imported_evidence}) {
+        const auto denied = unavailable(source);
+        CHECK(!denied.supported && !denied.local() && denied.quantity == Quantity::unavailable);
+        CHECK(denied.domain == (source == Source::plane      ? Domain::plane
+                                : source == Source::campaign ? Domain::full_window
+                                                             : Domain::native));
+    }
+    CHECK(describe(hall_three)->contract(Source::plane).domain == Domain::plane);
 }
 
 /// @brief Validate physical settings before any expensive study work.
@@ -403,14 +378,14 @@ void confidence_failure() {
     CHECK(failed(rows[1], Error::trial_budget));
 }
 
-/// @brief Preserve an unavailable method between two successful rows.
-void unsupported_middle() {
-    constexpr std::array plan{Request{Method::disk}, Request{Method::Pc2D_Foster},
+/// @brief Preserve a denied method between two successful rows.
+void denied_middle() {
+    constexpr std::array plan{Request{Method::disk}, Request{Method::hall_three},
                               Request{Method::foster_circle}};
     std::array<Record, 3> rows{};
     const auto r = evaluate(unit, 1., plan, {3, 0}, rows);
     CHECK(r && r->used == 3 && r->attempted == 2 && r->succeeded == 2);
-    CHECK(value<pc::Estimate>(rows[0]) && failed(rows[1], Error::unsupported) &&
+    CHECK(value<pc::Estimate>(rows[0]) && failed(rows[1], Error::wrong_input) &&
           value<pc::FosterEstimate>(rows[2]));
 }
 } // namespace
@@ -420,28 +395,12 @@ void unsupported_middle() {
  * @return Nonzero on any failed check.
  */
 int main() {
-    // Each registry category has one stable name, and the views partition the catalog.
-    static_assert(name(Family::plane) == "plane" && name(Family::ephemeris) == "ephemeris");
-    static_assert(name(Input::unavailable) == "unavailable" && name(Input::product) == "product");
-    static_assert(name(OptionKind::principal) == "principal" &&
-                  name(OptionKind::specialized) == "specialized");
-    static_assert(name(Output::none) == "none" && name(Output::geometry) == "geometry");
-    static_assert(name(Workspace::fixed_local) == "fixed_local" &&
-                  name(Workspace::dynamic) == "dynamic");
-    static_assert(name(Comparator::counts_and_limits) == "counts_and_limits" &&
-                  name(Comparator::decisions) == "decisions");
-    static_assert(name(Adapter::reference) == "reference" &&
-                  name(Adapter::specialized) == "specialized");
-    std::size_t runnable{}, pinned{}, planar{};
-    for (const auto& entry : executable())
-        runnable += entry.executable() && entry.access == Access::ground_study;
-    for (const auto& entry : references())
-        pinned += !entry.executable() && entry.access == Access::unavailable;
+    // Every registered method is executable, and a source selects a strict subset.
+    std::size_t planar{};
     for (const auto& entry : supporting(Source::plane))
         planar += entry.contract(Source::plane).supported;
-    CHECK(runnable == 34 && pinned == 21 && runnable + pinned == registry().size());
-    CHECK(planar > 0 && planar < runnable);
-    external_requests();
+    CHECK(registry().size() == 34 && planar == 10);
+    unregistered_requests();
     native_registry();
     contracts();
     option_boundaries();
@@ -449,6 +408,6 @@ int main() {
     mixed_status();
     budget();
     confidence_failure();
-    unsupported_middle();
+    denied_middle();
     return finish();
 }

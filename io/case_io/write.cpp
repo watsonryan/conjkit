@@ -19,9 +19,10 @@ namespace st = study;
 /// @param m Request with explicit typed options.
 /// @return Canonical method descriptor.
 std::string descriptor(const st::Method& m) {
-    const auto& e = *methods::describe(m.request.method);
+    // A reference identity has no registered entry and no options.
+    const auto* e = methods::describe(m.request.method);
     Object options;
-    if (e.adapter == methods::Adapter::ephemeris) {
+    if (e && e->adapter == methods::Adapter::ephemeris) {
         const auto& i = m.integration;
         options = {{"max_step_s", number(i.max_step_s)},
                    {"max_nodes", integer(i.max_nodes)},
@@ -41,21 +42,21 @@ std::string descriptor(const st::Method& m) {
         options = {{"seed", integer(sample->seed)},
                    {"trials", integer(sample->trials)},
                    {"confidence", number(sample->confidence)}};
-    } else if (e.options == methods::OptionKind::principal) {
+    } else if (e && e->options == methods::OptionKind::principal) {
         const auto* typed = std::get_if<pc::PrincipalOptions>(&m.request.options);
         const auto o = typed ? *typed : pc::PrincipalOptions{};
         options = {{"mode", number(o.mode)},
                    {"covariance_policy", q(policy_name(o.covariance_policy))},
                    {"minimum_variance_m2", number(o.minimum_variance_m2)},
                    {"adaptive_fallback", flag(o.adaptive_fallback)}};
-    } else if (e.options == methods::OptionKind::elrod) {
+    } else if (e && e->options == methods::OptionKind::elrod) {
         const auto* typed = std::get_if<pc::ElrodOptions>(&m.request.options);
         const auto o = typed ? *typed : pc::ElrodOptions{};
         options = {{"order", integer(o.order)},
                    {"max_order", integer(o.max_order)},
                    {"covariance_policy", q(policy_name(o.covariance_policy))},
                    {"minimum_variance_m2", number(o.minimum_variance_m2)}};
-    } else if (e.options == methods::OptionKind::foster) {
+    } else if (e && e->options == methods::OptionKind::foster) {
         const auto* typed = std::get_if<methods::FosterSettings>(&m.request.options);
         const auto o = typed ? *typed : methods::FosterSettings{};
         options = {{"zero_miss",
@@ -65,8 +66,8 @@ std::string descriptor(const st::Method& m) {
                    {"covariance_policy", q(policy_name(o.covariance_policy))},
                    {"minimum_variance_m2", number(o.minimum_variance_m2)}};
     }
-    return obj({{"method", q(e.name)},
-                {"revision", q(e.revision)},
+    return obj({{"method", q(m.name())},
+                {"revision", q(m.revision())},
                 {"required", flag(m.required)},
                 {"options", obj(options)}});
 }
@@ -126,8 +127,8 @@ Object manifest(const Case& c, const study::PreparedStudy& prepared) {
         const auto& v = std::get<st::Campaign>(spec.source);
         model["source"] = q("supplied_ephemerides");
         for (const auto& m : spec.methods) {
-            if (methods::describe(m.request.method)->is_disk() &&
-                m.request.minimum_variance_m2() > 0.) {
+            const auto* entry = methods::describe(m.request.method);
+            if (entry && entry->is_disk() && m.request.minimum_variance_m2() > 0.) {
                 model["comparison_scope"] = q("variance_floor");
                 break;
             }
@@ -272,19 +273,18 @@ std::string geometry(const st::Geometry& g, const st::Duty& duty) {
 Object outcome(const st::Row& r, const st::PreparedStudy& p, const std::string& config,
                const std::string& scope) {
     const auto& m = p.spec().methods.at(r.ordinal);
-    const auto& e = *methods::describe(m.request.method);
     auto f = identity(p.duties().empty() ? nullptr : &p.duties()[r.duty]);
     f["ordinal"] = std::to_string(r.ordinal);
     f["required"] = flag(m.required);
-    f["method"] = q(e.name);
-    f["revision"] = q(e.revision);
+    f["method"] = q(m.name());
+    f["revision"] = q(m.revision());
     f["visit"] = r.visit ? std::to_string(*r.visit) : "null";
     f["status"] = q(status(r.status()));
     const auto source = p.duties().empty() ? methods::Source::plane : methods::Source::campaign;
     const auto quantity = r.quantity();
     const auto measurement = r.measurement();
     f["quantity"] = q(wire::quantity(quantity));
-    f["domain"] = q(wire::domain(e.contract(source).domain));
+    f["domain"] = q(wire::domain(m.contract(source)->domain));
     f["value"] =
         measurement ? std::visit([](auto v) { return number(v.value); }, *measurement) : "null";
     f["units"] = q(quantity == st::Quantity::expected_inward_entries ? "entries" : "dimensionless");

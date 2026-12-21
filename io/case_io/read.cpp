@@ -669,14 +669,19 @@ study::Method method(const Field& row, bool plane) {
     study::Method out;
     out.required = row["required"].flag();
     const auto registry = methods::registry();
+    const auto pinned = catalog::references();
     const auto entry = std::ranges::find(registry, row["id"].text(), &methods::Entry::name);
-    if (entry == registry.end()) row["id"].fail("unknown_method");
-    if (row.keys.contains("revision") && row["revision"].text() != entry->revision)
+    // A name outside the registry may still be a reference identity, recorded and never run.
+    const bool reference = entry == registry.end();
+    const auto external = std::ranges::find(pinned, row["id"].text(), &catalog::Reference::name);
+    if (reference && external == pinned.end()) row["id"].fail("unknown_method");
+    if (reference)
+        out.reference = &*external;
+    else
+        out.request.method = entry->method;
+    if (row.keys.contains("revision") && row["revision"].text() != out.revision())
         row["revision"].fail("wrong_revision");
-    out.request.method = entry->method;
-    const bool reference = entry->access == methods::Access::unavailable;
-    const auto contract =
-        entry->contract(plane ? methods::Source::plane : methods::Source::campaign);
+    const auto contract = *out.contract(plane ? methods::Source::plane : methods::Source::campaign);
     if (reference && out.required) row["id"].fail("reference_only");
     if (!reference && !contract.supported && (!plane || out.required))
         row["id"].fail("wrong_input");
@@ -689,6 +694,8 @@ study::Method method(const Field& row, bool plane) {
     if (contract.quantity == methods::Quantity::expected_inward_entries) {
         out.integration = integration(row["options"]);
         if (row["options"]["orbital"].flag()) out.orbital = covariance_policy(row["options"]);
+    } else if (reference) {
+        if (row.keys.contains("options")) row["options"].object({});
     } else if (row.keys.contains("options") || entry->options == methods::OptionKind::sampling)
         out.request.options = plane_options(*entry, row["options"]);
     return out;

@@ -1,6 +1,6 @@
 /**
  * @file methods.hpp
- * @brief Versioned method registry and ordered comparisons for projected ground studies.
+ * @brief Executable method identities and ordered comparisons for projected ground studies.
  * @author Watson
  */
 #pragma once
@@ -24,12 +24,10 @@
 /// @brief Ground study requests and typed method outcomes without automatic adoption.
 namespace conjkit::methods {
 
-/// @brief Pinned reference catalog revision, with execution unavailable.
-inline constexpr std::string_view cara_revision = "4d1d54e69f8c425084c6b9dba0ff76ed9201badd";
 /// @brief Version of the native method contracts, independent of the package release.
 inline constexpr std::string_view native_revision = "conjkit-study-v2";
 
-/// @brief Method and revision identity within this build. Persist names and revisions.
+/// @brief Identity of one method this build can execute. Persist names and revisions.
 enum class Method : std::uint8_t {
     unknown,                  ///< Uninitialized request.
     disk,                     ///< Gaussian disk in principal coordinates.
@@ -39,27 +37,6 @@ enum class Method : std::uint8_t {
     foster_equal_area_square, ///< Equal-area square in miss-aligned coordinates.
     sample_disk,              ///< Fixed sample count with one-sided confidence limits.
     global_bound,             ///< Upper bound under common covariance scaling.
-    Pc2D_Foster,              ///< Pinned reference encounter-plane method.
-    PcElrod,                  ///< Pinned reference Elrod method.
-    PcCircle,                 ///< Pinned reference circle method.
-    PcCircleWithConjData,     ///< Pinned reference circle method with conjunction data.
-    Pc_CovXCorr,              ///< Pinned reference cross-correlation correction.
-    UsageViolationPc2D,       ///< Pinned reference applicability diagnostic.
-    Pc2D_Hall,                ///< Pinned reference time-dependent 2D method.
-    Pc3D_Hall,                ///< Pinned reference time-dependent 3D method.
-    PcMultiStep,              ///< Pinned reference multistep method.
-    PcMultiStepWithSDMC,      ///< Pinned reference multistep method with sampling.
-    PcMultiStepWithPlots,     ///< Pinned reference multistep method with plots.
-    Pc_SDMC,                  ///< Pinned reference sampling method.
-    Pc_MC_Kep2body_parallel,  ///< Pinned reference parallel two-body sampling method.
-    MC_Pc_limits,             ///< Pinned reference sampling limits.
-    FrisbeeMaxPc,             ///< Pinned reference maximum probability method.
-    PcDilution,               ///< Pinned reference dilution diagnostic.
-    DilutionMaxPc,            ///< Pinned reference dilution maximum.
-    Uc2D_Credibility,         ///< Pinned reference 2D credibility method.
-    Uc3D_Credibility,         ///< Pinned reference 3D credibility method.
-    EphPc,                    ///< Pinned reference ephemeris method.
-    EphemerisPc,              ///< Pinned reference ephemeris method.
     uncertainty_correlate,    ///< Direct study through uncertainty::correlate.
     uncertainty_frisbee,      ///< Direct study through uncertainty::frisbee.
     uncertainty_maximum,      ///< Direct study through uncertainty::maximum.
@@ -89,46 +66,8 @@ enum class Method : std::uint8_t {
     diagnostics_circle,          ///< Disk and conjunction geometry diagnostics.
 };
 
-/// @brief Study family of a method or reference entry.
-enum class Family : std::uint8_t {
-    plane,          ///< Encounter-plane probability.
-    correlation,    ///< Correlation or applicability.
-    time_dependent, ///< Time-dependent encounter.
-    composite,      ///< Conditional method sequence.
-    sampling,       ///< Sampling or confidence limits.
-    scaling,        ///< Scaling or maxima.
-    credibility,    ///< Credibility assessment.
-    ephemeris       ///< Ephemeris-based encounter.
-};
-
-/// @brief Implementation availability and permitted execution target.
-enum class Access : std::uint8_t {
-    unavailable, ///< Reference identity only. Execution unavailable.
-    ground_study ///< Native ground comparison only.
-};
-
-/// @brief Data contract consumed by the local implementation.
-enum class Input : std::uint8_t {
-    unavailable,      ///< No local implementation.
-    plane_and_radius, ///< Projected Gaussian and combined radius in SI units.
-    density_disk,     ///< Paired states and density sensitivities.
-    marginal_pair,    ///< Two projected position blocks.
-    gaussian,         ///< Cartesian state with joint covariance.
-    arc,              ///< Epoch distribution with acceleration.
-    flow,             ///< Time-dependent Gaussian provider or arc.
-    tracks,           ///< Piecewise state and covariance histories.
-    providers,        ///< Conditional plan and stage providers.
-    diagnostics,      ///< Time limits and a correction factor.
-    plane_study,      ///< Plane with specialized numerical controls.
-    samples,          ///< Time sequence of Cartesian distributions.
-    orbits,           ///< Joint orbital trial plan.
-    encounter,        ///< Full common-epoch Cartesian orbit distributions.
-    product,          ///< External trial bytes and independent metadata.
-};
-
 /// @brief Permitted settings in a method request.
 enum class OptionKind : std::uint8_t {
-    unavailable, ///< Reference identity alone.
     none,        ///< No additional settings.
     principal,   ///< Optional principal disk controls, positive mode only.
     elrod,       ///< Optional quadrature bounds and covariance floor.
@@ -137,10 +76,9 @@ enum class OptionKind : std::uint8_t {
     specialized, ///< Typed options of the corresponding direct API.
 };
 
-/// @brief Meaning of the returned quantity.
+/// @brief Meaning of the returned quantity. The published inventory records these values.
 enum class Output : std::uint8_t {
-    none,        ///< No local output.
-    disk,        ///< Disk mass estimate.
+    disk = 1,    ///< Disk mass estimate.
     square,      ///< Circumscribed square mass estimate.
     equal_area,  ///< Equal-area square mass estimate.
     sample,      ///< Empirical fraction and two one-sided confidence limits.
@@ -158,105 +96,12 @@ enum class Output : std::uint8_t {
     geometry,    ///< Disk estimate, relative geometry and covariance conditioning.
 };
 
-/// @brief Memory used in addition to caller-provided output records.
-enum class Workspace : std::uint8_t {
-    none,        ///< No executable implementation.
-    fixed_local, ///< Bounded local workspace per sequential call.
-    dynamic,     ///< Variable ground storage including any method callbacks.
-};
-
-/// @brief Applicable comparison type, with tolerances defined by individual studies.
-enum class Comparator : std::uint8_t {
-    none,              ///< Unavailable reference comparator.
-    numerical,         ///< Compare like-region estimates using study tolerances.
-    counts_and_limits, ///< Compare fixed-stream counts exactly and limits numerically.
-    inequality,        ///< Check a model upper inequality.
-    decisions,         ///< Compare attempts, adoption and review flags before numerical results.
-};
-
 /// @brief Native call surface. Availability of a command-line source is separate.
 enum class Adapter : std::uint8_t {
-    reference,  ///< Pinned identity without native execution.
     plane,      ///< Ordered projected requests through methods::evaluate.
     ephemeris,  ///< Supplied tracks through study::execute.
     specialized ///< Typed request through adapters::evaluate.
 };
-
-/// @brief Name a study family in the published registry.
-/// @param value Registered category.
-/// @return Stable identifier with static storage.
-[[nodiscard]] constexpr std::string_view name(Family value) noexcept {
-    constexpr std::array<std::string_view, 8> names{"plane",       "correlation", "time_dependent",
-                                                    "composite",   "sampling",    "scaling",
-                                                    "credibility", "ephemeris"};
-    const auto index = static_cast<std::size_t>(value);
-    return index < names.size() ? names[index] : std::string_view{"unknown"};
-}
-
-/// @brief Name the data contract of a method in the published registry.
-/// @param value Registered category.
-/// @return Stable identifier with static storage.
-[[nodiscard]] constexpr std::string_view name(Input value) noexcept {
-    constexpr std::array<std::string_view, 15> names{
-        "unavailable",   "plane_and_radius", "density_disk",
-        "marginal_pair", "gaussian",         "arc",
-        "flow",          "tracks",           "providers",
-        "diagnostics",   "plane_study",      "samples",
-        "orbits",        "encounter",        "product"};
-    const auto index = static_cast<std::size_t>(value);
-    return index < names.size() ? names[index] : std::string_view{"unknown"};
-}
-
-/// @brief Name the settings a method accepts in the published registry.
-/// @param value Registered category.
-/// @return Stable identifier with static storage.
-[[nodiscard]] constexpr std::string_view name(OptionKind value) noexcept {
-    constexpr std::array<std::string_view, 7> names{
-        "unavailable", "none", "principal", "elrod", "foster", "sampling", "specialized"};
-    const auto index = static_cast<std::size_t>(value);
-    return index < names.size() ? names[index] : std::string_view{"unknown"};
-}
-
-/// @brief Name the quantity a method returns in the published registry.
-/// @param value Registered category.
-/// @return Stable identifier with static storage.
-[[nodiscard]] constexpr std::string_view name(Output value) noexcept {
-    constexpr std::array<std::string_view, 17> names{
-        "none",       "disk",        "square",      "equal_area", "sample",  "upper_bound",
-        "correction", "replacement", "peak",        "rate",       "count",   "history",
-        "trace",      "usage",       "credibility", "trials",     "geometry"};
-    const auto index = static_cast<std::size_t>(value);
-    return index < names.size() ? names[index] : std::string_view{"unknown"};
-}
-
-/// @brief Name the extra storage a method uses in the published registry.
-/// @param value Registered category.
-/// @return Stable identifier with static storage.
-[[nodiscard]] constexpr std::string_view name(Workspace value) noexcept {
-    constexpr std::array<std::string_view, 3> names{"none", "fixed_local", "dynamic"};
-    const auto index = static_cast<std::size_t>(value);
-    return index < names.size() ? names[index] : std::string_view{"unknown"};
-}
-
-/// @brief Name the comparison that applies to an output in the published registry.
-/// @param value Registered category.
-/// @return Stable identifier with static storage.
-[[nodiscard]] constexpr std::string_view name(Comparator value) noexcept {
-    constexpr std::array<std::string_view, 5> names{"none", "numerical", "counts_and_limits",
-                                                    "inequality", "decisions"};
-    const auto index = static_cast<std::size_t>(value);
-    return index < names.size() ? names[index] : std::string_view{"unknown"};
-}
-
-/// @brief Name the native call surface of a method in the published registry.
-/// @param value Registered category.
-/// @return Stable identifier with static storage.
-[[nodiscard]] constexpr std::string_view name(Adapter value) noexcept {
-    constexpr std::array<std::string_view, 4> names{"reference", "plane", "ephemeris",
-                                                    "specialized"};
-    const auto index = static_cast<std::size_t>(value);
-    return index < names.size() ? names[index] : std::string_view{"unknown"};
-}
 
 /// @brief What a method actually produced.
 enum class Quantity {
@@ -295,34 +140,29 @@ struct Contract {
     [[nodiscard]] constexpr bool local() const noexcept { return domain == Domain::visit; }
 };
 
-/// @brief Static entry for one name and revision.
+/// @brief Scope of a request that no method can run on a source.
+/// @param source Owned study input.
+/// @return One unavailable attempt for the plane, the whole window or the native source.
+[[nodiscard]] constexpr Contract unavailable(Source source) noexcept {
+    const auto domain = source == Source::plane      ? Domain::plane
+                        : source == Source::campaign ? Domain::full_window
+                                                     : Domain::native;
+    return {domain, Quantity::unavailable, false};
+}
+
+/// @brief Identity and dispatch contract of one executable method.
 struct Entry {
-    Method method;                   ///< In-process identity.
-    std::string_view name;           ///< Exact case-sensitive name.
-    std::string_view revision;       ///< Full reference revision or native contract version.
-    Family family;                   ///< Study category.
-    Access access;                   ///< Availability and authorized target.
-    Input input;                     ///< Required data for local execution.
-    OptionKind options;              ///< Permitted settings.
-    Output output;                   ///< Type of quantity provided.
-    Workspace workspace;             ///< Extra work storage.
-    Comparator comparator;           ///< Comparison applicable to this output.
-    Adapter adapter{};               ///< Native dispatch contract.
-    std::string_view provider{};     ///< Required compiled provider, or none.
-    std::string_view domain{};       ///< Time support of the returned quantity.
-    std::string_view assumptions{};  ///< Covariance and dependence requirements.
-    std::string_view budget{};       ///< Relevant workload controls.
-    std::string_view request_type{}; ///< Exact native request or adapter input type.
-    std::string_view settings{};     ///< Method-specific controls and required options.
+    Method method;                             ///< In-process identity.
+    std::string_view name;                     ///< Exact case-sensitive name.
+    std::string_view revision;                 ///< Native contract version.
+    OptionKind options;                        ///< Permitted settings.
+    Output output;                             ///< Type of quantity provided.
+    Adapter adapter;                           ///< Native dispatch contract.
+    std::string_view provider{"none"};         ///< Required compiled provider, or none.
     std::array<std::string_view, 2> sources{}; ///< Accepted YAML sources. Empty for C++ only.
     std::string_view selector_revision{};      ///< Selector contract for a conditional trace.
 
     std::optional<Source> specialized_source{}; ///< Owned source for a specialized study adapter.
-
-    /// @return True for a method this build can execute, false for a reference identity.
-    [[nodiscard]] constexpr bool executable() const noexcept {
-        return access != Access::unavailable;
-    }
 
     /// @return True for a point estimate of disk mass on the supplied plane.
     [[nodiscard]] constexpr bool is_disk() const noexcept {
@@ -343,10 +183,10 @@ struct Entry {
             }
             if (campaign && adapter == Adapter::ephemeris)
                 return {Domain::full_window, Quantity::expected_inward_entries, true};
-            return {campaign ? Domain::full_window : Domain::plane, Quantity::unavailable, false};
+            return unavailable(source);
         }
         if (specialized_source == source) return {Domain::native, Quantity::native_result, true};
-        return {Domain::native, Quantity::unavailable, false};
+        return unavailable(source);
     }
 
     /// @brief Test a YAML source against this exact method contract.
@@ -364,22 +204,10 @@ enum class LookupError : std::uint8_t {
 };
 
 /**
- * @brief List native methods and pinned reference identities.
+ * @brief List the methods this build can execute.
  * @return Immutable entries with static lifetime in deterministic catalog order.
  */
 [[nodiscard]] std::span<const Entry> registry() noexcept;
-
-/// @brief List the methods this build can execute, in catalog order.
-/// @return Lazy view over registry() with static lifetime.
-[[nodiscard]] inline auto executable() noexcept {
-    return registry() | std::views::filter(&Entry::executable);
-}
-
-/// @brief List the pinned reference identities that have no native implementation.
-/// @return Lazy view over registry() with static lifetime.
-[[nodiscard]] inline auto references() noexcept {
-    return registry() | std::views::filter([](const Entry& e) { return !e.executable(); });
-}
 
 /// @brief List the methods that can run on one kind of study source.
 /// @param source Owned study input.
@@ -393,7 +221,7 @@ enum class LookupError : std::uint8_t {
  * @brief Resolve an exact, case-sensitive name and revision.
  * @param name Full registered method name.
  * @param revision Full registered revision.
- * @return Identity, including unsupported entries, or a typed lookup error.
+ * @return Identity of an executable method, or a typed lookup error.
  */
 [[nodiscard]] std::expected<Method, LookupError> find(std::string_view name,
                                                       std::string_view revision) noexcept;
@@ -479,7 +307,7 @@ enum class PlanError : std::uint8_t {
 enum class Error : std::uint8_t {
     unwritten,      ///< No row written yet.
     unknown_method, ///< Method absent from the registry.
-    unsupported,    ///< Reference method unavailable for execution.
+    unsupported,    ///< Registered identity without a plane kernel.
     wrong_options,  ///< Missing or incompatible option type.
     trial_budget,   ///< Requested trial count exceeds the remaining study allowance.
     wrong_input,    ///< The method requires a separate typed study interface.

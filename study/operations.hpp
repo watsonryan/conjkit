@@ -6,12 +6,24 @@
 #pragma once
 #include <conjkit/study.hpp>
 
+#include <algorithm>
+
 namespace conjkit::study::detail {
 /// @brief Keep the plane and supplied-trajectory dispatch paths independent of generated trials.
 /// @param s Immutable request set.
 /// @return True for an explicitly selected native source.
 inline bool specialized(const StudySpec& s) noexcept {
     return !std::holds_alternative<Plane>(s.source) && !std::holds_alternative<Campaign>(s.source);
+}
+
+/// @brief Require exactly one identity: a registered method or a pinned reference.
+/// @param m Request from the study.
+/// @return True for an executable method alone, or for a catalog reference with no method.
+inline bool identified(const Method& m) noexcept {
+    if (!m.reference) return methods::describe(m.request.method) != nullptr;
+    const auto pinned = catalog::references();
+    return m.request.method == methods::Method::unknown &&
+           std::ranges::any_of(pinned, [&](const auto& r) { return &r == m.reference; });
 }
 
 /// @brief Validate method compatibility without invoking an estimator or propagator.
@@ -39,12 +51,12 @@ inline Result<void> check_source(const StudySpec& s) {
     std::uint64_t left = s.budget.max_trials;
     for (const auto& m : s.methods) {
         const auto method = m.request.method;
-        auto* e = methods::describe(method);
-        if (!e) return std::unexpected(Error::invalid_input);
-        if (e->access == methods::Access::unavailable) {
+        if (!identified(m)) return std::unexpected(Error::invalid_input);
+        if (m.reference) {
             if (m.required) return std::unexpected(Error::reference_only);
             continue;
         }
+        auto* e = methods::describe(method);
         if (!std::holds_alternative<std::monostate>(m.request.options))
             return std::unexpected(Error::invalid_options);
         if (!e->contract(source).supported || (method == M::multistep_run) != automatic)

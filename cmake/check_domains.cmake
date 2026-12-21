@@ -97,6 +97,9 @@ function(conjkit_check_domains)
     elseif(component STREQUAL "ephemeris_pc")
       # Probability methods see normalized trajectories, never a file format.
       set(allowed ${probability} trajectory ephemeris_pc)
+    elseif(component STREQUAL "catalog")
+      # The inventory describes the methods and runs none of them.
+      set(allowed ${probability} catalog)
     elseif(component STREQUAL "analysis")
       set(allowed types analysis io encounter pc reporting)
     elseif(component IN_LIST composites)
