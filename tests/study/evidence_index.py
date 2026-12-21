@@ -128,7 +128,7 @@ def main():
     root = Path(__file__).resolve().parents[2]
     docs = root / "docs"
     roots = {"W": root / "build/review-141560e.zrmZThHS", "T": root / "build/closure"}
-    result = export((docs / "Conjkit_Implementation_Plan_141560e.md").read_text(encoding="utf-8"),
+    result = export((docs / "verification/141560e_checklist.md").read_text(encoding="utf-8"),
                     (docs / "verification/141560e.md").read_text(encoding="utf-8"),
                     roots if options.check_files else None)
     if options.check_files:

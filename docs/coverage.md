@@ -65,7 +65,7 @@ dependence assumptions and probability models.
 
 ## Planar comparison
 
-In the [ground review](Conjkit_Implementation_Plan.md#c10-final-comparison-inventory),
+In the [ground review](verification/ground_review.md#c10-final-comparison-inventory),
 all eight calculations met the 10⁻¹² relative tolerance on each of 53
 verified CDMs and 128 synthetic encounters (seed 20261218). The largest
 relative error in 1,448 comparisons was below 2.90 × 10⁻¹³.
@@ -79,7 +79,7 @@ working precision.
 Record the Python version as well as the seed for exact synthetic replay.
 Python 3.9.6 and 3.12.16 produced the same initial Gaussian vectors here.
 Rounding in `math.hypot` changed 93 of the 128 normalized encounters.
-Both full sets passed the same tolerances. The [recheck](Conjkit_Implementation_Plan.md#american-english-recheck)
+Both full sets passed the same tolerances. The [recheck](verification/ground_review.md#american-english-recheck)
 includes both versions.
 
 On 49 of the 53 CDMs, the 10⁻¹² relative tolerance intervals around the
@@ -215,7 +215,7 @@ sample sizes, which limits interpretation given the archive-dependent
 design. The failed point-containment check remains in force.
 
 Row 41 saved 894 of 908 batches. Row 42 saved none in this campaign.
-Both remain unscored. The [evidence ledger](Conjkit_Implementation_Plan.md#stopped-study-inventory)
+Both remain unscored. The [evidence ledger](verification/ground_review.md#stopped-study-inventory)
 distinguishes the original draws, rescored limits and independent checks.
 The [checkpoint procedure](../validation/README.md#long-monte-carlo-studies)
 describes how to verify saved batches. A [separate pilot](../validation/cohort_audit.md#small-replication-pilot)

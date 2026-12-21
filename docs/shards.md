@@ -6,7 +6,7 @@
 
 # Fleet shards
 
-`shards::Inventory` divides a [linear fleet screen](index.md) among
+`shards::Inventory` divides a [linear fleet screen](fleet_index.md) among
 workers. Each worker screens every closed slab of each assigned pair.
 Pair order and primary orientation follow `fleet::scan`. In all-pairs
 mode, reordering the tracks changes the snapshot and can reverse roles.

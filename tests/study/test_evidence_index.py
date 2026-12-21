@@ -14,7 +14,7 @@ class EvidenceIndex(unittest.TestCase):
     def setUp(self):
         docs = Path(__file__).resolve().parents[2] / "docs"
         ## @brief Required acceptance IDs in plan order.
-        self.plan = (docs / "Conjkit_Implementation_Plan_141560e.md").read_text(encoding="utf-8")
+        self.plan = (docs / "verification/141560e_checklist.md").read_text(encoding="utf-8")
         ## @brief Full public record of runs and artifact identities.
         self.ledger = (docs / "verification/141560e.md").read_text(encoding="utf-8")
         ## @brief Unsuccessful runtime comparison used for mutation checks.

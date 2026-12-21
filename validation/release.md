@@ -130,7 +130,7 @@ can include original provider data.
 
 ## Observed results
 
-In the [ground review](../docs/Conjkit_Implementation_Plan.md#c10-final-comparison-inventory)
+In the [ground review](../docs/verification/ground_review.md#c10-final-comparison-inventory)
 (Apple Clang 17, arm64, Release), all 53 results passed the mathematical
 checks. The largest relative difference was 1.0042e-13. Only 3/53 met
 the same tolerance against the workbook. Both comparisons matched all

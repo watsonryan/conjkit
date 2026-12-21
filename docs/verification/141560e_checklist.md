@@ -1,18 +1,18 @@
 <!--
-@file Conjkit_Implementation_Plan_141560e.md
+@file 141560e_checklist.md
 @brief Implementation and verification checklist for the 141560e engineering review.
 @author Watson
 -->
 
 # Review checklist for 141560e
 
-The [case ledger](verification/141560e.md#r13--evidence-by-acceptance-case)
+The [case ledger](141560e.md#r13--evidence-by-acceptance-case)
 records 56 passes and two failures across 58 named cases, with commands,
 builds and hashes. Seven checklist items remain open. The criteria
 below retain the original test values and tolerances.
-Use the [study guide](study.md) to run the synthetic cases,
-the [method inventory](method_inventory.md) for dispatch support and
-[validation instructions](../validation/README.md) for external data.
+Use the [study guide](../study.md) to run the synthetic cases,
+the [method inventory](../method_inventory.md) for dispatch support and
+[validation instructions](../../validation/README.md) for external data.
 
 ## Open checks
 
@@ -214,7 +214,7 @@ A′ already includes its modeled pre-window change. For each object use an inde
 
 ## R11 · External and statistical comparisons
 
-[Comparison commands](../validation/README.md#reproduce-the-141560e-comparison) · [Checkpoint audit](../validation/cohort_audit.md)
+[Comparison commands](../../validation/README.md#reproduce-the-141560e-comparison) · [Checkpoint audit](../../validation/cohort_audit.md)
 
 - [x] `parity.row52` · Preserve workbook/native forced reduction $1.7979607002\times10^{-11}$ versus $1.3119236428\times10^{-6}$ at baseline, with flips at $10^{-8},10^{-7},10^{-6}$. Automatic code 35 uses about $1.3099446899\times10^{-6}$ versus $1.3094808172\times10^{-6}$. Regress the actual selection and applicability, including the threshold flags. A forced method cannot automatically override a qualified result.
 - [x] `parity.error_budget` · Report raw inputs, decoded state, covariance transforms, projection, remedial changes, geometry, stage count, probability interpretation, adopted result and policy comparison side by side. Give absolute, relative and ULP differences where defined. Do not use an unexplained absolute floor to pass tiny probabilities. For a reference of $10^{-7}$, $10^{-12}$ relative means $10^{-19}$ absolute.

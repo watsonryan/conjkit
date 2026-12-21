@@ -40,6 +40,10 @@ if(Python3_Interpreter_FOUND)
   set_tests_properties(conjkit.plane_edges PROPERTIES LABELS "review_regression;f9.edges")
 endif()
 conjkit_test(conjkit.probability SOURCE probability.cpp LINKS conjkit::probability)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME conjkit.doc_links COMMAND "${Python3_EXECUTABLE}" -B
+           "${CMAKE_CURRENT_SOURCE_DIR}/doc_links.py")
+endif()
 
 # Study services.
 conjkit_test(study.native TARGET test_study_native SOURCE study/native.cpp LINKS conjkit::study

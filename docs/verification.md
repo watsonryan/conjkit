@@ -25,7 +25,7 @@ complete samples.
 | Scope | Evidence |
 | --- | --- |
 | Reproducible numerical checks | [Synthetic region and cross-build reports](../validation/README.md#portable-numerical-report) and [bounded row 45 study](../validation/rare_event.md) |
-| Ground review | [Original failures](Conjkit_Implementation_Plan.md#failure-to-test-map) and [follow-up tests](verification/141560e.md#integrated-rerun) |
+| Ground review | [Original failures](verification/ground_review.md#failure-to-test-map) and [follow-up tests](verification/141560e.md#integrated-rerun) |
 | Workbook and independent calculation | [Method coverage](coverage.md), [stage differences](#ground-review-comparisons) and [high-precision diagnostics](#high-precision-diagnostics) |
 | Installed CLI | [52 eligible CARA estimates and one slow encounter](../validation/README.md#replay-the-public-cara-files). [Synthetic fleet and OCM comparison](tracss.md#check-the-workflow-offline) passed. Official TraCSS comparison pending. |
 | CARA method selection | [Octave replay](#full-octave-comparison) and [correlated 3D results](#correlated-3d-counts) |
@@ -172,7 +172,7 @@ does not establish a universal rounding guarantee.
   and recorded alerts. [Bounded replay](bounded.md) compares a 70-record
   trace and rejects truncation. Target hardware, full stack and timing
   remain unverified.
-- The [fleet index](index.md) and [candidate comparisons](rescreen.md)
+- The [fleet index](fleet_index.md) and [candidate comparisons](rescreen.md)
   use exhaustive scans to check coverage. These share a contact kernel.
   Separate analytical cases test the kernel itself. The [stress workload](replay_study.md)
   recovers 2,048 planted contacts and detects a dropped contact even
@@ -196,7 +196,7 @@ are diagnostics.
 
 ## Ground review comparisons
 
-In the [ground review](Conjkit_Implementation_Plan.md#c10-final-comparison-inventory), advancing positions
+In the [ground review](verification/ground_review.md#c10-final-comparison-inventory), advancing positions
 to closest approach accounted for most of the row 8 difference. Covariance
 rotation and projection dominated row 46. The [trace driver](../validation/plane_diagnosis.py)
 substituted Octave intermediates in the order below. Each entry is the
@@ -401,7 +401,7 @@ the two discrepancies above 0.1%.
 
 ## High-precision diagnostics
 
-The [ground review](Conjkit_Implementation_Plan.md#c10-final-comparison-inventory) compared Conjkit
+The [ground review](verification/ground_review.md#c10-final-comparison-inventory) compared Conjkit
 with an [independent Decimal calculation](../validation/README.md#separating-projection-from-integration)
 using identical decoded binary64 states and covariances. Each row uses
 the second quantity as the denominator and a relative tolerance of 10⁻¹².

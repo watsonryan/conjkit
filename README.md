@@ -161,6 +161,9 @@ target_link_libraries(my_app PRIVATE conjkit::probability)
 
 ## Guides
 
+Start with the [guide overview](docs/index.md) for what each result means,
+what each method assumes and the shared conventions.
+
 - [C++ examples](examples/README.md) for trajectories, Pc, Monte Carlo and catalog screening
 - [3D viewer and figures](examples/encounter_view/README.md) for Conjunction Data Messages (CDMs) and fleet reviews
 - [YAML studies](docs/study.md) for fixed encounter planes and synthetic campaigns using `validate`, `run`, `compare`, `assess`, `verify` and `render`

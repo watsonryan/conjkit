@@ -87,7 +87,7 @@ margins. Missing or unusable data cannot certify separation.
 
 Indexing saves subdivision work. Both traversals store all pair-slab
 dispositions and surviving cells. For fixed shapes and precomputed
-absolute cubics, see [the fleet index](index.md).
+absolute cubics, see [the fleet index](fleet_index.md).
 
 ## Diagnose closest approach
 

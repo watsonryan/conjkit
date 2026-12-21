@@ -3,7 +3,7 @@
 @author Watson -->
 # Audit a saved Monte Carlo study
 
-The [stopped study](../docs/Conjkit_Implementation_Plan.md#stopped-study-inventory)
+The [stopped study](../docs/verification/ground_review.md#stopped-study-inventory)
 has **50 passes, one failure and two unscored rows**. On row 45 the archived
 hit fraction fell below the native central 99.99% interval. Row 41 has
 894 of 908 batches. Row 42 has none of 929. Only complete rows contribute

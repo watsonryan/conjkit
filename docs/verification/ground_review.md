@@ -1,5 +1,5 @@
 <!--
-@file Conjkit_Implementation_Plan.md
+@file ground_review.md
 @brief Dependency checklist and evidence ledger for the ground implementation review.
 @author Watson
 -->
@@ -8,8 +8,8 @@
 
 Six installed regressions failed on the original build even though
 all 43 host tests passed. After the fixes, the six regressions and
-two additional observations ran successfully. The [141560e checklist](Conjkit_Implementation_Plan_141560e.md)
-and [case ledger](verification/141560e.md) cover the subsequent review.
+two additional observations ran successfully. The [141560e checklist](141560e_checklist.md)
+and [case ledger](141560e.md) cover the subsequent review.
 
 This review used `96d61b573ec877ddb4a2ac4b72be08ae419d33b8` and
 CARA `4d1d54e69f8c425084c6b9dba0ff76ed9201badd`. The December 18 plan
@@ -72,7 +72,7 @@ in `closure/C11/installed.log`.
 `exits.txt` the original exits. The `.out`, `.err` and `.exit` files
 use the names below. Every declared case is retained. Unsupported inputs
 and calculation errors count as failures in the corresponding published
-comparison. See the [method inventory](coverage.md) for model assumptions.
+comparison. See the [method inventory](../coverage.md) for model assumptions.
 
 | Test or file | Result | Exit or scope |
 | --- | --- | --- |
@@ -105,14 +105,14 @@ review, methods, flags and statistical decisions, agreed.
 
 ### American English recheck
 
-The [source migration](ground.md#migration) at `5290016` renamed
+The [source migration](../ground.md#migration) at `5290016` renamed
 `MissMeters`, `ProviderObservation::canceled` and `audit::Trigger::canceled`.
 The legacy consumer required a compile-time name mapping. Its 31 probes
 and four paired controls matched the original output byte for byte.
 See `american-english/C11/mapped.log`. The 68-file manifest digest is
 `c56f5972223a83916f57a9b3d1b02bdc17ec9d771538122f1ccfb5a0682984e4`.
 
-The [planar comparison](coverage.md#planar-comparison) passed all
+The [planar comparison](../coverage.md#planar-comparison) passed all
 1,448 checks under Python 3.9.6 and 3.12.16. The same seed gave
 identical directions but 172 different vector lengths before normalization.
 See `american-english/interpreters.log`.
@@ -131,12 +131,12 @@ Verify the root with `shasum -a 256 -c SHA256SUMS`.
 | 42 | 0 | 18,561,484,919 | 929 batches missing, unscored |
 | 45 | 13,355,592,655 | 13,355,592,655 | Archived point outside central 99.99% interval |
 
-The [fixed study](coverage.md#monte-carlo-precision) scored 51 rows.
+The [fixed study](../coverage.md#monte-carlo-precision) scored 51 rows.
 Rescoring moved 17 of 102 endpoints by one floating-point step across
 16 cases and changed no decisions. See `current-tails.log` and
 `frozen-tails.log`. A separate replay matched the 52 available first
 batches. No repeat contributed to the pooled counts. See
-`closure/C10/transfer.log` and the [checkpoint audit](../validation/cohort_audit.md).
+`closure/C10/transfer.log` and the [checkpoint audit](../../validation/cohort_audit.md).
 
 ### C10 capture driver recheck
 
@@ -147,8 +147,8 @@ A verified MATLAB capture remains unavailable.
 
 ### C10 GNU Octave workflow
 
-See [capture instructions](../validation/engine.md#gnu-octave-comparison)
-and [results](verification.md#full-octave-comparison).
+See [capture instructions](../../validation/engine.md#gnu-octave-comparison)
+and [results](../verification.md#full-octave-comparison).
 `build/octave-check.Ox7AtFlm/commands.txt` records the invocations.
 The 366-entry manifest digest is
 `c7d7d5540e6ed9726fd1aef151005f596a4a182bdade6054c3ed109be521bf74`.
@@ -163,7 +163,7 @@ evidence entries in `SHA256SUMS` verified in `manifest.log`. The manifest
 SHA-256 is `2bbbf40af647d0fb00aeaf8a95c8535f9f944de090fd94dcd65597e031b29036`.
 The earlier Hall and installation reproductions have separate inventories.
 
-The [selector comparison](verification.md#density-correlation-and-plane-accuracy)
+The [selector comparison](../verification.md#density-correlation-and-plane-accuracy)
 covers both density settings. The last-cell return regression at
 `7edb337` raised the expected count from 0.117503100856 to 0.152764282052,
 matching the wider window. See `build/final-hall-review/{red,green}.log`.
@@ -176,18 +176,18 @@ See `build/portable-check-final/{embedded,header-standalone}.log`.
 
 The 19 December 2026 recheck used `dc2a175` as the baseline and
 `2226b36` for the new regressions. The private evidence directory is
-`build/hall-correlation.XW9rjXga/`. See the [numerical disposition](verification.md#correlated-3d-counts)
-and [reproduction steps](../validation/hall_geometry.md).
+`build/hall-correlation.XW9rjXga/`. See the [numerical disposition](../verification.md#correlated-3d-counts)
+and [reproduction steps](../../validation/hall_geometry.md).
 
 The 735-epoch replay reproduced the two discrepancies. The [direct
-comparison](verification.md#correlated-3d-counts) retains the joint model.
+comparison](../verification.md#correlated-3d-counts) retains the joint model.
 
 ### Viewer evidence
 
 `build/event-plots.uhEU9XEw/` and `build/encounter-view/` contain the
-106 selector comparisons for [the viewer](../examples/encounter_view/README.md).
+106 selector comparisons for [the viewer](../../examples/encounter_view/README.md).
 `build/operators.OJFYbhHV/` covers receipt cutoffs, the 60 trial
-alternatives and publication checks. See the [later figure review](verification/141560e.md#operator-and-publication-figures).
+alternatives and publication checks. See the [later figure review](141560e.md#operator-and-publication-figures).
 
 The full record at `5232ffd` includes intermediate builds, commands,
 and artifact hashes. From a checkout with that history, retrieve it with
