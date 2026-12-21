@@ -6,11 +6,10 @@
 
 The native adjusted disk probability agreed with an independent calculation
 on [53/53 CDMs](release.md#observed-results) at 10⁻¹² relative tolerance.
-It differs from the workbook by at most 1.54 × 10⁻⁸ relative. All 53
-values agree with the workbook at 10⁻⁶ relative, the [tolerance of CARA's
-own plane integral](../docs/coverage.md#agreement-with-the-cara-workbook),
-and 3/53 reproduce it at 10⁻¹². All 212 threshold decisions agreed in
-both comparisons. The C++ estimator receives only the numerical inputs.
+All 53 values agree with the workbook at 10⁻⁶ relative, the [tolerance of
+CARA's own plane integral](../docs/coverage.md#agreement-with-the-cara-workbook).
+The largest relative difference is 1.54 × 10⁻⁸. All 212 threshold decisions
+agreed in both comparisons. The C++ estimator receives only the numerical inputs.
 The validation tools compare its output with each reference separately.
 
 | Calculation or comparison | Procedure and evidence |
@@ -89,8 +88,8 @@ The replay also reads each message's published `Pc2D` from the verified
 workbook. An estimate agrees when it is within 10⁻⁶ relative or 10⁻³⁰⁰
 absolute, the [tolerance of CARA's own plane integral](../docs/coverage.md#agreement-with-the-cara-workbook).
 All 52 agreed and no decision at 10⁻⁸, 10⁻⁷, 10⁻⁶ or 10⁻⁴ changed. The
-largest relative difference was 1.54 × 10⁻⁸ on worksheet row 46. The
-median was 2.49 × 10⁻¹¹ and 3 estimates reproduced the workbook at 10⁻¹².
+largest relative difference was 1.54 × 10⁻⁸ on worksheet row 46 and the
+median was 2.49 × 10⁻¹¹.
 
 The summary on standard error reports these counts under `workbook`.
 The CSV adds `sheet_row`, `workbook_pc`, `workbook_relative_difference`,

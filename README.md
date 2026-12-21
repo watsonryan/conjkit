@@ -180,12 +180,11 @@ ctest --preset cli
 
 At 10⁻¹² relative tolerance, forced Pc2D agrees with the [independent
 calculation](docs/coverage.md#planar-comparison) on 53/53 CDMs and 128/128
-synthetic cases. It differs from the archived NASA CARA workbook by at most
-1.54 × 10⁻⁸ relative. All 53 values [agree with the workbook](docs/coverage.md#agreement-with-the-cara-workbook)
-at 10⁻⁶ relative, the tolerance of CARA's own plane integral, and 3/53
-reproduce it at 10⁻¹². The separate [orbital selector](docs/coverage.md#orbital-comparison)
-agrees with the workbook on 53/53 selected values and 212/212 threshold
-decisions. With the plane held to 10⁻¹², 32/53 selected values agree. See the
+synthetic cases. It [agrees with the archived NASA CARA workbook](docs/coverage.md#agreement-with-the-cara-workbook)
+on 53/53 values at 10⁻⁶ relative, the tolerance of CARA's own plane
+integral. The largest relative difference is 1.54 × 10⁻⁸. The separate
+[orbital selector](docs/coverage.md#orbital-comparison) agrees with the
+workbook on 53/53 selected values and 212/212 threshold decisions. See the
 [verification record](docs/verification.md) and [open issues](docs/roadmap.md).
 
 ## Cite and track changes
