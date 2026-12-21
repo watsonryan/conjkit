@@ -65,7 +65,7 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
            "${PROJECT_SOURCE_DIR}/tests/trajectory_commands.py" $<TARGET_FILE:conjkit_cli>)
   set(cli_tests cli.study cli.screen cli.trajectories)
   foreach(name IN ITEMS operator geometry messages advanced_pc fleet tracss ocm
-                        trajectory_mc path_sampling)
+                        trajectory_mc path_sampling baseline)
     add_test(NAME cli.${name} COMMAND "${Python3_EXECUTABLE}" -B
              "${PROJECT_SOURCE_DIR}/tests/${name}_cli.py" $<TARGET_FILE:conjkit_cli>)
     list(APPEND cli_tests cli.${name})

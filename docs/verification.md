@@ -63,6 +63,23 @@ The [CLI preset](../README.md#verification) builds one executable from
 [command families](../apps/conjkit). With `BUILD_TESTING=ON`, CMake checks
 [which headers each family can use](../cmake/check_cli.cmake) at configuration
 time. For example, trajectory readers cannot include command handlers.
+The same check lists the private library headers the commands still
+include. A new private include fails the configuration. So does a listed
+include that is no longer used, so the list can only shrink.
+
+Before relocating or extracting code, record the scientific output of the
+24 bundled examples. Repeat the capture afterwards with the same toolchain
+and build settings.
+
+```sh
+python3 -B tools/baseline.py capture --cli build/presets/cli/conjkit --out build/baseline/before
+python3 -B tools/baseline.py capture --cli build/presets/cli/conjkit --out build/baseline/after
+python3 -B tools/baseline.py compare build/baseline/before build/baseline/after
+```
+
+The comparison reads every number as written and reports each differing
+value. It ignores release identity, timing and memory fields. Exit code 1
+means at least one result changed.
 
 Run `ctest --preset cli -L cli` for the process tests.
 The optional [viewer tests](../examples/encounter_view/README.md)
