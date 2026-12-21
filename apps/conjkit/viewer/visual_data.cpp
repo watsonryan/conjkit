@@ -5,13 +5,12 @@
  */
 #include "screening/report.hpp"
 #include "json.hpp"
-#include "pair_geometry.hpp"
+#include <conjkit/pair_geometry.hpp>
 #include <algorithm>
 #include <set>
 
 namespace conjkit::case_io::pair {
 std::string trace(const Inputs& inputs, const pair_screen::Result& result) {
-    using namespace pair_screen::detail;
     const auto grid = inputs.ledger.edges();
     const auto tracks = inputs.ledger.tracks();
     std::set<Instant> times;
@@ -21,7 +20,7 @@ std::string trace(const Inputs& inputs, const pair_screen::Result& result) {
         times.insert(v.end);
         if (v.tca_offset_ns) times.insert(display_time(v));
     }
-    const auto span = elapsed(grid.front(), grid.back());
+    const auto span = ns_between(grid.front(), grid.back());
     constexpr unsigned intervals = 240;
     for (unsigned i = 0; i <= intervals; ++i) {
         const auto offset = (span / intervals) * i + (span % intervals) * i / intervals;
@@ -45,18 +44,13 @@ std::string trace(const Inputs& inputs, const pair_screen::Result& result) {
             split = true;
             continue;
         }
-        const auto a = sample(tracks[0].arcs[i], t, 0.), b = sample(tracks[1].arcs[i], t, 0.);
-        Vec3 position{}, velocity{};
-        for (unsigned j = 0; j < 3; ++j) {
-            position[j] = (b.position[j] - a.position[j]).hi;
-            velocity[j] = (b.velocity[j] - a.velocity[j]).hi;
-        }
-        const auto norm = [](Vec3 v) { return std::hypot(v[0], v[1], v[2]); };
-        if (!std::isfinite(norm(position)) || !std::isfinite(norm(velocity))) {
+        const auto point = pair_screen::relative(tracks[0].arcs[i], tracks[1].arcs[i], t);
+        if (!point) {
             split = true;
             continue;
         }
-        const auto axes = rtn(a, position);
+        const auto& [position, velocity, axes] = *point;
+        const auto norm = [](Vec3 v) { return std::hypot(v[0], v[1], v[2]); };
         if (split && !rows.empty()) rows.emplace_back("null");
         split = false;
         json::List values{json::number(delta_ns(grid.front(), t) * 1e-9)};

@@ -25,6 +25,23 @@ struct Instant {
     friend constexpr auto operator<=>(Instant left, Instant right) = default;
 };
 
+/// @brief Count nanoseconds between two instants without signed overflow across the origin.
+/// @param first Earlier instant.
+/// @param last Later instant.
+/// @return Nonnegative duration in integer nanoseconds.
+[[nodiscard]] constexpr std::uint64_t ns_between(Instant first, Instant last) noexcept {
+    return static_cast<std::uint64_t>(last.tai_ns) - static_cast<std::uint64_t>(first.tai_ns);
+}
+
+/// @brief Subtract integer epochs before converting a local offset to binary64.
+/// @param origin Local time origin.
+/// @param t Epoch before or after the origin.
+/// @return Signed difference in nanoseconds.
+[[nodiscard]] constexpr double delta_ns(Instant origin, Instant t) noexcept {
+    return t >= origin ? static_cast<double>(ns_between(origin, t))
+                       : -static_cast<double>(ns_between(t, origin));
+}
+
 /// @brief Closed interval containing the time of closest approach (TCA).
 class TcaWindow {
   public:

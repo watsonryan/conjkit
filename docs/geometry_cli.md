@@ -61,6 +61,21 @@ radial, transverse and normal axes, `rtn_m` gives the displacement in
 those axes. Use [screen](pair_screen.md) to test an actual threshold,
 obtain entry and exit brackets or assess collision probability.
 
+From C++, link `conjkit::study` and include `<conjkit/pair_geometry.hpp>`.
+The command uses the same search.
+
+```cpp
+const auto survey = conjkit::pair_screen::survey(ledger);
+if (survey.minimum) report(survey.minimum->tca, survey.minimum->miss_m);
+for (const auto& gap : survey.gaps) report(gap.begin, gap.end, gap.reason);
+```
+
+`survey` takes one or two normalized tracks and returns the usable interval
+count, the merged gaps and, for two tracks, the minimum above.
+`pair_screen::relative` gives the relative position, velocity and RTN
+displacement at one instant of one interval. `trajectory::status_reason`
+names the reason an interval is unusable.
+
 ## Select the interval
 
 Use either or both inclusive limits `--start` and `--stop`. For elapsed

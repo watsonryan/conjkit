@@ -4,6 +4,7 @@
  * @author Watson
  */
 #pragma once
+#include <conjkit/pair_geometry.hpp>
 #include <conjkit/orbital_fleet.hpp>
 #include <conjkit/pc.hpp>
 #include <conjkit/units.hpp>
@@ -82,13 +83,6 @@ struct Visit {
     std::optional<pc::Plane> plane{}; ///< Shared relative moments at the corrected local minimum.
     std::string_view plane_reason{"not_requested"};  ///< Empty on successful preparation.
     std::optional<pc::CovarianceAudit> covariance{}; ///< Single method's covariance diagnostics.
-};
-
-/// @brief Source or numerical issue affecting one interval.
-struct Gap {
-    Instant begin{};         ///< First instant lacking classification.
-    Instant end{};           ///< End of this interval.
-    std::string_view reason; ///< Stable reason for retaining the interval.
 };
 
 /// @brief Independent decisions about the screening and physical spheres.

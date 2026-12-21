@@ -7,7 +7,6 @@
 #include "inputs/trajectory.hpp"
 #include "inputs/types.hpp"
 #include "json.hpp"
-#include "pair_geometry.hpp"
 #include <conjkit/trajectory.hpp>
 #include <algorithm>
 #include <cstddef>
@@ -24,7 +23,6 @@
 namespace conjkit::case_io::pair {
 namespace {
 namespace tr = trajectory;
-namespace ps = pair_screen;
 using json::integer;
 using json::number;
 using json::q;
@@ -57,7 +55,7 @@ Sampling sampling(const Product& product) {
                     else
                         t = absolute_utc(sample.epoch);
                     if (previous) {
-                        const auto ns = ps::detail::elapsed(*previous, t);
+                        const auto ns = ns_between(*previous, t);
                         result.shortest = std::min(result.shortest, ns);
                         result.longest = std::max(result.longest, ns);
                     }

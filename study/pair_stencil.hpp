@@ -1,5 +1,5 @@
 /**
- * @file pair_geometry.hpp
+ * @file pair_stencil.hpp
  * @brief Evaluate the same original state polynomials for pair screening and trajectory reports.
  * @author Watson
  */
@@ -18,40 +18,15 @@ namespace conjkit::pair_screen::detail {
 using encounter::detail::Row;
 using encounter::detail::Wide;
 
-/// @brief Convert a trajectory support status to a stable diagnostic.
-/// @param status Original state or covariance bracket status.
-/// @return Static identifier, or an empty string for usable support.
-inline std::string_view status_reason(trajectory::Status status) {
-    static constexpr std::string_view names[]{"",
-                                              "outside_product",
-                                              "gap",
-                                              "outside_usable_window",
-                                              "outside_validity",
-                                              "unsupported_frame",
-                                              "unsupported_interpolation",
-                                              "spacing_limit",
-                                              "missing_covariance",
-                                              "invalid_covariance",
-                                              "arithmetic_range"};
-    static_assert(std::size(names) == unsigned(trajectory::Status::arithmetic_range) + 1);
-    return names[unsigned(status)];
-}
+using conjkit::delta_ns;
+using trajectory::status_reason;
 
 /// @brief Count TAI nanoseconds without signed overflow across the origin.
 /// @param first Earlier instant.
 /// @param last Later instant.
 /// @return Nonnegative duration in integer nanoseconds.
 inline std::uint64_t elapsed(Instant first, Instant last) {
-    return std::uint64_t(last.tai_ns) - std::uint64_t(first.tai_ns);
-}
-
-/// @brief Subtract integer epochs before converting a local offset to binary64.
-/// @param origin Local time origin.
-/// @param t Epoch on the grid.
-/// @return Signed difference in nanoseconds.
-inline double delta_ns(Instant origin, Instant t) {
-    return t >= origin ? static_cast<double>(elapsed(origin, t))
-                       : -static_cast<double>(elapsed(t, origin));
+    return ns_between(first, last);
 }
 
 /// @brief Retain interpolation residuals until the subtraction of geocentric states.

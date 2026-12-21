@@ -22,12 +22,7 @@ function(conjkit_check_cli)
   # an entry when its include is replaced by an installed <conjkit/...> interface.
   set(frozen
     "fleet/index.cpp=study/fleet_minima.hpp"
-    "fleet/screening.cpp=study/pair_geometry.hpp"
-    "geometry/closest.cpp=study/closest.hpp"
-    "geometry/closest.cpp=study/pair_geometry.hpp"
-    "geometry/inspect.cpp=study/pair_geometry.hpp"
-    "probability/pc.cpp=study/pair_geometry.hpp"
-    "viewer/visual_data.cpp=study/pair_geometry.hpp")
+)
   # Host adapters and generated resources belong to the application.
   set(host "${PROJECT_SOURCE_DIR}/io/case_io" "${CMAKE_CURRENT_BINARY_DIR}/generated")
   set(used "")

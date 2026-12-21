@@ -4,7 +4,7 @@
  * @author Watson
  */
 #pragma once
-#include "pair_geometry.hpp"
+#include "pair_stencil.hpp"
 #include <conjkit/pair_screen.hpp>
 #include <conjkit/encounter.hpp>
 #include <conjkit/methods.hpp>

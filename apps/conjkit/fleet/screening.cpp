@@ -8,7 +8,6 @@
 #include "screening/report.hpp"
 #include "covariance_json.hpp"
 #include "inputs/trajectory.hpp"
-#include "pair_geometry.hpp"
 #include <zlib.h>
 #include <algorithm>
 #include <cstdio>
@@ -454,7 +453,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
                         obj({{"file", q(path)},
                              {"begin_ns", integer(edges[j].tai_ns)},
                              {"end_ns", integer(edges[j + 1].tai_ns)},
-                             {"reason", q(pair_screen::detail::status_reason(arcs[j].status))}}));
+                             {"reason", q(trajectory::status_reason(arcs[j].status))}}));
             }
             tiles.stage(roster.size(), data.ledger, settings.tile_ns);
             spans.push_back({edges.front(), edges.back(), roster.size()});

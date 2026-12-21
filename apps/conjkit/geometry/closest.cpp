@@ -9,12 +9,10 @@
 #include "inputs/types.hpp"
 #include "screening/options.hpp"
 #include "screening/report.hpp"
-#include "closest.hpp"
 #include "json.hpp"
-#include "pair_geometry.hpp"
 #include "yaml_fields.hpp"
 #include <conjkit/digest.hpp>
-#include <conjkit/pair_screen.hpp>
+#include <conjkit/pair_geometry.hpp>
 #include <conjkit/trajectory.hpp>
 #include <cstddef>
 #include <iomanip>
@@ -113,52 +111,14 @@ Options parse(bool inspect, std::span<const std::string> args) {
     return options;
 }
 
-/// @brief Geometry evidence on the requested overlap.
-struct Review {
-    std::vector<ps::Gap> gaps;               ///< Unavailable or numerically unresolved spans.
-    std::size_t available{};                 ///< Number of usable grid intervals.
-    std::optional<ps::detail::Closest> best; ///< Earliest minimum on available spans.
-};
-
-/// @brief Inspect every original support, searching paired intervals independently.
-/// @param ledger One or two normalized tracks in a common window.
-/// @return Coverage gaps and the best available pair estimate.
-Review review(const tr::Ledger& ledger) {
-    Review result;
-    const auto grid = ledger.edges();
-    const auto tracks = ledger.tracks();
-    for (std::size_t i = 0; i + 1 < grid.size(); ++i) {
-        std::string_view why;
-        for (const auto& track : tracks) {
-            why = ps::detail::status_reason(track.arcs[i].status);
-            if (!why.empty()) break;
-        }
-        if (why.empty() && tracks.size() == 2) {
-            const auto point =
-                ps::detail::closest(tracks[0].arcs[i], tracks[1].arcs[i], grid[i], grid[i + 1]);
-            if (!point)
-                why = point.error();
-            else if (!result.best || (point->squared - result.best->squared).hi < 0.)
-                result.best = *point;
-        }
-        if (why.empty())
-            ++result.available;
-        else if (!result.gaps.empty() && result.gaps.back().end == grid[i] &&
-                 result.gaps.back().reason == why)
-            result.gaps.back().end = grid[i + 1];
-        else
-            result.gaps.push_back({grid[i], grid[i + 1], why});
-    }
-    return result;
-}
-
 /// @brief Report the estimated minimum without claiming a unique or certified TCA.
 /// @param inputs Normalized pair and time convention.
-/// @param review Search result retaining gaps.
+/// @param survey Search result retaining gaps.
 /// @param[in,out] row Machine-readable result.
 /// @param[out] text Human-readable summary.
-void separation(const Inputs& inputs, const Review& review, json::Object& row, std::ostream& text) {
-    const auto& best = review.best;
+void separation(const Inputs& inputs, const ps::Survey& survey, json::Object& row,
+                std::ostream& text) {
+    const auto& best = survey.minimum;
     const auto tracks = inputs.ledger.tracks();
     text << tracks[0].object_id << " / " << tracks[1].object_id << '\n';
     const auto vector = [](const Vec3& v) {
@@ -167,8 +127,8 @@ void separation(const Inputs& inputs, const Review& review, json::Object& row, s
     row["tca_estimate_ns"] = best ? integer(best->tca.tai_ns) : "null";
     row["miss_m"] = best ? number(best->miss_m) : "null";
     row["relative_speed_mps"] = best ? number(best->speed_mps) : "null";
-    row["relative_position_m"] = best ? vector(best->position) : "null";
-    row["relative_velocity_mps"] = best ? vector(best->velocity) : "null";
+    row["relative_position_m"] = best ? vector(best->position_m) : "null";
+    row["relative_velocity_mps"] = best ? vector(best->velocity_mps) : "null";
     row["rtn_m"] = best && best->rtn_m ? vector(*best->rtn_m) : "null";
     if (!best) {
         text << "No usable interval for a closest approach.\n";
@@ -197,7 +157,7 @@ int geometry(std::string_view command, std::span<const std::string> args) {
                                 : load_inputs(o.objects, o.max_gap, o.window);
     const auto& ledger = inputs.ledger;
     const auto grid = ledger.edges();
-    const auto result = review(ledger);
+    const auto result = ps::survey(ledger);
     const bool complete = result.gaps.empty() && (inputs.full || !o.window.require_full);
     const auto axes = ledger.request().frame == ReferenceFrame::gcrf ? "GCRF" : "EME2000";
     const auto time = [&](Instant t) { return timestamp(t, inputs.relative); };

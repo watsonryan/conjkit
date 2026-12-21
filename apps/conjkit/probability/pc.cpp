@@ -6,7 +6,6 @@
 #include "probability/pc.hpp"
 #include "json.hpp"
 #include "covariance_json.hpp"
-#include "pair_geometry.hpp"
 
 #include <conjkit/ephemeris_pc.hpp>
 #include <conjkit/sampling.hpp>
@@ -160,10 +159,10 @@ std::string entries(const trajectory::Ledger& ledger, double radius, const Optio
             for (unsigned i = 0; i < 2; ++i) {
                 const auto role = i ? "secondary" : "primary";
                 if (s.geometry_status[i] != trajectory::Status::available) {
-                    affected[role] = q(pair_screen::detail::status_reason(s.geometry_status[i]));
+                    affected[role] = q(trajectory::status_reason(s.geometry_status[i]));
                 } else if (s.covariance_status[i] != trajectory::Status::available) {
                     missing[i] |= s.covariance_status[i] == trajectory::Status::missing_covariance;
-                    affected[role] = q(pair_screen::detail::status_reason(s.covariance_status[i]));
+                    affected[role] = q(trajectory::status_reason(s.covariance_status[i]));
                 } else if (s.covariance_mismatch[i]) {
                     mismatch[i] = true;
                     affected[role] = q(reduced ? "unexpected_velocity_covariance"
