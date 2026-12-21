@@ -147,6 +147,7 @@ reports each change and `strict` disables it.
 | --- | --- |
 | [Verification record](verification.md) | Reproduce the offline builds, installed consumers and separate numerical experiments |
 | [Method coverage](coverage.md) | Method coverage, acceptance criteria and unresolved numerical comparisons |
+| [Test inventory](test_inventory.md) | Tests registered by the CLI preset, generated from the build |
 | [Validation tools](../validation/README.md) | Check the native Pc2D calculation against independent mathematics and external evidence |
 | [Performance](performance.md) | Measured costs of a sparse linear replay and a deliberately damaged worker result |
 | [Roadmap](roadmap.md) | Each work package, its implemented code and remaining acceptance evidence |

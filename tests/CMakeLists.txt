@@ -43,6 +43,13 @@ conjkit_test(conjkit.probability SOURCE probability.cpp LINKS conjkit::probabili
 if(Python3_Interpreter_FOUND)
   add_test(NAME conjkit.doc_links COMMAND "${Python3_EXECUTABLE}" -B
            "${CMAKE_CURRENT_SOURCE_DIR}/doc_links.py")
+  if(CONJKIT_BUILD_CLI)
+    # The published inventory describes the CLI preset, which registers every test.
+    add_test(NAME cli.test_inventory COMMAND "${Python3_EXECUTABLE}" -B
+             "${CMAKE_CURRENT_SOURCE_DIR}/test_inventory.py" "${PROJECT_BINARY_DIR}"
+             "${CMAKE_CTEST_COMMAND}")
+    set_tests_properties(cli.test_inventory PROPERTIES LABELS cli)
+  endif()
 endif()
 
 # Study services.

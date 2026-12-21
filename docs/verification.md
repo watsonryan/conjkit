@@ -6,13 +6,15 @@
 
 # Verification record
 
-On macOS arm64 with Apple Clang 17 and the numerical code at `21c7308`,
-the release preset passed **67/67 tests**. The CLI preset passed **79/79**,
-including those same tests and 12 command-line suites.
-The [installed examples](../examples/README.md) passed 13/13 tests.
-With the [viewer tests](../examples/encounter_view/README.md) at `6712129`,
-63/63 passed. These runs used synthetic trajectories and local fixtures.
-They did not repeat the external numerical studies below.
+The [test inventory](test_inventory.md) lists every test the CLI preset
+registers. It is generated from the build, and `cli.test_inventory` fails
+when the list and the build differ. On macOS arm64 with Apple Clang 17 and
+the numerical code at `07a857b`, every test in the inventory passed under
+the CLI preset and the library tests passed under the release preset.
+The [installed examples](../examples/README.md) and the installed consumer
+also passed. With the [viewer tests](../examples/encounter_view/README.md)
+at `6712129`, 63/63 passed. These runs used synthetic trajectories and local
+fixtures. They did not repeat the external numerical studies below.
 
 The earlier 141560e campaign passed 56 of its 58 [named regressions](verification/141560e.md#r13--evidence-by-acceptance-case).
 Its trial generation and scheduling results are historical. The current
@@ -82,6 +84,15 @@ value. It ignores release identity, timing and memory fields. Exit code 1
 means at least one result changed.
 
 Run `ctest --preset cli -L cli` for the process tests.
+Each directory registers its own libraries and tests in its `CMakeLists.txt`,
+using the helpers in [components.cmake](../cmake/components.cmake). Tests
+that span components are in [tests/CMakeLists.txt](../tests/CMakeLists.txt).
+A test that reproduces an acceptance case of the
+[141560e review](verification/141560e.md#r13--evidence-by-acceptance-case)
+carries the case ID as a label. For example, `ctest --preset cli -L '^f4\.grid$'`
+runs `conjkit.grid`. The inventory lists
+[each case label](test_inventory.md#review-case-labels).
+
 The application also configures as its own project against an
 [installed package](../README.md#use-the-installed-package). It then uses
 only installed headers and libraries.
@@ -95,24 +106,7 @@ ctest --test-dir build/cli-only
 
 CI repeats this build from a copy of the repository that holds no library
 source directory.
-Each directory registers its own libraries and tests in its `CMakeLists.txt`,
-using the helpers in [components.cmake](../cmake/components.cmake). Tests
-that span components are in [tests/CMakeLists.txt](../tests/CMakeLists.txt).
-A test that reproduces an acceptance case of the
-[141560e review](verification/141560e.md#r13--evidence-by-acceptance-case)
-carries the case ID as a label. For example, `ctest --preset cli -L '^f4\.grid$'`
-runs `conjkit.grid`.
 
-| Case ID | Test |
-| --- | --- |
-| `f4.grid` | `conjkit.grid` |
-| `f5.link` | `conjkit.replay_linkage` |
-| `f5.units` | `conjkit.io.units` |
-| `f9.edges` | `conjkit.plane_edges` |
-| `registry.coverage` | `study.adapters` |
-| `scale.exact` | `conjkit.tiles.exact` |
-| `scale.preparation` | `conjkit.preparation_scaling` |
-| `scale.shards` | `conjkit.tiles.shards` |
 The optional [viewer tests](../examples/encounter_view/README.md)
 use the installed tools and saved studies. To reproduce the original 44 host cases,
 use the recorded revision with the CLI and pinned corpus, then

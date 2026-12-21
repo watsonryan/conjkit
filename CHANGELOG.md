@@ -31,7 +31,8 @@ compatibility within a minor version, so they belong in the next minor release.
 - `pair_screen::change`, registry category names and views, and stable names
   for pair-screen estimators and diagnostics.
 - A standalone build of the command-line tool against an installed package.
-- `tools/baseline.py`, `tools/doc_links.py` and `validation/fetch_cara.py`.
+- `tools/baseline.py`, `tools/doc_links.py`, `tools/test_inventory.py` and
+  `validation/fetch_cara.py`.
 
 ### Changed
 
