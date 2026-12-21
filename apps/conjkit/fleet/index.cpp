@@ -1,0 +1,283 @@
+/**
+ * @file index.cpp
+ * @brief Screen overlapping trajectory intervals using a spatial hierarchy per time tile.
+ * @author Watson
+ */
+#include "fleet/index.hpp"
+#include "fleet_minima.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <future>
+#include <numeric>
+#include <tuple>
+
+namespace conjkit::case_io::tracss {
+namespace {
+using Arc = trajectory::Arc; ///< Original state and covariance stencils.
+using namespace pair_screen::detail;
+
+/// @brief Outward-rounded Cartesian hull and context for a group of supported arcs.
+struct Bounds {
+    Vec3 low{};      ///< Lower inertial bounds of all controls in meters.
+    Vec3 high{};     ///< Upper inertial bounds of all controls in meters.
+    Instant first{}; ///< Earliest start.
+    Instant last{};  ///< Latest stop.
+    double radius{}; ///< Largest enclosing search radius in meters.
+};
+
+/// @brief Original time grid and arc index, retained through spatial partitioning.
+struct Entry {
+    Bounds bounds;      ///< Envelope of one original arc.
+    const Slice* track; ///< Source trajectory, including the neighboring stencils.
+    std::size_t index;  ///< Lower edge of this arc.
+};
+
+/// @brief Preorder binary tree. The left child immediately follows the parent.
+struct Node {
+    Bounds bounds;       ///< Union of all descendant envelopes.
+    std::size_t first;   ///< Index of the first entry.
+    std::size_t count;   ///< Number of contiguous entries.
+    std::size_t right{}; ///< Right child or zero for a terminal node.
+};
+
+/// @brief Bound the original Bézier hull without assuming synchronous epochs across objects.
+/// @param track Source with the original time edges.
+/// @param i Index of a supported arc.
+/// @param radius Enclosing sphere for the object's search volume.
+/// @return Bounds expanded by the certified control construction error on both sides.
+Bounds envelope(const Slice& track, std::size_t i, double radius) {
+    const auto& arc = track.arcs[i];
+    Bounds b{arc.control_m.front(), arc.control_m.front(), track.edges[i], track.edges[i + 1],
+             radius};
+    for (unsigned k = 0; k < 3; ++k) {
+        for (const auto& x : arc.control_m) {
+            b.low[k] = std::min(b.low[k], x[k]);
+            b.high[k] = std::max(b.high[k], x[k]);
+        }
+        b.low[k] = std::nextafter(b.low[k] - arc.control_roundoff_m, -relative_roundoff::infinity);
+        b.high[k] = std::nextafter(b.high[k] + arc.control_roundoff_m, relative_roundoff::infinity);
+    }
+    return b;
+}
+
+/// @brief Partition by the median center along the widest Cartesian axis.
+/// @param[in,out] entries Arc references permuted into contiguous subtrees.
+/// @param[in,out] nodes Flat preorder storage shared by all queries.
+/// @param first First included entry.
+/// @param count Number of entries in this subtree.
+/// @return Root node index.
+std::size_t build(std::span<Entry> entries, std::vector<Node>& nodes, std::size_t first,
+                  std::size_t count) {
+    auto group = entries.subspan(first, count);
+    auto b = group.front().bounds;
+    for (const auto& item : group.subspan(1)) {
+        const auto& x = item.bounds;
+        for (unsigned k = 0; k < 3; ++k) {
+            b.low[k] = std::min(b.low[k], x.low[k]);
+            b.high[k] = std::max(b.high[k], x.high[k]);
+        }
+        b.first = std::min(b.first, x.first);
+        b.last = std::max(b.last, x.last);
+        b.radius = std::max(b.radius, x.radius);
+    }
+    const auto index = nodes.size();
+    nodes.push_back({b, first, count});
+    if (count <= 8) return index;
+    unsigned axis = 0;
+    for (unsigned k = 1; k < 3; ++k)
+        if (b.high[k] - b.low[k] > b.high[axis] - b.low[axis]) axis = k;
+    const auto center = [axis](const Entry& e) {
+        return std::midpoint(e.bounds.low[axis], e.bounds.high[axis]);
+    };
+    const auto half = count / 2;
+    std::ranges::nth_element(group, group.begin() + half, {}, center);
+    build(entries, nodes, first, half);
+    const auto right = build(entries, nodes, first + half, count - half);
+    nodes[index].right = right;
+    return index;
+}
+
+/// @brief The later start owns an overlap. Test the containing time and three position axes.
+/// @param query Arc whose start falls inside the current tile.
+/// @param other Candidate node or arc.
+/// @return True if overlap remains possible.
+bool candidate(const Bounds& query, const Bounds& other) {
+    if (other.first > query.first || other.last <= query.first) return false;
+    const double d = std::max(query.radius, other.radius);
+    for (unsigned k = 0; k < 3; ++k)
+        if (query.low[k] - other.high[k] > d || other.low[k] - query.high[k] > d) return false;
+    return true;
+}
+
+/// @brief Preserve a deterministic sample of interval diagnostics, bounded per worker and tile.
+/// @param[in,out] rows Sorted JSON records.
+/// @param row One serialized diagnostic.
+void remember(json::List& rows, std::string row) {
+    constexpr std::size_t limit = 16;
+    if (rows.size() == limit && row >= rows.back()) return;
+    rows.insert(std::lower_bound(rows.begin(), rows.end(), row), std::move(row));
+    if (rows.size() > limit) rows.pop_back();
+}
+
+/// @brief Intersect one central pair of arcs and its immediate left and right neighbors.
+/// @details At a shared knot the interval beginning there owns the event. The last interval
+/// also includes a stationary stop when the two products have no further common support.
+/// @param settings Requested local Pc method and physical assumptions.
+/// @param roster Sources in path order.
+/// @param a First object in path order.
+/// @param b Second object in path order.
+/// @param[in,out] batch Worker-local results and coverage diagnostics.
+void refine(const Settings& settings, std::span<const Source> roster, const Entry& a,
+            const Entry& b, Batch& batch) {
+    const auto& x = *a.track;
+    const auto& y = *b.track;
+    const auto& p = roster[x.source];
+    const auto& q = roster[y.source];
+    const bool boxes = !settings.volumes.empty();
+    if (p.group == q.group || (boxes && !p.box && !q.box)) return;
+    auto request = settings.options.request;
+    if (boxes) request.sphere.radius_m = std::max(p.bound, q.bound);
+    if (p.radius) request.primary = HardBodyRadius{*p.radius};
+    if (q.radius) request.secondary = HardBodyRadius{*q.radius};
+    const auto lo = std::max(a.bounds.first, b.bounds.first);
+    const auto hi = std::min(a.bounds.last, b.bounds.last);
+    const auto i = a.index, j = b.index;
+    std::array<Instant, 4> edges{};
+    std::array<Arc, 3> primary, secondary;
+    std::size_t n{};
+    const auto append = [&](std::size_t u, std::size_t v) {
+        edges[n] = std::max(x.edges[u], y.edges[v]);
+        primary[n] = x.arcs[u];
+        secondary[n] = y.arcs[v];
+        edges[++n] = std::min(x.edges[u + 1], y.edges[v + 1]);
+    };
+    if (lo > x.edges.front() && lo > y.edges.front())
+        append(i - (lo == x.edges[i]), j - (lo == y.edges[j]));
+    const auto core = n;
+    append(i, j);
+    if (hi < x.edges.back() && hi < y.edges.back())
+        append(i + (hi == x.edges[i + 1]), j + (hi == y.edges[j + 1]));
+    ++batch.refined;
+    const auto result = fleet_minima(std::span{edges}.first(n + 1), std::span{primary}.first(n),
+                                     std::span{secondary}.first(n), request, core);
+    std::string_view issue;
+    if (!result.gaps.empty()) issue = result.gaps.front().reason;
+    for (const auto& e : result.events) {
+        std::array<bool, 2> criteria{!boxes, !boxes};
+        if (boxes) {
+            for (unsigned side = 0; side < 2; ++side) {
+                const auto& box = side ? q.box : p.box;
+                if (!box) continue;
+                if (!e.rtn_m[side]) {
+                    issue = "undefined_rtn";
+                    continue;
+                }
+                criteria[side] = true;
+                for (unsigned k = 0; k < 3; ++k)
+                    if (std::abs((*e.rtn_m[side])[k]) > (*box)[k]) criteria[side] = false;
+            }
+        }
+        if (criteria[0] || criteria[1])
+            batch.events.push_back(
+                {{p.id, q.id},
+                 {p.file, q.file},
+                 criteria,
+                 e.tca,
+                 e.miss_m,
+                 e.speed_mps,
+                 e.pc,
+                 std::string(e.pc_reason),
+                 e.states,
+                 e.covariances,
+                 p.radius && q.radius ? std::optional{*p.radius + *q.radius} : std::nullopt,
+                 e.covariance_audit});
+    }
+    if (!issue.empty()) {
+        ++batch.unresolved;
+        remember(batch.issues, json::obj({{"ids", json::list({json::q(p.id), json::q(q.id)})},
+                                          {"begin_ns", json::q(std::to_string(lo.tai_ns))},
+                                          {"end_ns", json::q(std::to_string(hi.tai_ns))},
+                                          {"reason", json::q(issue)}}));
+    }
+}
+
+/// @brief Visit possible neighbors without allocating candidate pairs.
+/// @param nodes Shared hierarchy.
+/// @param index Root of the current subtree.
+/// @param entries Permuted arc references.
+/// @param item Query arc starting in this tile.
+/// @param visit Process one candidate in canonical path order.
+template <class Visit>
+void query(std::span<const Node> nodes, std::size_t index, std::span<const Entry> entries,
+           const Entry& item, const Visit& visit) {
+    const auto& node = nodes[index];
+    if (!candidate(item.bounds, node.bounds)) return;
+    if (node.right) {
+        query(nodes, index + 1, entries, item, visit);
+        query(nodes, node.right, entries, item, visit);
+        return;
+    }
+    const auto id = item.track->source;
+    for (const auto& other : entries.subspan(node.first, node.count)) {
+        const auto peer = other.track->source;
+        if (peer == id || (peer < id && other.bounds.first == item.bounds.first)) continue;
+        if (!candidate(item.bounds, other.bounds)) continue;
+        if (id < peer)
+            visit(item, other);
+        else
+            visit(other, item);
+    }
+}
+} // namespace
+
+Batch search(const Settings& settings, std::span<const Source> roster,
+             std::span<const Slice> tracks, std::int64_t tile) {
+    std::vector<Entry> entries;
+    for (const auto& track : tracks) {
+        const double d = settings.volumes.empty() ? settings.options.request.sphere.radius_m
+                                                  : roster[track.source].bound;
+        for (std::size_t i = 0; i < track.arcs.size(); ++i) {
+            if (track.arcs[i].status != trajectory::Status::available ||
+                tile_of(track.edges[i], settings.tile_ns) > tile ||
+                tile_of({track.edges[i + 1].tai_ns - 1}, settings.tile_ns) < tile)
+                continue;
+            entries.push_back({envelope(track, i, d), &track, i});
+        }
+    }
+    if (entries.size() < 2) return {};
+    std::vector<Node> nodes;
+    nodes.reserve(entries.size() / 2 + 1);
+    build(entries, nodes, 0, entries.size());
+    std::atomic_size_t next{};
+    const auto work = [&] {
+        Batch batch;
+        const auto visit = [&](const Entry& a, const Entry& b) {
+            refine(settings, roster, a, b, batch);
+        };
+        for (;;) {
+            const auto i = next.fetch_add(1, std::memory_order_relaxed);
+            if (i >= entries.size()) break;
+            if (tile_of(entries[i].bounds.first, settings.tile_ns) == tile)
+                query(nodes, 0, entries, entries[i], visit);
+        }
+        return batch;
+    };
+    std::vector<std::future<Batch>> workers;
+    for (std::size_t i = 1; i < std::min(settings.jobs, entries.size()); ++i)
+        workers.push_back(std::async(std::launch::async, work));
+    auto result = work();
+    for (auto& future : workers) {
+        auto peer = future.get();
+        result.refined += peer.refined;
+        result.unresolved += peer.unresolved;
+        for (auto& issue : peer.issues)
+            remember(result.issues, std::move(issue));
+        result.events.insert(result.events.end(), std::make_move_iterator(peer.events.begin()),
+                             std::make_move_iterator(peer.events.end()));
+    }
+    std::ranges::sort(result.events, {},
+                      [](const Event& e) { return std::tie(e.tca, e.ids, e.files); });
+    return result;
+}
+} // namespace conjkit::case_io::tracss

@@ -278,7 +278,6 @@ endif()
 
 if(CONJKIT_BUILD_CLI)
   include(cmake/dependencies.cmake)
-  find_package(ZLIB REQUIRED)
   add_library(conjkit_case_io STATIC io/case_io/read.cpp)
   add_library(conjkit::case_io ALIAS conjkit_case_io)
   target_link_libraries(conjkit_case_io PUBLIC conjkit::study PRIVATE yaml-cpp::yaml-cpp)
@@ -293,60 +292,7 @@ if(CONJKIT_BUILD_CLI)
     PRIVATE CONJKIT_COMPILER="${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}")
   conjkit_configure_target(conjkit_archive)
 
-  find_package(Threads REQUIRED)
-  set(CONJKIT_REVISION "source")
-  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
-    execute_process(COMMAND git describe --always --dirty --abbrev=12
-      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE revision
-      OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-    if(revision MATCHES "^[A-Za-z0-9._+-]+$")
-      set(CONJKIT_REVISION "${revision}")
-    endif()
-  endif()
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    examples/screen/A.oem examples/screen/B.oem examples/screen/encounter.yaml
-    apps/conjkit/viewer.html apps/conjkit/fleet.html)
-  file(READ examples/screen/A.oem CONJKIT_PRIMARY)
-  file(READ examples/screen/B.oem CONJKIT_SECONDARY)
-  file(READ examples/screen/encounter.yaml CONJKIT_PAIR)
-  file(READ apps/conjkit/viewer.html CONJKIT_VIEWER)
-  file(READ apps/conjkit/fleet.html CONJKIT_FLEET)
-  configure_file(apps/conjkit/resources.hpp.in generated/resources.hpp @ONLY)
-  add_executable(conjkit_cli apps/conjkit/main.cpp apps/conjkit/reports.cpp
-                 apps/conjkit/fleet.cpp apps/conjkit/fleet_commands.cpp apps/conjkit/fleet_index.cpp
-                 apps/conjkit/fleet_report.cpp apps/conjkit/fleet_comparison.cpp
-                 apps/conjkit/ocm.cpp apps/conjkit/identity.cpp apps/conjkit/tracss.cpp
-                 apps/conjkit/commands.cpp apps/conjkit/viewer.cpp apps/conjkit/geometry.cpp
-                 apps/conjkit/messages.cpp apps/conjkit/advanced_pc.cpp apps/conjkit/visual_data.cpp
-                 apps/conjkit/screen.cpp apps/conjkit/screen_input.cpp apps/conjkit/screen_report.cpp
-                 apps/conjkit/screen_plot.cpp apps/conjkit/catalog.cpp
-                 apps/conjkit/trajectory_mc.cpp apps/conjkit/ensemble.cpp)
-  target_include_directories(conjkit_cli PRIVATE study "${CMAKE_CURRENT_BINARY_DIR}/generated")
-  target_link_libraries(conjkit_cli PRIVATE conjkit::case_io conjkit_archive yaml-cpp::yaml-cpp
-                        conjkit::analysis Threads::Threads ZLIB::ZLIB)
-  set_target_properties(conjkit_cli PROPERTIES OUTPUT_NAME conjkit)
-  conjkit_configure_target(conjkit_cli)
-  install(TARGETS conjkit_cli RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
-  if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
-    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
-    add_executable(test_roundtrip tests/study/roundtrip.cpp)
-    target_link_libraries(test_roundtrip PRIVATE conjkit::case_io)
-    conjkit_configure_target(test_roundtrip)
-    add_test(NAME cli.study COMMAND "${Python3_EXECUTABLE}" -B
-             "${CMAKE_CURRENT_SOURCE_DIR}/tests/study/cli.py" $<TARGET_FILE:conjkit_cli>
-             $<TARGET_FILE:test_roundtrip>)
-    add_test(NAME cli.screen COMMAND "${Python3_EXECUTABLE}" -B
-             "${CMAKE_CURRENT_SOURCE_DIR}/tests/screen_cli.py" $<TARGET_FILE:conjkit_cli>)
-    add_test(NAME cli.trajectories COMMAND "${Python3_EXECUTABLE}" -B
-             "${CMAKE_CURRENT_SOURCE_DIR}/tests/trajectory_commands.py" $<TARGET_FILE:conjkit_cli>)
-    set_tests_properties(cli.study cli.screen cli.trajectories PROPERTIES LABELS "cli;review_regression")
-    foreach(name IN ITEMS operator geometry messages advanced_pc fleet tracss ocm
-                          trajectory_mc path_sampling)
-      add_test(NAME cli.${name} COMMAND "${Python3_EXECUTABLE}" -B
-               "${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}_cli.py" $<TARGET_FILE:conjkit_cli>)
-      set_tests_properties(cli.${name} PROPERTIES LABELS "cli;review_regression")
-    endforeach()
-  endif()
+  add_subdirectory(apps/conjkit)
 endif()
 
 set(conjkit_package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/conjkit")

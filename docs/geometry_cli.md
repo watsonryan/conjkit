@@ -66,7 +66,7 @@ obtain entry and exit brackets or assess collision probability.
 Use either or both inclusive limits `--start` and `--stop`. For elapsed
 `t_s` inputs, supply decimal seconds from the shared origin, with up to
 nine fractional digits. For OEM, OCM, `utc` or `tai_ns` inputs, supply UTC
-timestamps within the [pinned offset schedule](../apps/conjkit/screen_input.cpp).
+timestamps within the [pinned offset schedule](../apps/conjkit/inputs/trajectory.cpp).
 Use `--frame EME2000` to declare those CSV axes or require them on OEM
 or OCM inputs. The default CSV frame is GCRF.
 

@@ -3,7 +3,7 @@
 # @author Watson
 PROJECT_NAME           = conjkit
 OUTPUT_DIRECTORY       = build/doxygen
-INPUT                  = core trajectory probability screening assessment study apps adapters tests examples io/include io/src io/case_io io/tests validation docs/guide.dox
+INPUT                  = core trajectory probability screening assessment study apps tools adapters tests examples io/include io/src io/case_io io/tests validation docs/guide.dox
 FILE_PATTERNS          = *.hpp *.cpp *.py *.dox
 RECURSIVE              = YES
 EXTRACT_PRIVATE        = YES

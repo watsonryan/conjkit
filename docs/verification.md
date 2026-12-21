@@ -59,8 +59,13 @@ ctest --preset validation
 CONJKIT_CANDIDATE="$PWD/build/presets/validation/conjkit_candidate" python3 -B -m unittest discover -s validation -v
 ```
 
-For the [CLI preset](../README.md#verification), `ctest --preset cli -L cli`
-runs just the process tests. The optional [viewer tests](../examples/encounter_view/README.md)
+The [CLI preset](../README.md#verification) builds one executable from
+[command families](../apps/conjkit). With `BUILD_TESTING=ON`, CMake checks
+[which headers each family can use](../cmake/check_cli.cmake) at configuration
+time. For example, trajectory readers cannot include command handlers.
+
+Run `ctest --preset cli -L cli` for the process tests.
+The optional [viewer tests](../examples/encounter_view/README.md)
 use the installed tools and saved studies. To reproduce the original 44 host cases,
 use the recorded revision with the CLI and pinned corpus, then
 [capture unabridged JUnit output](verification/141560e.md#r13--evidence-by-acceptance-case).

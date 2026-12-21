@@ -14,7 +14,7 @@ import numpy as np
 import spiceypy as spice
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from apps.conjkit import screen_extra
+from tools import screen_extra
 
 
 ## @brief Two observed SP3 epochs. GPS 00:00:18 on 2024-01-01 is UTC midnight.
