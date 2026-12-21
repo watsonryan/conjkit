@@ -185,6 +185,11 @@ The separate [orbital selector](docs/coverage.md#orbital-comparison) matches
 32/53 workbook values and 212/212 threshold decisions. See the
 [verification record](docs/verification.md) and [open issues](docs/roadmap.md).
 
+## Cite and track changes
+
+Cite Conjkit with the metadata in [CITATION.cff](CITATION.cff). The
+[changelog](CHANGELOG.md) lists what changed in each release.
+
 ## License
 
 [BSD 2-Clause](LICENSE) · Copyright © 2026 Ryan Watson. Retain the copyright

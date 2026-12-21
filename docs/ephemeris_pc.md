@@ -420,3 +420,16 @@ difference from about 0.74% to \(2.16\times10^{-7}\) relative. The
 uniform grid retains the source angular quadrature, overlap iteration
 and interpolation. The remaining differences in grids, integration and
 passage definitions limit what this pair can establish.
+
+## Sources
+
+The reference implementation is [EphemerisPc](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/EphemerisPc/EphemerisPc.m) in the pinned CARA
+release, which cites the method as follows.
+
+- Hall, D. T., "Ephemeris-Based Satellite Collision Rates and Probabilities,"
+  Journal of Spacecraft and Rockets, Vol. 62, No. 4, pp. 1152-1169, 2025,
+  https://doi.org/10.2514/1.A36227
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Hall_2025_Ephemeris-Based_Satellite_Collision_Rates_and_Probabilities.pdf)).
+
+[Method coverage](coverage.md) records where this implementation agrees with
+and differs from that reference.

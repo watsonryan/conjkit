@@ -249,3 +249,19 @@ the sum overflows. It is zero on complete coverage.
 pieces when their numerical assumptions hold. Even a bounded gap leaves
 `Coverage::total` and `Coverage::numerical` absent. None of these fields
 accounts for initial occupancy or qualifies an overlap probability.
+
+## Sources
+
+The rate model follows [Pc3D_Hall](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Pc3D_Hall.m) and [EphPc](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/EphemerisPc/src/EphPc.m) in
+the pinned CARA release, which cite the method as follows.
+
+- Hall, D. T., "Expected Collision Rates for Tracked Satellites," Journal of
+  Spacecraft and Rockets, Vol. 58, No. 3, pp. 715-728, 2021
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Hall_2021_Expected_Collision_Rates_For_Tracked_Satellites.pdf)).
+- Hall, D. T., "Ephemeris-Based Satellite Collision Rates and Probabilities,"
+  Journal of Spacecraft and Rockets, Vol. 62, No. 4, pp. 1152-1169, 2025,
+  https://doi.org/10.2514/1.A36227
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Hall_2025_Ephemeris-Based_Satellite_Collision_Rates_and_Probabilities.pdf)).
+
+[Method coverage](coverage.md) records where this implementation agrees with
+and differs from that reference.

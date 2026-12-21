@@ -149,3 +149,28 @@ axes aligned to Earth at the sample instant and adds the nominal Earth
 rotation term to each velocity. Polar motion and length-of-day variations
 are omitted in this 0.5% fixture check. It supplies no general terrestrial
 frame transformation or density estimate from incomplete message fields.
+
+## Sources
+
+The reference implementations in the pinned CARA release are [Pc_CovXCorr](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/Utils/CovarianceDeCorrelationCode/Pc_CovXCorr.m),
+[PcDilution](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/Maximum2DPc/PcDilution.m), [DilutionMaxPc](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/Maximum2DPc/DilutionMaxPc.m) and [FrisbeeMaxPc](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/Maximum2DPc/FrisbeeMaxPc.m).
+The first three cite the first three papers below. FrisbeeMaxPc names its
+method without a citation. The pinned release holds the fourth paper.
+
+- Casali, S. J., et al., "Effect of Cross-Correlation of Orbital Error on
+  Probability of Collision Determination," AAS 18-272, 2018
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Casali_etal_2018_Cross_Correlation_of_Orbital_Error.pdf)).
+- Hejduk, M. D., Snow, D. E., and Newman, L. K., "Satellite Conjunction
+  Assessment Risk Analysis for 'Dilution Region' Events: Issues and
+  Operational Approaches," Space Traffic Management Conference, 2019
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Hejduk_Snow_2019_Dilution_Region_Events.pdf)).
+- Alfano, S., "Relating Position Uncertainty to Maximum Conjunction
+  Probability," The Journal of the Astronautical Sciences, Vol. 53, No. 2,
+  pp. 193-205, 2005
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Alfano_2005_Relating_Position_Uncertainty_to_Maximum_Conjunction_Probability.pdf)).
+- Frisbee, J. H., "An Upper Bound on High Speed Satellite Collision Probability
+  When Only One Object Has Position Uncertainty Information," AAS 15-717, 2015
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Frisbee_2015_PofC_with_Single_Object_Pos_Uncertainty.pdf)).
+
+[Method coverage](coverage.md) records where this implementation agrees with
+and differs from that reference.

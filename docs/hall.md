@@ -261,3 +261,19 @@ Under Octave, [Pc3D_Hall](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d5
 failed to converge at 1 m/s and gave 0.003090741389 at 0.01 m/s.
 Choosing the better approximation requires independent physical modeling
 or adequately resolved sampling.
+
+## Sources
+
+The reference implementations are [Pc2D_Hall](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Pc2D_Hall.m) and
+[Pc3D_Hall](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Pc3D_Hall.m) in the pinned CARA release. They cite the method as
+follows. The header of Pc3D_Hall lists further references.
+
+- Hall, D. T., "Expected Collision Rates for Tracked Satellites," Journal of
+  Spacecraft and Rockets, Vol. 58, No. 3, pp. 715-728, 2021
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Hall_2021_Expected_Collision_Rates_For_Tracked_Satellites.pdf)).
+- Hall, D. T., Baars, L. G., and Casali, S. J., "A Multistep Probability of
+  Collision Computational Algorithm," AAS 23-398, 2023
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Hall_etal_2023_A_Multistep_Probability_of_Collision_Computational_Algorithm.pdf)).
+
+[Method coverage](coverage.md) records where this implementation agrees with
+and differs from that reference.

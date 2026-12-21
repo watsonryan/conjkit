@@ -188,3 +188,15 @@ Rebuild consumers compiled against older headers when updating the library.
 See the [coverage record](coverage.md) for the external routing comparison.
 The [integrated tests](../tests/multistep.cpp) cover stage errors, count-only
 results, shared uncertainty, empirical precision and external product binding.
+
+## Sources
+
+The reference implementation is [PcMultiStep](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/PcMultiStep.m) in the pinned
+CARA release, which cites the method as follows.
+
+- Hall, D. T., Baars, L. G., and Casali, S. J., "A Multistep Probability of
+  Collision Computational Algorithm," AAS 23-398, 2023
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Hall_etal_2023_A_Multistep_Probability_of_Collision_Computational_Algorithm.pdf)).
+
+[Method coverage](coverage.md) records where this implementation agrees with
+and differs from that reference.

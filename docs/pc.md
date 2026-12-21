@@ -199,3 +199,17 @@ uses the same moment identity with two truncations and two working precisions.
 Its [results](verification.md#high-precision-diagnostics) distinguish
 integration accuracy on a supplied plane from sensitivity to projecting
 three-dimensional states and covariances into that plane.
+
+## Sources
+
+`principal_circle` follows [PcCircle](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/PcCircle.m) in the pinned CARA
+release, which cites the method below. The adaptive `disk` integral is native
+to this library.
+
+- Alfano, S., "A Numerical Implementation of Spherical Object Collision
+  Probability," The Journal of the Astronautical Sciences, Vol. 53, No. 1,
+  pp. 103-109, 2005
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Alfano_2005_Numerical_Implementation_of_Spherical_Object_Collision_Probability.pdf)).
+
+[Method coverage](coverage.md) records where this implementation agrees with
+and differs from that reference.

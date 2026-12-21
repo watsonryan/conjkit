@@ -197,3 +197,17 @@ same [joint state sampler](orbital_sampling.md). Reusing a seed and trial
 index pairs the draws across solvers. Treat the resulting estimates as
 dependent. These checks do not establish agreement with the external SDK's
 draws, worker traces or event times.
+
+## Sources
+
+The reference implementation is [Pc_SDMC](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/DistributedMatlab/ProbabilityOfCollision/Pc_SDMC.m) in the pinned CARA
+release. Its header refers to Hall (2018), which the pinned sources cite as
+follows.
+
+- Hall, D. T., Casali, S. J., Johnson, L. C., Skrehart, B. B., and Baars, L. G.,
+  "High Fidelity Collision Probabilities Estimated Using Brute Force Monte
+  Carlo Simulations," AAS 18-244, 2018
+  ([copy in the pinned release](https://github.com/nasa/CARA_Analysis_Tools/blob/4d1d54e69f8c425084c6b9dba0ff76ed9201badd/References/Hall_etal_2018_PofC_Estimates_Using_BFMC.pdf)).
+
+[Method coverage](coverage.md) records where this implementation agrees with
+and differs from that reference.

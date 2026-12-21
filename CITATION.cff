@@ -1,0 +1,24 @@
+## @file CITATION.cff
+# @brief Citation metadata for the conjkit library and command-line tool.
+# @author Watson
+cff-version: 1.2.0
+message: "If you use this software, please cite it using these metadata."
+type: software
+title: conjkit
+abstract: >-
+  A standalone C++23 library and command-line tool for satellite conjunction
+  assessment. It screens supplied trajectories for close approaches and
+  estimates local collision probability, contact over a time window and
+  expected entries, keeping missing or unresolved results explicit.
+authors:
+  - family-names: Watson
+    given-names: Ryan
+version: 0.4.0
+date-released: 2026-12-19
+license: BSD-2-Clause
+repository-code: "https://github.com/watsonryan/conjkit"
+keywords:
+  - conjunction assessment
+  - collision probability
+  - space situational awareness
+  - orbital mechanics
