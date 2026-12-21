@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <variant>
@@ -181,6 +182,82 @@ enum class Adapter : std::uint8_t {
     specialized ///< Typed request through adapters::evaluate.
 };
 
+/// @brief Name a study family in the published registry.
+/// @param value Registered category.
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view name(Family value) noexcept {
+    constexpr std::array<std::string_view, 8> names{"plane",       "correlation", "time_dependent",
+                                                    "composite",   "sampling",    "scaling",
+                                                    "credibility", "ephemeris"};
+    const auto index = static_cast<std::size_t>(value);
+    return index < names.size() ? names[index] : std::string_view{"unknown"};
+}
+
+/// @brief Name the data contract of a method in the published registry.
+/// @param value Registered category.
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view name(Input value) noexcept {
+    constexpr std::array<std::string_view, 15> names{
+        "unavailable",   "plane_and_radius", "density_disk",
+        "marginal_pair", "gaussian",         "arc",
+        "flow",          "tracks",           "providers",
+        "diagnostics",   "plane_study",      "samples",
+        "orbits",        "encounter",        "product"};
+    const auto index = static_cast<std::size_t>(value);
+    return index < names.size() ? names[index] : std::string_view{"unknown"};
+}
+
+/// @brief Name the settings a method accepts in the published registry.
+/// @param value Registered category.
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view name(OptionKind value) noexcept {
+    constexpr std::array<std::string_view, 7> names{
+        "unavailable", "none", "principal", "elrod", "foster", "sampling", "specialized"};
+    const auto index = static_cast<std::size_t>(value);
+    return index < names.size() ? names[index] : std::string_view{"unknown"};
+}
+
+/// @brief Name the quantity a method returns in the published registry.
+/// @param value Registered category.
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view name(Output value) noexcept {
+    constexpr std::array<std::string_view, 17> names{
+        "none",       "disk",        "square",      "equal_area", "sample",  "upper_bound",
+        "correction", "replacement", "peak",        "rate",       "count",   "history",
+        "trace",      "usage",       "credibility", "trials",     "geometry"};
+    const auto index = static_cast<std::size_t>(value);
+    return index < names.size() ? names[index] : std::string_view{"unknown"};
+}
+
+/// @brief Name the extra storage a method uses in the published registry.
+/// @param value Registered category.
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view name(Workspace value) noexcept {
+    constexpr std::array<std::string_view, 3> names{"none", "fixed_local", "dynamic"};
+    const auto index = static_cast<std::size_t>(value);
+    return index < names.size() ? names[index] : std::string_view{"unknown"};
+}
+
+/// @brief Name the comparison that applies to an output in the published registry.
+/// @param value Registered category.
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view name(Comparator value) noexcept {
+    constexpr std::array<std::string_view, 5> names{"none", "numerical", "counts_and_limits",
+                                                    "inequality", "decisions"};
+    const auto index = static_cast<std::size_t>(value);
+    return index < names.size() ? names[index] : std::string_view{"unknown"};
+}
+
+/// @brief Name the native call surface of a method in the published registry.
+/// @param value Registered category.
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view name(Adapter value) noexcept {
+    constexpr std::array<std::string_view, 4> names{"reference", "plane", "ephemeris",
+                                                    "specialized"};
+    const auto index = static_cast<std::size_t>(value);
+    return index < names.size() ? names[index] : std::string_view{"unknown"};
+}
+
 /// @brief What a method actually produced.
 enum class Quantity {
     expected_inward_entries, ///< Expected inward entries over the window.
@@ -242,6 +319,11 @@ struct Entry {
 
     std::optional<Source> specialized_source{}; ///< Owned source for a specialized study adapter.
 
+    /// @return True for a method this build can execute, false for a reference identity.
+    [[nodiscard]] constexpr bool executable() const noexcept {
+        return access != Access::unavailable;
+    }
+
     /// @return True for a point estimate of disk mass on the supplied plane.
     [[nodiscard]] constexpr bool is_disk() const noexcept {
         return adapter == Adapter::plane && output == Output::disk;
@@ -286,6 +368,26 @@ enum class LookupError : std::uint8_t {
  * @return Immutable entries with static lifetime in deterministic catalog order.
  */
 [[nodiscard]] std::span<const Entry> registry() noexcept;
+
+/// @brief List the methods this build can execute, in catalog order.
+/// @return Lazy view over registry() with static lifetime.
+[[nodiscard]] inline auto executable() noexcept {
+    return registry() | std::views::filter(&Entry::executable);
+}
+
+/// @brief List the pinned reference identities that have no native implementation.
+/// @return Lazy view over registry() with static lifetime.
+[[nodiscard]] inline auto references() noexcept {
+    return registry() | std::views::filter([](const Entry& e) { return !e.executable(); });
+}
+
+/// @brief List the methods that can run on one kind of study source.
+/// @param source Owned study input.
+/// @return Lazy view over registry() with static lifetime.
+[[nodiscard]] inline auto supporting(Source source) noexcept {
+    return registry() |
+           std::views::filter([source](const Entry& e) { return e.contract(source).supported; });
+}
 
 /**
  * @brief Resolve an exact, case-sensitive name and revision.

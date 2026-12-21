@@ -298,7 +298,7 @@ inline FleetResult fleet_minima(std::span<const Instant> edges, minima::Arcs a, 
     if ((owned && *owned >= a.size()) || edges.size() < 2 || edges.size() != a.size() + 1 ||
         a.size() != b.size() || !(request.sphere.radius_m > 0.) ||
         !std::isfinite(request.sphere.radius_m) ||
-        (request.method && static_cast<unsigned>(*request.method) >= keys.size()) ||
+        (request.method && registered(*request.method) == methods::Method::unknown) ||
         !request.methods.empty()) {
         result.gaps.push_back({edges.empty() ? Instant{} : edges.front(),
                                edges.empty() ? Instant{} : edges.back(), "invalid_input"});

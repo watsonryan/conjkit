@@ -108,6 +108,10 @@ set `assessment.pc_method`. The short names and their
 | `foster` | `conjkit.pc.foster.circle` | [Miss-aligned circular integral](foster.md) |
 | `principal_circle` | `conjkit.pc.principal_circle` | Fixed-order principal-axis integral with adaptive fallback |
 
+From C++, `pair_screen::find_method` resolves either spelling.
+`pair_screen::method_name` and `pair_screen::method_id` return them, and
+`pair_screen::registered` gives the entry in the [method registry](methods.md).
+
 All four estimate **local 2D Pc per visit**. Use them when relative
 motion is nearly rectilinear and covariance changes negligibly during
 the encounter. The minimum relative speed defaults to 1 m/s

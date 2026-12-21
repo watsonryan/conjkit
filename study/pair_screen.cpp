@@ -300,9 +300,10 @@ std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger, const Re
         !positive(request.refinement.tolerance_s) || !request.refinement.max_nodes ||
         request.refinement.max_depth > screen::max_refinement_depth ||
         !positive(request.minimum_speed_mps) || !pc::valid_policy(request.covariance_policy) ||
-        (request.method && (unsigned(*request.method) >= keys.size() || !request.methods.empty())))
+        (request.method &&
+         (unsigned(*request.method) >= all_methods.size() || !request.methods.empty())))
         return std::unexpected(Error::invalid_input);
-    std::array<bool, keys.size()> seen{};
+    std::array<bool, all_methods.size()> seen{};
     for (const auto method : request.methods) {
         const auto index = unsigned(method);
         if (index >= seen.size() || seen[index]) return std::unexpected(Error::invalid_input);
@@ -350,5 +351,26 @@ std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger, const Re
         }
     }
     return result;
+}
+
+/// @brief Map a pair-screen estimator to its entry in the method registry.
+/// @param method Estimator selected for a screen.
+/// @return Registry identity, or methods::Method::unknown for an invalid value.
+methods::Method registered(Method method) noexcept {
+    constexpr std::array keys{methods::Method::disk, methods::Method::elrod,
+                              methods::Method::foster_circle, methods::Method::principal_circle};
+    const auto index = static_cast<std::size_t>(method);
+    return index < keys.size() ? keys[index] : methods::Method::unknown;
+}
+
+std::string_view method_id(Method method) noexcept {
+    const auto* entry = methods::describe(registered(method));
+    return entry ? entry->name : std::string_view{};
+}
+
+std::optional<Method> find_method(std::string_view text) noexcept {
+    for (const auto method : all_methods)
+        if (text == method_name(method) || text == method_id(method)) return method;
+    return {};
 }
 } // namespace conjkit::pair_screen

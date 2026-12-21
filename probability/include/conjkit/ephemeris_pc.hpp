@@ -17,6 +17,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 /// @brief Ground studies on independently sampled inertial position distributions.
@@ -118,6 +119,31 @@ enum class Status {
     missing_velocity_covariance,   ///< A full-state model received a position-only covariance.
     unexpected_velocity_covariance ///< The position-only model received a full covariance.
 };
+
+/// @brief Name the coverage of one segment for a diagnostic or report.
+/// @param status Disposition of a merged interval.
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view status_name(Status status) noexcept {
+    constexpr std::array<std::string_view, 17> names{"missing_both",
+                                                     "missing_primary",
+                                                     "missing_secondary",
+                                                     "gap_primary",
+                                                     "gap_secondary",
+                                                     "spacing_limit",
+                                                     "missing_covariance",
+                                                     "invalid_sample",
+                                                     "rate_failure",
+                                                     "integrated",
+                                                     "invalid_interpolant",
+                                                     "unsupported_interpolation",
+                                                     "unsupported_frame",
+                                                     "unresolved_interpolant",
+                                                     "inconsistent_transport",
+                                                     "missing_velocity_covariance",
+                                                     "unexpected_velocity_covariance"};
+    const auto index = static_cast<std::size_t>(status);
+    return index < names.size() ? names[index] : std::string_view{"unknown"};
+}
 
 /// @brief One cell on the merged time grid, including any requested uncovered edges.
 struct Segment {

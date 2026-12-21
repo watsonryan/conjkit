@@ -155,6 +155,24 @@ int main() {
         CHECK(ps::change(decided(outside, false), decided(inside)) == C::indeterminate);
         CHECK(ps::change(decided(inside), decided(indeterminate)) == C::indeterminate);
     }
+    // The four pair-screen estimators take their identity from the method registry.
+    {
+        using M = ps::Method;
+        static_assert(ps::method_name(M::disk) == "disk" &&
+                      ps::method_name(M::foster) == "foster" &&
+                      ps::method_name(M::principal_circle) == "principal_circle");
+        CHECK(ps::registered(M::foster) == methods::Method::foster_circle &&
+              ps::registered(M::elrod) == methods::Method::elrod);
+        CHECK(ps::method_id(M::disk) == "conjkit.pc.disk" &&
+              ps::method_id(M::elrod) == "conjkit.pc.elrod" &&
+              ps::method_id(M::foster) == "conjkit.pc.foster.circle" &&
+              ps::method_id(M::principal_circle) == "conjkit.pc.principal_circle");
+        CHECK(ps::find_method("elrod") == M::elrod &&
+              ps::find_method("conjkit.pc.principal_circle") == M::principal_circle &&
+              ps::find_method("conjkit.pc.foster.circle") == M::foster);
+        CHECK(!ps::find_method("pc") && !ps::find_method("") &&
+              !ps::find_method("conjkit.pc.principal_square"));
+    }
     namespace mc = trajectory_mc;
     const mc::Plan plan{.trials = 3, .seed = 13, .modes = 3, .combined = {5.}, .iid = true};
     const auto draws = [](const mc::Draw& draw) {

@@ -47,10 +47,7 @@ void policy(Options& o, std::string_view policy, std::string_view selected);
 /// @return Radius in meters keyed by object identifier.
 std::map<std::string, double> read_radii(const std::filesystem::path& path);
 
-/// @brief Resolve the persistent registry name of a supported circular method.
-/// @param method Selected estimator.
-/// @return Version-independent method identifier.
-std::string_view method_id(pair_screen::Method method);
+using pair_screen::method_id;
 
 /// @brief Apply the pair file to the command's existing output and analysis settings.
 /// @param path Pair YAML document.

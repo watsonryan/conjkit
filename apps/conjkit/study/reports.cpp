@@ -10,32 +10,7 @@
 namespace conjkit::case_io::reports {
 using namespace json;
 
-namespace {
-/// @brief Stable public names in the order of the corresponding typed registry categories.
-constexpr std::array families{"plane",    "correlation", "time_dependent", "composite",
-                              "sampling", "scaling",     "credibility",    "ephemeris"};
-/// @brief Typed source kinds, independent of YAML source availability.
-constexpr std::array input_kinds{
-    "unavailable", "plane_and_radius", "density_disk", "marginal_pair", "gaussian",    "arc",
-    "flow",        "tracks",           "providers",    "diagnostics",   "plane_study", "samples",
-    "orbits",      "encounter",        "product"};
-/// @brief Permitted option categories.
-constexpr std::array option_kinds{"unavailable", "none",     "principal",  "elrod",
-                                  "foster",      "sampling", "specialized"};
-/// @brief Quantity names preserve distinctions among estimates, diagnostics, bounds and counts.
-constexpr std::array quantities{
-    "none",       "disk",        "square",      "equal_area", "sample",  "upper_bound",
-    "correction", "replacement", "peak",        "rate",       "count",   "history",
-    "trace",      "usage",       "credibility", "trials",     "geometry"};
-/// @brief Additional workspace category.
-constexpr std::array workspaces{"none", "fixed_local", "dynamic"};
-/// @brief Valid kinds of comparisons for this output.
-constexpr std::array comparators{"none", "numerical", "counts_and_limits", "inequality",
-                                 "decisions"};
-/// @brief Dispatch through native C++ or a reference-only identity.
-constexpr std::array adapters{"reference", "plane", "ephemeris", "specialized"};
-
-} // namespace
+namespace {} // namespace
 
 /// @brief Publish the single native method registry, including unavailable external identities.
 /// @return Complete capability manifest.
@@ -47,18 +22,18 @@ std::string capabilities() {
             if (!source.empty()) sources.push_back(q(source));
         entries.push_back(obj({{"id", q(e.name)},
                                {"revision", q(e.revision)},
-                               {"native", flag(e.access != methods::Access::unavailable)},
+                               {"native", flag(e.executable())},
                                {"cli", flag(!sources.empty())},
-                               {"adapter", q(adapters.at(unsigned(e.adapter)))},
-                               {"family", q(families.at(unsigned(e.family)))},
+                               {"adapter", q(methods::name(e.adapter))},
+                               {"family", q(methods::name(e.family))},
                                {"sources", list(sources)},
-                               {"input_kind", q(input_kinds.at(unsigned(e.input)))},
+                               {"input_kind", q(methods::name(e.input))},
                                {"request_type", q(e.request_type)},
-                               {"option_kind", q(option_kinds.at(unsigned(e.options)))},
+                               {"option_kind", q(methods::name(e.options))},
                                {"settings", q(e.settings)},
-                               {"quantity", q(quantities.at(unsigned(e.output)))},
-                               {"workspace", q(workspaces.at(unsigned(e.workspace)))},
-                               {"comparator", q(comparators.at(unsigned(e.comparator)))},
+                               {"quantity", q(methods::name(e.output))},
+                               {"workspace", q(methods::name(e.workspace))},
+                               {"comparator", q(methods::name(e.comparator))},
                                {"selector_revision", q(e.selector_revision)},
                                {"domain", q(e.domain)},
                                {"provider", q(e.provider)},
@@ -88,14 +63,12 @@ std::string method_help(bool markdown) {
            "## Native calls\n\n"
            "| Method | Revision | C++ request | YAML sources | Quantity | Comparison |\n"
            "| --- | --- | --- | --- | --- | --- |\n";
-    for (const auto& e : methods::registry()) {
-        if (e.access == methods::Access::unavailable) continue;
+    for (const auto& e : methods::executable()) {
         out << "| `" << e.name << "` | `" << e.revision << "` | `" << e.request_type << "` | ";
         if (e.sources[0].empty()) out << "—";
         for (unsigned i = 0; i < e.sources.size(); ++i)
             if (!e.sources[i].empty()) out << (i ? ", `" : "`") << e.sources[i] << "`";
-        out << " | " << quantities.at(unsigned(e.output)) << " | "
-            << comparators.at(unsigned(e.comparator)) << " |\n";
+        out << " | " << methods::name(e.output) << " | " << methods::name(e.comparator) << " |\n";
     }
     out << "\n## Inputs and work limits\n\n"
            "For supplied ephemerides, plane methods evaluate each eligible local minimum. "
@@ -103,8 +76,7 @@ std::string method_help(bool markdown) {
            "the selector revision.\n\n"
            "| Method | Domain | Assumptions | Settings | Provider | Work controls | Selector |\n"
            "| --- | --- | --- | --- | --- | --- | --- |\n";
-    for (const auto& e : methods::registry()) {
-        if (e.access == methods::Access::unavailable) continue;
+    for (const auto& e : methods::executable()) {
         out << "| `" << e.name << "` | " << e.domain << " | " << e.assumptions << " | "
             << e.settings << " | " << e.provider << " | " << e.budget << " | "
             << (e.selector_revision.empty() ? "—" : e.selector_revision) << " |\n";
@@ -113,10 +85,9 @@ std::string method_help(bool markdown) {
            "These names identify external implementations. The study API records their "
            "revisions but cannot execute or score them.\n\n"
            "| Name | Revision | Family |\n| --- | --- | --- |\n";
-    for (const auto& e : methods::registry())
-        if (e.access == methods::Access::unavailable)
-            out << "| `" << e.name << "` | `" << e.revision << "` | "
-                << families.at(unsigned(e.family)) << " |\n";
+    for (const auto& e : methods::references())
+        out << "| `" << e.name << "` | `" << e.revision << "` | " << methods::name(e.family)
+            << " |\n";
     return std::move(out).str();
 }
 

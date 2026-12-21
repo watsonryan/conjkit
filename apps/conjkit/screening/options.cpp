@@ -13,19 +13,12 @@ namespace {
 using json::fail;
 using pair_screen::Method;
 
-/// @brief Short command names paired with persistent method identifiers.
-constexpr std::array names{"disk", "elrod", "foster", "principal_circle"};
-/// @brief Stable names used by the installed method registry.
-constexpr std::array ids{"conjkit.pc.disk", "conjkit.pc.elrod", "conjkit.pc.foster.circle",
-                         "conjkit.pc.principal_circle"};
-
 } // namespace
 /// @brief Reject methods that require a different statistical model or output quantity.
 /// @param text Short name or registry ID.
 /// @return Requested plane method without substitution.
 Method parse_method(std::string_view text) {
-    for (std::size_t i = 0; i < names.size(); ++i)
-        if (text == names[i] || text == ids[i]) return static_cast<Method>(i);
+    if (const auto method = pair_screen::find_method(text)) return *method;
     fail(2, "unsupported screen Pc method, use disk, elrod, foster or principal_circle");
 }
 
@@ -111,7 +104,4 @@ Options read_pair(const std::filesystem::path& path) {
     return options;
 }
 
-std::string_view method_id(pair_screen::Method method) {
-    return ids.at(static_cast<std::size_t>(method));
-}
 } // namespace conjkit::case_io::pair

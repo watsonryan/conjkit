@@ -71,11 +71,6 @@ inline std::string_view covariance(std::uint64_t id, const trajectory::Arc& arc,
     return {};
 }
 
-/// @brief Match each pair-screen selector to the corresponding circular estimator.
-inline constexpr std::array keys{methods::Method::disk, methods::Method::elrod,
-                                 methods::Method::foster_circle, methods::Method::principal_circle};
-static_assert(keys.size() == unsigned(Method::principal_circle) + 1);
-
 /// @brief Preserve each estimator's outcome independently of the other results.
 /// @param row One record from the ordered comparison.
 /// @param[out] pc_value Destination for a successful probability.
@@ -136,10 +131,10 @@ inline std::string_view integrate(const pc::Plane& plane, double radius, const R
     const std::span<const Method> selected =
         request.method ? std::span{&*request.method, 1} : std::span{request.methods};
     if (selected.empty()) return {};
-    std::array<methods::Request, keys.size()> plan{};
-    std::array<methods::Record, keys.size()> rows{};
+    std::array<methods::Request, all_methods.size()> plan{};
+    std::array<methods::Record, all_methods.size()> rows{};
     for (std::size_t i = 0; i < selected.size(); ++i) {
-        plan[i].method = keys[unsigned(selected[i])];
+        plan[i].method = registered(selected[i]);
         const auto policy = request.covariance_policy;
         switch (selected[i]) {
         case Method::elrod:

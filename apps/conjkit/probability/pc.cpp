@@ -41,46 +41,11 @@ bool requested(const Options& o, string_view method) {
     return std::ranges::find(o.analysis_methods, method) != o.analysis_methods.end();
 }
 
-/// @brief Retain the library's exact sampling error.
-/// @param e Projected draw or binomial calculation error.
-/// @return Stable sampling diagnostic.
-string_view issue(sampling::Error e) {
-    static constexpr string_view names[]{"invalid_input",   "work_limit",  "covariance",
-                                         "numerical_range", "mixed_study", "incomplete"};
-    static_assert(std::size(names) == unsigned(sampling::Error::incomplete) + 1);
-    return names[unsigned(e)];
-}
-
 /// @brief Preserve the cause of a missing expected count on one segment.
 /// @param s Segment without a completed integration.
 /// @return Rate error when present, otherwise the ephemeris status.
 string_view issue(const ep::Segment& s) {
-    if (s.fault) {
-        static constexpr string_view errors[]{
-            "invalid_input",       "covariance",       "numerical_range", "nonpositive_curvature",
-            "surface_convergence", "time_convergence", "work_limit"};
-        static_assert(std::size(errors) == unsigned(rates::Error::work_limit) + 1);
-        return errors[unsigned(*s.fault)];
-    }
-    static constexpr string_view names[]{"missing_both",
-                                         "missing_primary",
-                                         "missing_secondary",
-                                         "gap_primary",
-                                         "gap_secondary",
-                                         "spacing_limit",
-                                         "missing_covariance",
-                                         "invalid_sample",
-                                         "rate_failure",
-                                         "integrated",
-                                         "invalid_interpolant",
-                                         "unsupported_interpolation",
-                                         "unsupported_frame",
-                                         "unresolved_interpolant",
-                                         "inconsistent_transport",
-                                         "missing_velocity_covariance",
-                                         "unexpected_velocity_covariance"};
-    static_assert(std::size(names) == unsigned(ep::Status::unexpected_velocity_covariance) + 1);
-    return names[unsigned(s.status)];
+    return s.fault ? rates::error_name(*s.fault) : ep::status_name(s.status);
 }
 
 /// @brief Report unavailable evidence without assigning a numerical value.
@@ -217,9 +182,9 @@ plane_trials(const Options& o, const pair_screen::Visit& visit, double radius) {
     if (!visit.plane) return std::unexpected(visit.plane_reason);
     const sampling::Study plan{*visit.plane, radius, o.seed, o.trials};
     const auto shard = sampling::disk(plan, 0, o.trials);
-    if (!shard) return std::unexpected(issue(shard.error()));
+    if (!shard) return std::unexpected(sampling::error_name(shard.error()));
     const auto counts = sampling::aggregate(plan, std::array{*shard});
-    if (!counts) return std::unexpected(issue(counts.error()));
+    if (!counts) return std::unexpected(sampling::error_name(counts.error()));
     return *counts;
 }
 
@@ -246,7 +211,7 @@ std::string sample(const Options& o, double radius, const pair_screen::Visit& vi
     if (!counts) return unavailable(row, counts.error(), finished, out);
     row["hits"] = to_string(counts->hits);
     const auto result = sampling::fixed(*counts, confidence);
-    if (!result) return unavailable(row, issue(result.error()), finished, out);
+    if (!result) return unavailable(row, sampling::error_name(result.error()), finished, out);
     const auto& bounds = result->central;
     row["fraction"] = number(result->fraction);
     row["interval"] = list({number(bounds.lower), number(bounds.upper)});
