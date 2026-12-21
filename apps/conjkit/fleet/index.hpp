@@ -9,20 +9,10 @@
 
 namespace conjkit::case_io::tracss {
 /// @brief Input metadata retained across time tiles.
-struct Source {
-    std::string id,               ///< Satellite designator.
-        file;                     ///< Path relative to the input root.
-    std::optional<double> radius; ///< Per-object hard-body radius in meters.
-    std::optional<Vec3> box;      ///< Local radial, transverse and normal half widths in meters.
-    double bound{};               ///< Radius of an enclosing sphere for broad-phase rejection.
-    std::size_t group{};          ///< First roster index for this spacecraft.
-};
+using Source = fleet_minima::Source;
 /// @brief One nonempty source slice with a one-interval halo on either side.
-struct Slice {
-    std::size_t source{};              ///< Index in stable path order.
-    std::vector<Instant> edges;        ///< Original normalized breakpoints.
-    std::vector<trajectory::Arc> arcs; ///< Original state and covariance supports.
-};
+using Slice = fleet_minima::Slice;
+using fleet_minima::tile_of;
 /// @brief Search results for one time tile.
 struct Batch {
     std::vector<Event> events; ///< Local minima in canonical order.
@@ -39,11 +29,4 @@ struct Batch {
 Batch search(const Settings& settings, std::span<const Source> roster,
              std::span<const Slice> tracks, std::int64_t tile);
 
-/// @brief Floor division for both positive and negative elapsed times.
-/// @param t Source instant.
-/// @param width Positive tile duration in nanoseconds.
-/// @return Unique tile containing the instant on its half-open interval.
-inline std::int64_t tile_of(Instant t, std::int64_t width) {
-    return t.tai_ns / width - (t.tai_ns % width < 0);
-}
 } // namespace conjkit::case_io::tracss

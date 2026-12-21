@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include "../reporting/check.hpp"
-#include "../../study/fleet_minima.hpp"
+#include "../../study/local_minima.hpp"
 
 #include <cmath>
 
@@ -12,7 +12,7 @@ namespace {
 using namespace conjkit;
 using namespace std::chrono_literals;
 namespace tr = trajectory;
-using pair_screen::detail::fleet_minima;
+using pair_screen::minima;
 
 /// @brief Large epoch to expose absolute floating-point time truncation.
 /// @param t Offset in integer seconds.
@@ -65,7 +65,7 @@ int main() {
         {200.}, HardBodyRadius{2.}, HardBodyRadius{3.}, pair_screen::Method::disk, true};
     // z=(t-2)(t-5)(t-8) has five stationary points of squared distance, all within one visit.
     const auto cubic = path({{0, -80, 66}, {10, 80, 66}});
-    const auto result = fleet_minima(cubic, request);
+    const auto result = minima(cubic, request);
     CHECK(result.gaps.empty() && result.events.size() == 3);
     for (unsigned i = 0; i < result.events.size(); ++i) {
         const auto& e = result.events[i];
@@ -83,7 +83,7 @@ int main() {
     auto mixed = cubic.tracks()[1].arcs;
     auto& stencil = mixed.front().covariance;
     stencil.samples[0] = position_block(stencil.samples[0]);
-    const auto partial = fleet_minima(cubic.edges(), cubic.tracks()[0].arcs, mixed, request);
+    const auto partial = minima(cubic.edges(), cubic.tracks()[0].arcs, mixed, request);
     CHECK(partial.events.size() == result.events.size());
     for (unsigned i = 0; i < partial.events.size(); ++i) {
         const auto& e = partial.events[i];
@@ -113,37 +113,35 @@ int main() {
     // Corresponding control points are kilometers apart even at the 30 m pass.
     const auto short_path = path({{2, -3, 1}, {8, 3, 1}});
     const std::array slice{at(3), at(6)};
-    const auto async = fleet_minima(slice, cubic.tracks()[0].arcs,
-                                    std::span{short_path.tracks()[1].arcs}.subspan(1, 1), request);
+    const auto async = minima(slice, cubic.tracks()[0].arcs,
+                              std::span{short_path.tracks()[1].arcs}.subspan(1, 1), request);
     CHECK(async.gaps.empty() && async.events.size() == 1 && async.events.front().tca == at(5) &&
           async.events.front().pc && async.events.front().miss_m == 30.);
     // A stationary inflection at 5 s in z=(t-5)^3+1 is not a minimum.
-    const auto inflection = fleet_minima(path({{0, -124, 75}, {10, 126, 75}}), request);
+    const auto inflection = minima(path({{0, -124, 75}, {10, 126, 75}}), request);
     CHECK(inflection.gaps.empty() && inflection.events.size() == 1 &&
           inflection.events.front().tca == at(4));
     // z=(t-2)^2 gives a flat quartic range-squared minimum, without relative speed for Pc.
-    const auto quartic = fleet_minima(path({{0, 4, -4}, {10, 64, 16}}), request);
+    const auto quartic = minima(path({{0, 4, -4}, {10, 64, 16}}), request);
     CHECK(quartic.gaps.empty() && quartic.events.size() == 1 &&
           quartic.events.front().tca == at(2) &&
           quartic.events.front().pc_reason == "slow_encounter");
     auto limited = request;
     limited.refinement.max_nodes = 0;
-    const auto incomplete = fleet_minima(cubic, limited);
+    const auto incomplete = minima(cubic, limited);
     CHECK(incomplete.gaps.size() == 1 && incomplete.gaps.front().reason == "work_limit");
     const auto knot = path({{0, -5, 1}, {5, 0, 1}, {10, 5, 1}});
     request.sphere.radius_m = 30.;
-    const auto tied =
-        fleet_minima(knot.edges(), knot.tracks()[0].arcs, knot.tracks()[1].arcs, request);
+    const auto tied = minima(knot.edges(), knot.tracks()[0].arcs, knot.tracks()[1].arcs, request);
     CHECK(tied.events.size() == 1 && tied.events.front().tca == at(5));
     const auto one = [&](unsigned owned) {
-        return fleet_minima(knot.edges(), knot.tracks()[0].arcs, knot.tracks()[1].arcs, request,
-                            owned);
+        return minima(knot.edges(), knot.tracks()[0].arcs, knot.tracks()[1].arcs, request, owned);
     };
     CHECK(one(0).events.empty() && one(1).events.size() == 1);
     // An invalid velocity variance leaves the position block unchanged. Only geometry survives.
     auto invalid = knot.tracks()[1].arcs;
     std::get<Covariance6>(invalid[1].covariance.samples[0])[5][5] = -1.;
-    const auto bad = fleet_minima(knot.edges(), knot.tracks()[0].arcs, invalid, request);
+    const auto bad = minima(knot.edges(), knot.tracks()[0].arcs, invalid, request);
     CHECK(bad.events.size() == 1 && !bad.events.front().pc &&
           bad.events.front().pc_reason == "invalid_covariance" &&
           bad.events.front().covariances[0] && !bad.events.front().covariances[1]);
@@ -151,37 +149,37 @@ int main() {
     std::array sliced{cubic.tracks()[0].arcs.front(), cubic.tracks()[0].arcs.front()};
     for (auto& arc : sliced)
         arc.impulse_at_start = true;
-    const auto postburn = fleet_minima(knot.edges(), sliced, knot.tracks()[1].arcs, request, 1);
+    const auto postburn = minima(knot.edges(), sliced, knot.tracks()[1].arcs, request, 1);
     CHECK(postburn.events.size() == 1 && postburn.events.front().pc);
     auto burn = knot.tracks()[0].arcs;
     burn[1].impulse_at_start = true;
-    const auto transition = fleet_minima(knot.edges(), burn, knot.tracks()[1].arcs, request, 1);
+    const auto transition = minima(knot.edges(), burn, knot.tracks()[1].arcs, request, 1);
     CHECK(transition.events.size() == 1 && !transition.events.front().pc &&
           transition.events.front().pc_reason == "trajectory_transition");
     request.sphere.radius_m = 29.;
-    CHECK(fleet_minima(knot, request).pruned == 2 && fleet_minima(knot, request).events.empty());
+    CHECK(minima(knot, request).pruned == 2 && minima(knot, request).events.empty());
     request.sphere.radius_m = 200.;
     for (const auto& ledger : {path({{0, 1, 1}, {10, 11, 1}}), path({{0, -11, 1}, {10, -1, 1}})}) {
-        const auto monotone = fleet_minima(ledger, request);
+        const auto monotone = minima(ledger, request);
         CHECK(monotone.gaps.empty() && monotone.events.empty());
     }
     // Sub-nanosecond TCA at t=1/3 s. Rounding it before interpolation would leave a 1 nm residual.
-    const auto third = fleet_minima(path({{0, -1, 3}, {10, 29, 3}}), request);
+    const auto third = minima(path({{0, -1, 3}, {10, 29, 3}}), request);
     CHECK(third.events.size() == 1 && third.events.front().tca.tai_ns == at(0).tai_ns + 333333333 &&
-          std::abs(third.events.front().position[2]) < 1.e-16);
-    const auto start = fleet_minima(path({{0, 0, 1}, {10, 10, 1}}), request);
+          std::abs(third.events.front().position_m[2]) < 1.e-16);
+    const auto start = minima(path({{0, 0, 1}, {10, 10, 1}}), request);
     CHECK(start.events.size() == 1 && start.events.front().tca == at(0));
-    const auto end = fleet_minima(path({{0, -10, 1}, {10, 0, 1}}), request);
+    const auto end = minima(path({{0, -10, 1}, {10, 0, 1}}), request);
     CHECK(end.events.size() == 1 && end.events.front().tca == at(10));
     // A linear cusp is a geometric minimum without a unique encounter velocity.
     const auto cusp =
-        fleet_minima(path({{0, 8, 0}, {5, 2, 0}, {10, 4, 0}}, tr::Profile::linear), request);
+        minima(path({{0, 8, 0}, {5, 2, 0}, {10, 4, 0}}, tr::Profile::linear), request);
     CHECK(cusp.events.size() == 1 && cusp.events.front().tca == at(5) && !cusp.events.front().pc);
-    const auto plateau = fleet_minima(path({{0, 1, 0}, {10, 1, 0}}), request);
+    const auto plateau = minima(path({{0, 1, 0}, {10, 1, 0}}), request);
     CHECK(plateau.events.empty() && plateau.gaps.size() == 1 &&
           plateau.gaps[0].reason == "plateau");
-    const auto gap = fleet_minima(
-        path({{0, -2, 1}, {4, 2, 1}, {10, 8, 1}}, tr::Profile::cubic, false, 5s), request);
+    const auto gap =
+        minima(path({{0, -2, 1}, {4, 2, 1}, {10, 8, 1}}, tr::Profile::cubic, false, 5s), request);
     CHECK(gap.gaps.size() == 1 && gap.gaps.front().reason == "spacing_limit");
     CHECK(gap.events.size() == 1 && gap.events[0].tca == at(2) && !gap.events[0].pc &&
           gap.events[0].pc_reason == "missing_covariance");

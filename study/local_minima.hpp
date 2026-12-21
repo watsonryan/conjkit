@@ -1,10 +1,11 @@
 /**
- * @file fleet_minima.hpp
+ * @file local_minima.hpp
  * @brief Find each local minimum of nominal pair separation inside a spherical search bound.
  * @author Watson
  */
 #pragma once
 
+#include <conjkit/fleet_minima.hpp>
 #include "closest.hpp"
 #include "pair_probability.hpp"
 #include "../core/relative_roundoff.hpp"
@@ -12,29 +13,10 @@
 
 namespace conjkit::pair_screen::detail {
 
-/// @brief One estimated local minimum, independent of how many visits the screen contains.
-struct FleetMinimum {
-    Instant tca{};      ///< Time rounded to the nearest nanosecond for output only.
-    double miss_m{};    ///< Center-to-center separation in meters.
-    double speed_mps{}; ///< Relative speed in m/s, using the right-hand limit at a cusp.
-    Vec3 position{};    ///< Secondary minus primary position in meters.
-    Vec3 velocity{};    ///< Secondary minus primary velocity in m/s.
-    std::array<CartesianState, 2> states{}; ///< Both inertial Cartesian states in SI units.
-    std::array<std::optional<CartesianCovariance>, 2> covariances{}; ///< Inertial SI matrices.
-    std::array<std::string_view, 2> covariance_reason{}; ///< Cause of each absent matrix.
-    std::array<std::optional<Vec3>, 2> rtn_m{}; ///< Other object in each body's own RTN frame.
-    std::optional<double> pc{};   ///< Local disk probability, including a computed zero.
-    std::string_view pc_reason{}; ///< Cause of an absent local estimate.
-    std::optional<pc::CovarianceAudit>
-        covariance_audit{}; ///< Projected variance decision for the local method.
-};
-
-/// @brief Nominal geometry and any unclassified intervals on one common time grid.
-struct FleetResult {
-    std::vector<FleetMinimum> events; ///< Local minima within the requested radius, in time order.
-    std::vector<Gap> gaps;            ///< Explicit barriers to complete event enumeration.
-    std::size_t pruned{};             ///< Slabs rejected using disjoint position bounds.
-};
+/// @brief One estimated local minimum, as published.
+using FleetMinimum = LocalMinimum;
+/// @brief Minima and unclassified intervals of one pair, as published.
+using FleetResult = Minima;
 
 /// @brief Exclude a pair only when one axis separates the two entire position hulls.
 /// @details Each hull may cover a larger time interval than the common slab. The two sets of
@@ -252,17 +234,17 @@ inline std::string_view record(const std::array<Arcs, 2>& tracks, std::size_t i,
     const std::array states{sample(tracks[0][i], event.tca, residual),
                             sample(tracks[1][i], event.tca, residual)};
     for (unsigned k = 0; k < 3; ++k) {
-        event.position[k] = (states[1].position[k] - states[0].position[k]).hi;
-        event.velocity[k] = (states[1].velocity[k] - states[0].velocity[k]).hi;
+        event.position_m[k] = (states[1].position[k] - states[0].position[k]).hi;
+        event.velocity_mps[k] = (states[1].velocity[k] - states[0].velocity[k]).hi;
     }
     const auto length = [](Vec3 x) { return std::hypot(x[0], x[1], x[2]); };
-    event.miss_m = length(event.position);
-    event.speed_mps = length(event.velocity);
+    event.miss_m = length(event.position_m);
+    event.speed_mps = length(event.velocity_mps);
     if (!std::isfinite(event.miss_m) || !std::isfinite(event.speed_mps)) return "arithmetic_range";
     if (event.miss_m > request.sphere.radius_m) return {};
     std::array<encounter::Object, 2> bodies{};
     // Translation and common velocity cancel on projection with inertial covariances.
-    bodies[1].state = {event.position, event.velocity};
+    bodies[1].state = {event.position_m, event.velocity_mps};
     for (unsigned n = 0; n < 2; ++n) {
         const auto& arc = tracks[n][i];
         auto& body = bodies[n];
@@ -270,7 +252,7 @@ inline std::string_view record(const std::array<Arcs, 2>& tracks, std::size_t i,
             arc.frame == ReferenceFrame::gcrf ? encounter::Frame::gcrf : encounter::Frame::eme2000;
         body.epoch = event.tca;
         body.basis = encounter::Basis::inertial;
-        auto delta = event.position;
+        auto delta = event.position_m;
         for (unsigned k = 0; k < 3; ++k) {
             event.states[n].position_m[k] = states[n].position[k].hi;
             event.states[n].velocity_mps[k] = states[n].velocity[k].hi;

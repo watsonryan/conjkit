@@ -133,6 +133,28 @@ void compare(const tr::Ledger& ledger, ps::Request request) {
 /// @brief Check screening and physical contact independently, including clipped and missing spans.
 /// @return Nonzero if any analytic or availability check fails.
 int main() {
+    // A proposed path changes the any-time decision only between two complete screens.
+    {
+        using enum ps::Decision;
+        using C = ps::Change;
+        const auto decided = [](ps::Decision decision, bool complete = true) {
+            ps::Result result;
+            result.decision = decision;
+            result.complete = complete;
+            return result;
+        };
+        static_assert(ps::change_name(C::introduced) == "introduced" &&
+                      ps::change_name(C::removed) == "removed" &&
+                      ps::change_name(C::inside_both) == "inside_both" &&
+                      ps::change_name(C::outside_both) == "outside_both" &&
+                      ps::change_name(C::indeterminate) == "indeterminate");
+        CHECK(ps::change(decided(outside), decided(inside)) == C::introduced);
+        CHECK(ps::change(decided(inside), decided(outside)) == C::removed);
+        CHECK(ps::change(decided(inside), decided(inside)) == C::inside_both);
+        CHECK(ps::change(decided(outside), decided(outside)) == C::outside_both);
+        CHECK(ps::change(decided(outside, false), decided(inside)) == C::indeterminate);
+        CHECK(ps::change(decided(inside), decided(indeterminate)) == C::indeterminate);
+    }
     namespace mc = trajectory_mc;
     const mc::Plan plan{.trials = 3, .seed = 13, .modes = 3, .combined = {5.}, .iid = true};
     const auto draws = [](const mc::Draw& draw) {

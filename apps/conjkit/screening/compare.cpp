@@ -39,20 +39,6 @@ struct Screen {
           result(evaluate(o, inputs)), finished(complete(o, result)) {}
 };
 
-/// @brief Compare any-visit decisions only over a fully classified common time window.
-/// @param a Nominal screen.
-/// @param b Proposed screen.
-/// @return Stable change label or an indeterminate result for incomplete coverage.
-std::string_view change(const Screen& a, const Screen& b) {
-    if (!a.result.complete || !b.result.complete ||
-        a.result.decision == ps::Decision::indeterminate ||
-        b.result.decision == ps::Decision::indeterminate)
-        return "indeterminate";
-    if (a.result.decision == ps::Decision::inside)
-        return b.result.decision == ps::Decision::inside ? "inside_both" : "removed";
-    return b.result.decision == ps::Decision::inside ? "introduced" : "outside_both";
-}
-
 /// @brief Enclose a file name or object ID in a single quoted CSV field.
 /// @param text Original text including any literal quotes.
 /// @return Quoted field with embedded quotes doubled.
@@ -202,7 +188,7 @@ void analyze(Entry& entry, Options o, Object file, const Product& a, const Produ
         if (proposed) {
             replacement.objects[0] = *catalog.proposed;
             alternative.emplace(replacement, *proposed, b, &a);
-            entry.delta = change(nominal, *alternative);
+            entry.delta = ps::change_name(ps::change(nominal.result, alternative->result));
             row["change"] = q(entry.delta);
         }
         entry.finished = nominal.finished && (!alternative || alternative->finished);

@@ -56,7 +56,7 @@ std::map<std::string, Source> catalog(const Settings& s) {
         for (const auto& [id, radius] : pair::read_radii(s.radii)) {
             auto [it, unique] = entries.try_emplace(property_key(s, id));
             if (!unique) fail(2, "duplicate radius for " + id);
-            it->second.radius = radius;
+            it->second.radius_m = radius;
         }
     }
     if (s.volumes.empty()) return entries;
@@ -85,13 +85,13 @@ std::map<std::string, Source> catalog(const Settings& s) {
         auto [it, unique] = entries.try_emplace(property_key(s, std::string(cells[0])));
         if (!unique) fail(2, "duplicate volume designator");
         auto& def = it->second;
-        if (!rest.empty()) def.radius = positive(rest);
+        if (!rest.empty()) def.radius_m = positive(rest);
         if (!cells[1].empty() || !cells[2].empty() || !cells[3].empty()) {
             const Vec3 box{positive(cells[1]) * 1000, positive(cells[2]) * 1000,
                            positive(cells[3]) * 1000};
-            def.box = box;
-            def.bound = std::nextafter(std::hypot(box[0], box[1], box[2]), INFINITY);
-            if (!std::isfinite(def.bound)) fail(2, "volume too large");
+            def.box_m = box;
+            def.bound_m = std::nextafter(std::hypot(box[0], box[1], box[2]), INFINITY);
+            if (!std::isfinite(def.bound_m)) fail(2, "volume too large");
         }
     }
     if (entries.empty()) fail(2, "empty volume catalog");
@@ -283,7 +283,7 @@ struct Population {
     /// @param src Screened source with its assigned volume.
     void add(const Source& src) {
         ++all;
-        primaries += src.box.has_value();
+        primaries += src.box_m.has_value();
     }
 };
 
@@ -307,7 +307,7 @@ PairCounts eligible(std::vector<Span>& spans, const std::vector<Source>& roster,
         }
         const auto& src = roster[span.source];
         const auto peers = [&](const Population& total, const Population& same) {
-            return boxes && !src.box ? total.primaries - same.primaries : total.all - same.all;
+            return boxes && !src.box_m ? total.primaries - same.primaries : total.all - same.all;
         };
         const auto missed = peers(expired, expired_by_group[src.group]);
         counts.no_overlap_pairs += missed;
@@ -404,16 +404,16 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
         if (properties != metadata.end()) src = properties->second;
         src.id = p.id;
         src.file = path;
-        if (settings.radius) src.radius = settings.radius;
-        if (!boxes) src.bound = bound;
+        if (settings.radius) src.radius_m = settings.radius;
+        if (!boxes) src.bound_m = bound;
         const auto spec =
             obj({{"file", q(path)},
                  {"id", q(p.id)},
                  {"digest", q(digest::hex(p.provenance))},
-                 {"radius_m", src.radius ? number(*src.radius) : "null"},
-                 {"box_m", src.box ? list({number((*src.box)[0]), number((*src.box)[1]),
-                                           number((*src.box)[2])})
-                                   : "null"}}) +
+                 {"radius_m", src.radius_m ? number(*src.radius_m) : "null"},
+                 {"box_m", src.box_m ? list({number((*src.box_m)[0]), number((*src.box_m)[1]),
+                                             number((*src.box_m)[2])})
+                                     : "null"}}) +
             "\n";
         inputs.update(std::as_bytes(std::span(spec)));
         const auto issue = [&](std::string_view why) {
@@ -437,7 +437,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
             if (boxes && properties == metadata.end())
                 fail(2, "missing --volumes row for " + p.id + " (" + path +
                             "). Leave all three widths blank for a secondary-only object.");
-            if (!src.radius && (!settings.radii.empty() || o.require_pc))
+            if (!src.radius_m && (!settings.radii.empty() || o.require_pc))
                 fail(2, "missing radius for " + p.id + " (" + path + ")");
             if (!data.full) {
                 ++clipped;
@@ -464,7 +464,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
             reading.update(i + 1, files.size());
             continue;
         }
-        bound = std::max(bound, src.bound);
+        bound = std::max(bound, src.bound_m);
         if (p.identity.format == pair::ProductFormat::csv)
             identities.push_back({"CSV", p.id, {}});
         else
@@ -482,7 +482,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
         if (labels.emplace(property_key(settings, src.id), src.group).first->second != src.group)
             fail(2, "ambiguous fleet object ID " + src.id + " identifies different groups");
         objects += src.group == i;
-        radii[src.group] = std::max(radii[src.group], src.radius.value_or(0.));
+        radii[src.group] = std::max(radii[src.group], src.radius_m.value_or(0.));
     }
     double largest{}, second{};
     for (double radius : radii) {
@@ -496,10 +496,10 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
     if (boxes && !roster.empty() && bound == 0.) fail(2, "no screened object has a volume");
     if (boxes && objects > 1) {
         for (const auto& src : roster) {
-            if (!src.box) continue;
+            if (!src.box_m) continue;
             // An enclosing sphere cannot guarantee that every face clears the contact radius.
             const auto peer = radii[src.group] == largest ? second : largest;
-            if (src.radius.value_or(0.) + peer > std::ranges::min(*src.box))
+            if (src.radius_m.value_or(0.) + peer > std::ranges::min(*src.box_m))
                 fail(2, "combined radii exceed a screening half width for " + src.id + " (" +
                             src.file + ")");
         }

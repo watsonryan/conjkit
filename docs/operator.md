@@ -114,6 +114,21 @@ compressed trajectory slices in a temporary file and loads one time tile at
 a time. `--tile-s` takes an integer from 1 to 86,400 seconds (default 600).
 Shorter tiles hold fewer simultaneous arcs but duplicate more boundary samples.
 
+From C++, link `conjkit::study` and include `<conjkit/fleet_minima.hpp>`.
+`pair_screen::minima` returns every local minimum of one normalized pair,
+including several within one continuous visit. `fleet_minima::search`
+does the same for all pairs whose overlap starts in one time tile.
+
+```cpp
+const conjkit::fleet_minima::Search index(request, roster, slices, tile);
+conjkit::fleet_minima::Batch batch;
+for (std::size_t i = 0; i < index.size(); ++i) index.query(i, batch);
+```
+
+The library starts no threads. `Search` is read-only after construction,
+so several threads can call `query` on separate batches. Combine them
+with `fleet_minima::merge`, as the command does for `--jobs`.
+
 See [TraCSS comparisons](tracss.md) for the reference CSV workflow.
 
 ## Reuse settings
@@ -189,6 +204,11 @@ See [time and coverage](geometry_cli.md#select-the-interval).
 - `--quiet` suppresses routine text and progress. Explicit `--json` still
   writes results to standard output. `--explain` adds assumptions and
   checks for unavailable results. Exit 4 indicates incomplete required work.
+
+From C++, screen each trajectory with `pair_screen::evaluate` and pass both
+results to `pair_screen::change`. It reports `introduced`, `removed`,
+`inside_both` or `outside_both`, and `indeterminate` unless both screens
+are complete.
 
 ## Inspect a saved report
 

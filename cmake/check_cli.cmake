@@ -18,11 +18,9 @@ function(conjkit_check_cli)
   set(allow_benchmark ${readers} fleet/event.hpp fleet/settings.hpp fleet/report.hpp)
   set(allow_viewer fleet/report.hpp study/reports.hpp screening/report.hpp)
 
-  # The commands still reach these private study headers. The list only shrinks. Remove
-  # an entry when its include is replaced by an installed <conjkit/...> interface.
-  set(frozen
-    "fleet/index.cpp=study/fleet_minima.hpp"
-)
+  # No command reaches a private library header. Keep the list empty. A quoted include of
+  # one fails here, and so would a stale entry.
+  set(frozen "")
   # Host adapters and generated resources belong to the application.
   set(host "${PROJECT_SOURCE_DIR}/io/case_io" "${CMAKE_CURRENT_BINARY_DIR}/generated")
   set(used "")

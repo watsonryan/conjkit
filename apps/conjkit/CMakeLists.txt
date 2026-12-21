@@ -43,7 +43,7 @@ add_executable(conjkit_cli
   study/commands.cpp study/reports.cpp
   viewer/viewer.cpp viewer/visual_data.cpp)
 target_include_directories(conjkit_cli PRIVATE
-  "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/study" "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(conjkit_cli PRIVATE conjkit::case_io conjkit_archive yaml-cpp::yaml-cpp
                       conjkit::analysis conjkit::trajectory_readers Threads::Threads ZLIB::ZLIB)
 set_target_properties(conjkit_cli PROPERTIES OUTPUT_NAME conjkit)

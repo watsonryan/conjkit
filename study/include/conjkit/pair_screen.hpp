@@ -96,6 +96,47 @@ struct Result {
     std::vector<Visit> visits;       ///< Ordered screening visits and candidates.
 };
 
+/// @brief Effect of a proposed trajectory on the any-time screening decision.
+enum class Change {
+    indeterminate, ///< Either screen is incomplete or undecided.
+    inside_both,   ///< Both trajectories enter the screening sphere.
+    removed,       ///< Only the nominal trajectory enters it.
+    introduced,    ///< Only the proposed trajectory enters it.
+    outside_both   ///< Neither trajectory enters it.
+};
+
+/// @brief Compare any-visit decisions only over two fully classified windows.
+/// @param nominal Screen of the baseline trajectory against one secondary.
+/// @param proposed Screen of the alternative trajectory against the same secondary.
+/// @return Change in the decision, or indeterminate for incomplete coverage.
+[[nodiscard]] constexpr Change change(const Result& nominal, const Result& proposed) noexcept {
+    if (!nominal.complete || !proposed.complete || nominal.decision == Decision::indeterminate ||
+        proposed.decision == Decision::indeterminate)
+        return Change::indeterminate;
+    if (nominal.decision == Decision::inside)
+        return proposed.decision == Decision::inside ? Change::inside_both : Change::removed;
+    return proposed.decision == Decision::inside ? Change::introduced : Change::outside_both;
+}
+
+/// @brief Name a change for a report.
+/// @param value Result of change().
+/// @return Stable identifier with static storage.
+[[nodiscard]] constexpr std::string_view change_name(Change value) noexcept {
+    switch (value) {
+    case Change::inside_both:
+        return "inside_both";
+    case Change::removed:
+        return "removed";
+    case Change::introduced:
+        return "introduced";
+    case Change::outside_both:
+        return "outside_both";
+    case Change::indeterminate:
+        break;
+    }
+    return "indeterminate";
+}
+
 /// @brief Screen a normalized track pair in ledger order.
 /// @param ledger Two tracks with explicit motion bounds on one common time grid.
 /// @param request Leave both selectors empty and prepare_plane false for geometry alone. A
