@@ -32,7 +32,7 @@ endif()
 add_executable(conjkit_cli
   main.cpp
   common/commands.cpp common/configuration.cpp
-  inputs/trajectory.cpp inputs/identity.cpp inputs/ocm.cpp
+  inputs/trajectory.cpp inputs/identity.cpp
   geometry/inspect.cpp geometry/closest.cpp
   screening/screen.cpp screening/options.cpp screening/catalog.cpp screening/compare.cpp
   screening/report.cpp screening/plot.cpp
@@ -45,7 +45,7 @@ add_executable(conjkit_cli
 target_include_directories(conjkit_cli PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/study" "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(conjkit_cli PRIVATE conjkit::case_io conjkit_archive yaml-cpp::yaml-cpp
-                      conjkit::analysis Threads::Threads ZLIB::ZLIB)
+                      conjkit::analysis conjkit::trajectory_readers Threads::Threads ZLIB::ZLIB)
 set_target_properties(conjkit_cli PROPERTIES OUTPUT_NAME conjkit)
 conjkit_configure_target(conjkit_cli)
 install(TARGETS conjkit_cli RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")

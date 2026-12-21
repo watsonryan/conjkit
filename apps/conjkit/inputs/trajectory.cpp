@@ -5,11 +5,10 @@
  */
 #include "inputs/trajectory.hpp"
 #include "json.hpp"
-#include "inputs/ocm.hpp"
+#include <conjkit/io/readers.hpp>
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <iomanip>
@@ -49,179 +48,49 @@ constexpr auto utc_error = "expected valid UTC in [1972-01-01, 2027-06-28)";
 /// @param instant Absolute TAI epoch.
 /// @return Round-tripped UTC label, or no value outside the pinned table.
 std::optional<io::Utc> utc(Instant instant) {
-    const auto next = std::ranges::upper_bound(changes, instant, {}, [](io::Offset change) {
-        return Instant{duration_cast<nanoseconds>(sys_days(change.effective).time_since_epoch() +
-                                                  change.tai_minus_utc)
-                           .count()};
-    });
-    if (next == changes.begin()) return {};
-    const auto time =
-        sys_time<nanoseconds>{nanoseconds{instant.tai_ns} - (next - 1)->tai_minus_utc};
-    auto date = floor<days>(time);
-    // During a positive leap the old offset still applies through 23:59:60.
-    if (next != changes.end() && date == sys_days(next->effective)) date -= days{1};
-    const io::Utc label{year_month_day(date), time - date};
-    const auto check = io::resolve(label, offsets);
-    if (!check || *check != instant) return {};
-    return label;
+    return io::utc_label(instant, offsets);
 }
 
 /// @brief Parse a signed decimal time directly in integer nanoseconds.
 /// @param clock Column name specifying time convention and units.
-/// @param field Timestamp as written in the CSV.
-/// @param where Path and line for errors.
+/// @param field Timestamp as written.
+/// @param where Option name or path for errors.
 /// @return Absolute TAI time or elapsed time from the shared origin.
 Instant epoch(Text clock, Text field, const std::string& where) {
-    if (clock == "utc") {
-        const auto label = io::parse_utc_label(field, offsets);
-        if (!label) fail(2, where + utc_error);
-        return absolute_utc(*label);
-    }
-    std::string digits(field);
-    if (clock == "t_s") {
-        const auto dot = digits.find('.');
-        const auto fraction = dot == Text::npos ? 0 : digits.size() - dot - 1;
-        if (dot != Text::npos) {
-            if (fraction == 0 || fraction > 9 ||
-                digits.find_first_not_of("0123456789", dot + 1) != Text::npos)
-                fail(2, where + "expected decimal seconds with up to nine fractional digits");
-            digits.erase(dot, 1);
-        }
-        if (digits.empty() || digits == "-") fail(2, where + "missing time");
-        digits.append(9 - fraction, '0');
-    }
-    std::int64_t ns{};
-    const auto end = digits.data() + digits.size();
-    const auto [last, ec] = std::from_chars(digits.data(), end, ns);
-    if (ec != std::errc{} || last != end) fail(2, where + "invalid or out-of-range timestamp");
-    return {ns};
+    const auto convention = clock == "utc"   ? io::Clock::utc
+                            : clock == "t_s" ? io::Clock::elapsed_s
+                                             : io::Clock::tai_ns;
+    const auto instant = io::parse_epoch(convention, field, offsets);
+    if (!instant) fail(2, where + instant.error().reason);
+    return *instant;
 }
 
-/// @brief Strip field padding and a terminal carriage return on CRLF files.
-/// @param value Untrimmed line or field.
-/// @return Borrowed text without edge whitespace.
-Text trim(Text value) {
-    const auto start = value.find_first_not_of(" \t\r");
-    return start == Text::npos ? Text{}
-                               : value.substr(start, value.find_last_not_of(" \t\r") - start + 1);
+/// @brief Report a rejected file with its path and, when known, its line.
+/// @param path Source file.
+/// @param error First fault found by the library reader.
+[[noreturn]] void reject(const std::filesystem::path& path, const io::ParseError& error) {
+    fail(2,
+         path.string() + (error.line ? ":" + std::to_string(error.line) : "") + " " + error.reason);
 }
 
-/// @brief Consume one unquoted column without accepting empty or surplus cells.
-struct Row {
-    Text rest;         ///< Unparsed cells including separators.
-    std::string where; ///< Source path and line number.
-
-    /// @return Next nonempty column.
-    Text take() {
-        const auto comma = rest.find(',');
-        const auto value = trim(rest.substr(0, comma));
-        if (value.empty() || (comma != Text::npos && comma + 1 == rest.size()))
-            fail(2, where + "missing CSV field");
-        rest = comma == Text::npos ? Text{} : rest.substr(comma + 1);
-        return value;
-    }
-
-    /// @return Finite SI value under a fixed decimal locale.
-    double number() {
-        const auto cell = take();
-        std::istringstream in{std::string(cell)};
-        in.imbue(std::locale::classic());
-        double value{};
-        if (!(in >> value) || !in.eof() || !std::isfinite(value) ||
-            (value == 0. &&
-             cell.substr(0, cell.find_first_of("Ee")).find_first_of("123456789") != Text::npos))
-            fail(2, where + "invalid Cartesian value");
-        return value;
-    }
-};
-
-/// @brief Upper triangle of a Cartesian position covariance in square meters.
-constexpr Text position_columns = "xx_m2,xy_m2,xz_m2,yy_m2,yz_m2,zz_m2";
-/// @brief Dimension order is X,Y,Z,VX,VY,VZ, with one-based indices.
-constexpr Text full_columns = "c11,c21,c22,c31,c32,c33,c41,c42,c43,c44,c51,c52,c53,c54,c55,"
-                              "c61,c62,c63,c64,c65,c66";
-
-/// @brief Read exactly the supplied symmetric covariance without padding the position block.
-/// @param[in,out] row Unconsumed covariance columns.
-/// @param full True for the 21 lower-triangle entries of a full state covariance.
-/// @return Position or full-state matrix in Cartesian SI units.
-CartesianCovariance covariance(Row& row, bool full) {
-    if (full) {
-        Covariance6 matrix{};
-        for (unsigned i = 0; i < 6; ++i)
-            for (unsigned j = 0; j <= i; ++j)
-                matrix[i][j] = matrix[j][i] = row.number();
-        return matrix;
-    }
-    Covariance3 matrix{};
-    for (unsigned i = 0; i < 3; ++i)
-        for (unsigned j = i; j < 3; ++j)
-            matrix[i][j] = matrix[j][i] = row.number();
-    return matrix;
-}
-
-/// @brief Read one continuous track or an independently timed covariance series.
-/// @param path File name for line-specific errors.
-/// @param data Original CSV bytes.
-/// @param frame Common inertial axes of states and Cartesian covariance.
-/// @param sidecar Expect time and covariance columns only.
-/// @param[out] relative True for elapsed seconds from a shared origin.
-/// @return Ordered SI samples with their interpolation profile.
-tr::NativeSegment csv(const std::filesystem::path& path, Text data, ReferenceFrame frame,
-                      bool sidecar, bool& relative) {
-    tr::NativeSegment segment;
-    segment.frame = frame;
-    Text clock, uncertainty;
-    std::optional<Instant> previous;
-    for (unsigned line = 1; !data.empty(); ++line) {
-        const auto end = data.find('\n');
-        const auto text = trim(data.substr(0, end));
-        data = end == Text::npos ? Text{} : data.substr(end + 1);
-        if (text.empty() || text.starts_with('#')) continue;
-        Row row{text, path.string() + ":" + std::to_string(line) + " "};
-        if (clock.empty()) {
-            clock = row.take();
-            if (clock != "t_s" && clock != "tai_ns" && clock != "utc")
-                fail(2, row.where + "expected t_s, tai_ns or utc as first column");
-            relative = clock == "t_s";
-            if (!sidecar) {
-                if (row.take() != "x_m" || row.take() != "y_m" || row.take() != "z_m")
-                    fail(2, row.where + "expected x_m,y_m,z_m");
-                segment.profile = tr::Profile::linear;
-                if (!row.rest.empty()) {
-                    if (row.take() != "vx_mps" || row.take() != "vy_mps" || row.take() != "vz_mps")
-                        fail(2, row.where + "expected vx_mps,vy_mps,vz_mps");
-                    // A velocity column supplies a derivative without declaring an interpolator.
-                    segment.profile = tr::Profile::unspecified;
-                }
-            }
-            uncertainty = row.rest;
-            if ((sidecar || !uncertainty.empty()) && uncertainty != full_columns &&
-                uncertainty != position_columns)
-                fail(2,
-                     row.where + "expected six position covariance or 21 lower triangle columns");
-            continue;
-        }
-        const auto t = epoch(clock, row.take(), row.where);
-        if (previous && t <= *previous) fail(2, row.where + "epochs must increase strictly");
-        previous = t;
-        if (!sidecar) {
-            CartesianState state{};
-            for (auto& x : state.position_m)
-                x = row.number();
-            if (segment.profile == tr::Profile::unspecified)
-                for (auto& x : state.velocity_mps)
-                    x = row.number();
-            segment.samples.push_back({t, state});
-        }
-        if (!uncertainty.empty())
-            segment.covariances.push_back({t, frame, covariance(row, uncertainty == full_columns)});
-        if (!row.rest.empty()) fail(2, row.where + "unexpected CSV columns");
-    }
-    if (!previous || (!sidecar && segment.samples.size() < 2))
-        fail(2,
-             path.string() + (sidecar ? " needs covariance data" : " needs at least two states"));
-    return segment;
+/// @brief Bind a decoded orbit message to the identity and limits used by the commands.
+/// @param decoded Library result with SI states and TAI epochs.
+/// @return Product owning the native trajectory.
+Product from_ocm(io::Ocm decoded) {
+    Product product;
+    product.id = decoded.trajectory.object_id;
+    product.frame = decoded.frame;
+    product.identity = {ProductFormat::ocm,
+                        product.id,
+                        decoded.trajectory.producer,
+                        std::move(decoded.catalog),
+                        std::move(decoded.international_designator),
+                        std::move(decoded.object_name)};
+    product.od_epoch = decoded.od_epoch;
+    product.first = decoded.first;
+    product.last = decoded.last;
+    product.data = std::move(decoded.trajectory);
+    return product;
 }
 
 /// @brief Borrow the original source with no physical position or velocity error allowance.
@@ -256,9 +125,11 @@ std::size_t knots(const Product& input) {
 /// @param object Resolved ephemeris frame and covariance path.
 /// @param contents Unmodified covariance CSV bytes.
 void attach(Product& product, const Object& object, const std::string& contents) {
-    bool relative{};
-    auto rows = csv(*object.covariance, contents, *object.frame, true, relative).covariances;
-    if (relative != product.relative) fail(2, "ephemeris and covariance time origins differ");
+    auto decoded = io::parse_csv_covariance(contents, *object.frame, offsets);
+    if (!decoded) reject(*object.covariance, decoded.error());
+    auto& rows = decoded->rows;
+    if (decoded->elapsed != product.relative)
+        fail(2, "ephemeris and covariance time origins differ");
     if (auto* native = std::get_if<tr::NativeProduct>(&product.data)) {
         if (product.identity.format == ProductFormat::ocm &&
             (native->segments.size() != 1 || !native->segments.front().covariances.empty()))
@@ -319,20 +190,6 @@ std::optional<std::chrono::seconds> utc_offset(io::Utc label) {
     return (next - 1)->tai_minus_utc;
 }
 
-Instant ocm_epoch(Instant zero, std::string_view tag) {
-    if (tag.find('T') != Text::npos) return absolute_utc(tag);
-    if (tag.starts_with('+')) {
-        tag.remove_prefix(1);
-        if (tag.starts_with('-')) fail(2, "invalid OCM timestamp");
-    }
-    const auto elapsed = epoch("t_s", tag, "OCM ").tai_ns;
-    // EPOCH_TZERO is within the UTC table and always after the TAI origin.
-    if (elapsed > std::numeric_limits<std::int64_t>::max() - zero.tai_ns) fail(2, utc_error);
-    const Instant result{zero.tai_ns + elapsed};
-    if (!utc(result)) fail(2, utc_error);
-    return result;
-}
-
 Product read_product(Object& object, std::string fallback) {
     const auto raw = json::bytes(object.ephemeris);
     auto identity = "nominal-interpolant/v1:" + digest::hex(digest::sha256(raw));
@@ -341,11 +198,9 @@ Product read_product(Object& object, std::string fallback) {
     const auto first = Text(raw).substr(start);
     Product product;
     if (first.starts_with("CCSDS_OCM_VERS")) {
-        try {
-            product = read_ocm(first);
-        } catch (const Diagnostic& d) {
-            fail(d.code, object.ephemeris.string() + ":" + d.message);
-        }
+        auto decoded = io::parse_ocm_kvn(first, offsets);
+        if (!decoded) reject(object.ephemeris, decoded.error());
+        product = from_ocm(std::move(*decoded));
         if (object.frame && *object.frame != product.frame)
             fail(2, object.ephemeris.string() + " inconsistent OCM reference frame");
         object.frame = product.frame;
@@ -375,8 +230,10 @@ Product read_product(Object& object, std::string fallback) {
         if (!object.frame) object.frame = ReferenceFrame::gcrf;
         auto& native = std::get<tr::NativeProduct>(product.data);
         native.object_id = object.id;
-        const auto& segment = native.segments.emplace_back(
-            csv(object.ephemeris, raw, *object.frame, false, product.relative));
+        auto decoded = io::parse_csv_trajectory(raw, *object.frame, offsets);
+        if (!decoded) reject(object.ephemeris, decoded.error());
+        product.relative = decoded->elapsed;
+        const auto& segment = native.segments.emplace_back(std::move(decoded->segment));
         product.first = segment.samples.front().epoch;
         product.last = segment.samples.back().epoch;
     }

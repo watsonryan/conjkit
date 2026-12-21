@@ -51,7 +51,8 @@ foreach(component IN ITEMS
     encounter ephemeris ephemeris_pc evidence fleet foster ground history index
     io manifest methods orbital_fleet orbital_shards orbital_rescreen orbital_sampling pc rates refine
     rescreen sampling scaling schedule screen sequence shards
-    conditional uncertainty elrod hall sdmc simulation multistep trajectory oem_trajectory study probability screening)
+    conditional uncertainty elrod hall sdmc simulation multistep trajectory oem_trajectory trajectory_readers
+    study probability screening)
   if(EXPECT_FLIGHT AND TARGET conjkit::${component})
     message(FATAL_ERROR "Unexpected ground library ${component} in reporting installation")
   elseif(NOT EXPECT_FLIGHT AND NOT TARGET conjkit::${component})
@@ -76,4 +77,9 @@ if(NOT EXPECT_FLIGHT)
   add_executable(installed_conditional ../conditional.cpp)
   target_link_libraries(installed_conditional PRIVATE conjkit::conditional conjkit::io)
   add_test(NAME installed.conditional COMMAND installed_conditional)
+
+  add_executable(installed_readers ../readers.cpp)
+  target_link_libraries(installed_readers PRIVATE conjkit::trajectory_readers)
+  add_test(NAME installed.readers COMMAND installed_readers
+           "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tracss/tracks/001.ocm")
 endif()

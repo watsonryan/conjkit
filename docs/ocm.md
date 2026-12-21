@@ -23,6 +23,19 @@ The usable interval runs from 1 to 9 s after `EPOCH_TZERO`. The minimum
 separation is 30 m at 5 s. With independent object errors and a 5 m combined
 hard-body radius, the local disk Pc is about 0.00169977.
 
+From C++, link `conjkit::trajectory_readers` and include
+`<conjkit/io/readers.hpp>`. The command-line tool uses the same reader.
+
+```cpp
+auto message = conjkit::io::parse_ocm_kvn(bytes, table);
+if (!message) report(message.error().line, message.error().reason);
+```
+
+Supply your own `io::OffsetTable` of UTC offsets. A successful read holds
+SI states and covariances with TAI epochs in `message->trajectory`. Bind it
+to a `trajectory::NativeSource` for `trajectory::normalize_mixed`. The usable
+limits are in `first` and `last`.
+
 ## Supported data
 
 - Use `TIME_SYSTEM = UTC` and an absolute `EPOCH_TZERO`. Epochs in the histories,
