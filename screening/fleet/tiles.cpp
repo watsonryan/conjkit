@@ -5,8 +5,8 @@
  */
 #include <conjkit/tiles.hpp>
 #include "orbital_inventory.hpp"
-#include "../refinement/relative_cubic.hpp"
-#include "../../io/src/trajectory_index.hpp"
+#include "screening/refinement/relative_cubic.hpp"
+#include "io/src/trajectory_index.hpp"
 
 #include <algorithm>
 #include <cfenv>

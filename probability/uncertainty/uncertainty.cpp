@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include <conjkit/uncertainty.hpp>
-#include "../../screening/encounter/encounter_density.hpp"
+#include "screening/encounter/encounter_density.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -18,7 +18,7 @@ namespace {
 /// @param second Sensitivity on the column axis.
 /// @return Residual covariance entry, rounded after cancellation.
 double residual(double covariance, double sigma, double first, double second) noexcept {
-    using encounter::detail::Wide;
+    using numerics::Wide;
     return (Wide{covariance} - (Wide{sigma} * first) * (Wide{sigma} * second)).hi;
 }
 
@@ -62,8 +62,8 @@ Matrix6 pack(const rates::Gaussian& state) noexcept {
 /// @param a Covariance, potentially including exact deterministic directions.
 /// @return True when all pivots are resolved positive or exact zero with a zero column.
 template <std::size_t N> bool semidefinite(const std::array<std::array<double, N>, N>& a) noexcept {
-    using encounter::detail::Wide;
-    encounter::detail::Matrix<N> w{};
+    using numerics::Wide;
+    numerics::Matrix<N> w{};
     std::array<double, N> scales{};
     for (std::size_t i = 0; i < N; ++i) {
         if (!(a[i][i] >= 0 && std::isfinite(a[i][i]))) return false;
@@ -155,7 +155,7 @@ double distance(Block c, std::array<double, 2> m) noexcept {
 /// @param plane Plane for the combined nominal pair.
 /// @return First, mixed and second projected variances.
 Block projected(const Covariance3& c, const encounter::Prepared& plane) noexcept {
-    using encounter::detail::Wide;
+    using numerics::Wide;
     auto entry = [&](const Vec3& x, const Vec3& y) {
         Wide v{};
         for (unsigned i = 0; i < 3; ++i)
@@ -371,7 +371,7 @@ namespace {
 /// @return Validated Gaussian of the relative Cartesian state.
 std::expected<rates::Gaussian, Failure>
 combine(const rates::Gaussian& primary, const rates::Gaussian& secondary, const Matrix6& x,
-        const encounter::detail::Matrix<6>* density = nullptr) noexcept {
+        const numerics::Matrix<6>* density = nullptr) noexcept {
     auto a = pack(primary), b = pack(secondary);
     std::array<std::array<double, 12>, 12> joint{};
     for (unsigned i = 0; i < 6; ++i)
@@ -381,7 +381,7 @@ combine(const rates::Gaussian& primary, const rates::Gaussian& secondary, const 
             joint[i][j + 6] = joint[j + 6][i] = x[i][j];
         }
     if (!semidefinite(joint)) return std::unexpected(Error::covariance);
-    using encounter::detail::Wide;
+    using numerics::Wide;
     Matrix6 combined{};
     for (unsigned i = 0; i < 6; ++i)
         for (unsigned j = 0; j <= i; ++j) {
@@ -423,8 +423,8 @@ std::expected<DensityStudy, Failure> dcp(const State& a, const State& b, encount
         cross_covariance(pack(a.distribution), pack(b.distribution), first, second, rho);
     if (!cross) return std::unexpected(cross.error());
     auto baseline = relative(a.distribution, b.distribution, encounter::Independent{});
-    using encounter::detail::Wide;
-    encounter::detail::Matrix<6> density{};
+    using numerics::Wide;
+    numerics::Matrix<6> density{};
     for (unsigned i = 0; i < 6; ++i)
         for (unsigned j = 0; j < 6; ++j)
             density[i][j] = (Wide{first.sigma} * first.sensitivity[i]) *

@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include <conjkit/ephemeris.hpp>
-#include "../../io/src/ephemeris_profile.hpp"
+#include "io/src/ephemeris_profile.hpp"
 
 #include <cmath>
 

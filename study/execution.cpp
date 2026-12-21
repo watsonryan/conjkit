@@ -5,7 +5,7 @@
  */
 #include "prepared.hpp"
 #include "operations.hpp"
-#include "../screening/fleet/visit_support.hpp"
+#include "screening/fleet/visit_support.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>

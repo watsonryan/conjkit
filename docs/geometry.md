@@ -87,7 +87,7 @@ much smaller than the other. The residual cross term stays in the plane.
 If the eigenvalue gap is unresolved the initial axes are retained. Axis
 order and signs are local to the result.
 
-The [arithmetic](../core/encounter_arithmetic.hpp) retains a binary64 leading
+The [arithmetic](../core/numerics/compensated.hpp) retains a binary64 leading
 value and a residual through the state differences, RTN rotations,
 factorization, projection and alignment. It relies on round-to-nearest
 and explicit fused product residuals. The exponent range stays binary64.

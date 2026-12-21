@@ -16,19 +16,19 @@
 namespace conjkit::pair_screen::detail {
 /// @brief One nominal minimum. The epoch is rounded only for display.
 struct Closest {
-    Instant tca{};                     ///< Nearest integer nanosecond.
-    double miss_m{};                   ///< Norm of secondary minus primary position in meters.
-    double speed_mps{};                ///< Relative speed along the interpolants.
-    Vec3 position{};                   ///< Relative displacement in the input axes, in meters.
-    Vec3 velocity{};                   ///< Relative velocity in meters per second.
-    std::optional<Vec3> rtn_m;         ///< Relative position in the primary RTN frame, if defined.
-    encounter::detail::Wide squared{}; ///< Retain low bits when comparing nearly equal ranges.
+    Instant tca{};             ///< Nearest integer nanosecond.
+    double miss_m{};           ///< Norm of secondary minus primary position in meters.
+    double speed_mps{};        ///< Relative speed along the interpolants.
+    Vec3 position{};           ///< Relative displacement in the input axes, in meters.
+    Vec3 velocity{};           ///< Relative velocity in meters per second.
+    std::optional<Vec3> rtn_m; ///< Relative position in the primary RTN frame, if defined.
+    numerics::Wide squared{};  ///< Retain low bits when comparing nearly equal ranges.
 };
 
 namespace closest_detail {
-using encounter::detail::inner;
-using encounter::detail::Row;
-using encounter::detail::Wide;
+using numerics::inner;
+using numerics::Row;
+using numerics::Wide;
 
 /// @brief Relative Bernstein positions and their physical velocities on the same domain.
 struct Curve {

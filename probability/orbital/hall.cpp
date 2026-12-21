@@ -135,8 +135,8 @@ std::optional<double> alternative(const Local& point, double radius, rates::Cond
                                   std::optional<pc::CovarianceAudit>& audit) noexcept {
     const auto& g = point.value.state;
     const auto r = g.mean.position_m;
-    const auto v =
-        minus(g.mean.velocity_mps, map(g.velocity_position_m2ps, map(point.weight.precision, r)));
+    const auto v = difference(g.mean.velocity_mps,
+                              map(g.velocity_position_m2ps, map(point.weight.precision, r)));
     if (!(norm(v) > 0)) return {};
     const auto z = scale(v, 1. / norm(v));
     const auto tangent = cross(z, std::abs(z[0]) < .8 ? Vec3{1, 0, 0} : Vec3{0, 1, 0});

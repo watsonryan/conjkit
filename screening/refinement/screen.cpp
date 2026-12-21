@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/screen.hpp>
+#include "core/numerics/vec3.hpp"
 
 #include <algorithm>
 #include <cfenv>
@@ -32,14 +33,7 @@ bool supported() noexcept {
     return std::fegetround() == FE_TONEAREST && tiny + tiny > tiny;
 }
 
-/**
- * @brief Check all Cartesian components.
- * @param x State or dimensions in SI units.
- * @return True if every component is finite.
- */
-bool finite(const Vec3& x) noexcept {
-    return std::isfinite(x[0]) && std::isfinite(x[1]) && std::isfinite(x[2]);
-}
+using numerics::finite;
 
 /**
  * @brief Validate volume dimensions and expand a sphere to equal semi-axes.

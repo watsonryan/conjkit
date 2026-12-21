@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include "reporting/subcase.hpp"
-#include "../examples/ground_cases.hpp"
+#include "examples/ground_cases.hpp"
 #include <conjkit/elrod.hpp>
 #include <conjkit/ephemeris_pc.hpp>
 #include <conjkit/foster.hpp>

@@ -5,7 +5,7 @@
  */
 #include <conjkit/index.hpp>
 
-#include "../refinement/relative_cubic.hpp"
+#include "screening/refinement/relative_cubic.hpp"
 
 #include <algorithm>
 #include <cfenv>

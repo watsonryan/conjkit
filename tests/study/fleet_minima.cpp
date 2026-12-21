@@ -3,8 +3,8 @@
  * @brief Verify all nominal minima, including repeated encounters within one screening visit.
  * @author Watson
  */
-#include "../reporting/check.hpp"
-#include "../../study/local_minima.hpp"
+#include "reporting/check.hpp"
+#include "study/local_minima.hpp"
 
 #include <cmath>
 

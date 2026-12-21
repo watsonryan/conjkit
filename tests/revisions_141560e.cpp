@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include <conjkit/io/trajectory.hpp>
-#include "../examples/ground_cases.hpp"
+#include "examples/ground_cases.hpp"
 #include "reporting/subcase.hpp"
 #include <fstream>
 #include <iterator>

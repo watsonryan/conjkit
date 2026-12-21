@@ -5,7 +5,7 @@
  */
 #pragma once
 #include <conjkit/io/trajectory.hpp>
-#include "../../trajectory/normalization.hpp"
+#include "trajectory/normalization.hpp"
 #include <string_view>
 
 /// @brief Internal trajectory support shared by host screeners.

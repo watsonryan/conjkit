@@ -3,7 +3,7 @@
  * @brief Host product parser regression and rejection cases.
  * @author Watson
  */
-#include "../../tests/reporting/fail_fast.hpp"
+#include "reporting/fail_fast.hpp"
 #include <conjkit/io/products.hpp>
 
 using namespace conjkit;

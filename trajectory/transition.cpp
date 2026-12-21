@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include "transition_checks.hpp"
-#include "../core/interval_bounds.hpp"
+#include "core/numerics/interval_bounds.hpp"
 #include <bit>
 #include <algorithm>
 #include <cmath>

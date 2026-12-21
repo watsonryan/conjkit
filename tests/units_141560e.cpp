@@ -3,7 +3,7 @@
  * @brief Test exact knot linkage and explicitly bounded independent estimates in ground replay.
  * @author Watson
  */
-#include "../examples/ground_cases.hpp"
+#include "examples/ground_cases.hpp"
 #include "reporting/check.hpp"
 
 #include <cmath>

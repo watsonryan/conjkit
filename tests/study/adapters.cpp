@@ -3,7 +3,7 @@
  * @brief Compare named native study requests with direct kernel calls on fixed synthetic cases.
  * @author Watson
  */
-#include "../reporting/subcase.hpp"
+#include "reporting/subcase.hpp"
 #include <conjkit/adapters.hpp>
 #include <conjkit/study.hpp>
 #include <array>

@@ -3,7 +3,7 @@
  * @brief Run a supplied campaign across the TAI epoch with no UTC schedule or serialized product.
  * @author Watson
  */
-#include "../reporting/check.hpp"
+#include "reporting/check.hpp"
 #include <conjkit/study.hpp>
 #include <cmath>
 #include <type_traits>

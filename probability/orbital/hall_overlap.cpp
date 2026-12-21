@@ -145,8 +145,8 @@ std::expected<Pair, Error> initialize(const Encounter& e, rates::Conditioning po
     }
     if (ephemeris) return p;
     p.period = turn / std::max(p.orbits[0].epoch.values[0], p.orbits[1].epoch.values[0]);
-    const auto r = minus(e.secondary.position_m, e.primary.position_m);
-    const auto v = minus(e.secondary.velocity_mps, e.primary.velocity_mps);
+    const auto r = difference(e.secondary.position_m, e.primary.position_m);
+    const auto v = difference(e.secondary.velocity_mps, e.primary.velocity_mps);
     Map relative{};
     for (int i = 0; i < 6; ++i)
         for (int j = 0; j < 12; ++j)
@@ -161,7 +161,7 @@ std::expected<Pair, Error> initialize(const Encounter& e, rates::Conditioning po
         p.linear_width = 1. / std::sqrt(frequency2);
     } else
         p.linear_width = p.period / 16.;
-    const auto miss = minus(r, scale(v, -p.linear_time));
+    const auto miss = difference(r, scale(v, -p.linear_time));
     p.linear_q = dot(miss, map(m->precision, miss)) + m->log_det;
     if (!std::isfinite(p.linear_q) || !std::isfinite(p.linear_width))
         return std::unexpected(Error::numerical_range);
@@ -295,16 +295,16 @@ precision_adjustment(const Pair& p, const std::array<rates::PositionBasis, 2>& b
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
             sum[i][j] = first[i][j] + second[i][j];
-    const auto spectrum = encounter::detail::symmetric_eigen(sum);
+    const auto spectrum = numerics::symmetric_eigen(sum);
     if (!spectrum) return std::unexpected(Error::numerical_range);
-    const auto center = minus(primary, scale(displacement, -1.));
+    const auto center = difference(primary, scale(displacement, -1.));
     Vec3 delta{};
     for (int k = 0; k < 3; ++k) {
         if (spectrum->values[k] >= floor) continue;
         ++p.diagnostics.precision_clipped;
         const auto& axis = spectrum->axes[k];
         const double size = (spectrum->values[k] / floor - 1.) * dot(axis, center);
-        delta = minus(delta, scale(axis, -size));
+        delta = difference(delta, scale(axis, -size));
     }
     // The first six relative Jacobian columns carry a minus sign.
     adjustment[0] = map(first, delta);
@@ -402,7 +402,7 @@ std::expected<Local, Error> local(const Pair& p, double t, unsigned limit, bool 
             return std::unexpected(Error::numerical_range);
         Row update{};
         for (int j = 0; j < 12; ++j) {
-            const auto multiplier = minus(w, scale(adjustment[j / 6], -1.));
+            const auto multiplier = difference(w, scale(adjustment[j / 6], -1.));
             update[j] = -dot({d[0][j], d[1][j], d[2][j]}, multiplier) - shift[j];
         }
         const double residual = inner(update, update);

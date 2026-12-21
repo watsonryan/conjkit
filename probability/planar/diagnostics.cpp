@@ -4,7 +4,8 @@
  * @author Watson
  */
 #include <conjkit/diagnostics.hpp>
-#include "../../core/encounter_arithmetic.hpp"
+#include "core/numerics/compensated.hpp"
+#include "core/numerics/vec3.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -12,15 +13,11 @@
 
 namespace conjkit::diagnostics {
 namespace {
-using namespace encounter::detail;
+using namespace numerics;
 /// @brief Degrees per radian.
 constexpr double degrees = 180. / std::numbers::pi;
-/// @brief Euclidean norm of an inertial vector.
-/// @param v Three Cartesian components.
-/// @return Vector length.
-double length(const Vec3& v) noexcept {
-    return std::hypot(v[0], v[1], v[2]);
-}
+using numerics::norm;
+
 /// @brief Convert a binary64 vector to compensated components.
 /// @param v Three input components.
 /// @return Expanded vector.
@@ -103,7 +100,7 @@ std::expected<Circle, Failure> circle(const encounter::Object& primary,
     directions(out);
     const auto& [r, v] = primary.state;
     const auto& u = secondary.state.velocity_mps;
-    const double nr = length(r), nv = length(v), nu = length(u);
+    const double nr = norm(r), nv = norm(v), nu = norm(u);
     if (!std::isnormal(nr) || !std::isnormal(nv))
         return std::unexpected(encounter::Error::undefined_rtn);
     const auto R = normalized(expanded(r), nr), V = normalized(expanded(v), nv);

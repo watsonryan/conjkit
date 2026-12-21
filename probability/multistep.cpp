@@ -4,9 +4,9 @@
  * @author Watson
  */
 #include <conjkit/multistep.hpp>
-#include "../core/state_covariance.hpp"
-#include "../core/symmetric_eigen.hpp"
-#include "../screening/encounter/encounter_density.hpp"
+#include "core/numerics/state_covariance.hpp"
+#include "core/numerics/symmetric_eigen.hpp"
+#include "screening/encounter/encounter_density.hpp"
 #include <cmath>
 #include <algorithm>
 #include <numeric>
@@ -41,7 +41,7 @@ bool semidefinite(const hall::Encounter& e, const hall::Matrix6& cross) noexcept
     for (unsigned i = 0; i < joint.size(); ++i)
         if (joint[i][i] == 0. && std::ranges::any_of(joint[i], [](double x) { return x != 0.; }))
             return false;
-    const auto spectrum = encounter::detail::symmetric_eigen(joint);
+    const auto spectrum = numerics::symmetric_eigen(joint);
     return spectrum && spectrum->values.front() >= 0.;
 }
 
@@ -80,7 +80,7 @@ bool finite(const CartesianState& state) {
 /// @return Inertial covariance, or no value for undefined axes or an unusable matrix.
 std::optional<hall::Matrix6> inertial(const CartesianState& state,
                                       const hall::Matrix6& rtn) noexcept {
-    using namespace encounter::detail;
+    using namespace numerics;
     const auto basis = frozen_rotation(state.position_m, state.velocity_mps, FrozenFrame::rsw);
     if (!basis) return {};
     // An explicit zero velocity row is a valid deterministic component in its source axes.
@@ -162,9 +162,9 @@ inertial_driver(const CartesianState& state, const uncertainty::StateDriver& dri
     auto result = driver;
     for (unsigned offset : {0u, 3u}) {
         const auto& v = driver.sensitivity;
-        const encounter::detail::Row<3> original{v[offset], v[offset + 1], v[offset + 2]};
+        const numerics::Row<3> original{v[offset], v[offset + 1], v[offset + 2]};
         for (unsigned j = 0; j < 3; ++j) {
-            const auto x = encounter::detail::inner((*rotation)[j], original);
+            const auto x = numerics::inner((*rotation)[j], original);
             if (!std::isfinite(x.hi)) return std::unexpected(Error::invalid_study);
             result.sensitivity[offset + j] = x.hi;
         }

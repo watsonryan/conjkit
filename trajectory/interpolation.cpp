@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include "normalization.hpp"
-#include "../core/relative_roundoff.hpp"
+#include "core/numerics/relative_roundoff.hpp"
 
 namespace conjkit::trajectory::detail {
 using relative_roundoff::infinity;

@@ -5,8 +5,8 @@
  */
 #include <conjkit/sdmc.hpp>
 
-#include "../../core/symmetric_eigen.hpp"
-#include "../orbital/hall_orbit.hpp"
+#include "core/numerics/symmetric_eigen.hpp"
+#include "probability/orbital/hall_orbit.hpp"
 #include "sdmc_search.hpp"
 
 namespace conjkit::sdmc {
@@ -252,7 +252,7 @@ std::expected<Trial, Error> compute(const Study& study, std::uint64_t index,
             std::array<double, 6> residual{};
             for (unsigned j = 0; j < 6; ++j) {
                 const double delta = (j < 3 ? state.position_m : state.velocity_mps)[j % 3];
-                const auto sum = encounter::detail::two_sum(mean->values[j], delta);
+                const auto sum = numerics::two_sum(mean->values[j], delta);
                 if (!std::isfinite(sum.hi) || !std::isfinite(sum.lo))
                     return std::unexpected(Error::numerical_range);
                 orbit.values[j] = sum.hi;
@@ -339,10 +339,9 @@ std::expected<Matrix6, Error> element_map(Study& study, unsigned body) noexcept 
 /// @param[in,out] jac Cartesian-to-element Jacobian, reduced to the active column span.
 /// @param source Cartesian covariance with one or more exactly zero rows.
 /// @return Orthogonal row transformation applied to the Jacobian.
-encounter::detail::Matrix<6> reduce_active(encounter::detail::Matrix<6>& jac,
-                                           const Matrix6& source) noexcept {
-    using namespace encounter::detail;
-    encounter::detail::Matrix<6> rotation{};
+numerics::Matrix<6> reduce_active(numerics::Matrix<6>& jac, const Matrix6& source) noexcept {
+    using namespace numerics;
+    numerics::Matrix<6> rotation{};
     for (unsigned i = 0; i < 6; ++i)
         rotation[i][i] = 1.;
     if (std::ranges::find(source, std::array<double, 6>{}) == source.end()) return rotation;
@@ -372,10 +371,10 @@ encounter::detail::Matrix<6> reduce_active(encounter::detail::Matrix<6>& jac,
 /// @param jac Cartesian-to-element Jacobian.
 /// @param source Symmetric state covariance in SI units.
 /// @return Element variances and axes or an input or numerical error.
-std::expected<encounter::detail::Spectrum<6>, Error>
-element_spectrum(const Matrix6& jac, const Matrix6& source) noexcept {
-    using encounter::detail::Wide;
-    encounter::detail::Matrix<6> map{}, left{}, result{};
+std::expected<numerics::Spectrum<6>, Error> element_spectrum(const Matrix6& jac,
+                                                             const Matrix6& source) noexcept {
+    using numerics::Wide;
+    numerics::Matrix<6> map{}, left{}, result{};
     for (unsigned i = 0; i < 6; ++i)
         for (unsigned j = 0; j < 6; ++j) {
             if (!std::isfinite(source[i][j]) || source[i][j] != source[j][i])
@@ -394,7 +393,7 @@ element_spectrum(const Matrix6& jac, const Matrix6& source) noexcept {
                 value = value + left[i][k] * map[j][k];
             result[i][j] = result[j][i] = value;
         }
-    auto basis = encounter::detail::symmetric_eigen(result);
+    auto basis = numerics::symmetric_eigen(result);
     if (!basis) return std::unexpected(Error::numerical_range);
     for (auto& axis : basis->axes) {
         const auto row = axis;

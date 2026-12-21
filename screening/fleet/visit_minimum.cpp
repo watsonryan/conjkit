@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include <conjkit/orbital_fleet.hpp>
-#include "../../core/interval_bounds.hpp"
+#include "core/numerics/interval_bounds.hpp"
 #include <algorithm>
 #include <cmath>
 

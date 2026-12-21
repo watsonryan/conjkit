@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include <conjkit/elrod.hpp>
-#include "../../core/encounter_arithmetic.hpp"
+#include "core/numerics/compensated.hpp"
 #include "normal_interval.hpp"
 #include <algorithm>
 #include <cmath>
@@ -12,7 +12,7 @@
 
 namespace conjkit::pc {
 namespace {
-using encounter::detail::Wide;
+using numerics::Wide;
 
 /// @brief Cholesky entries and miss geometry expressed in standard deviations.
 struct Conditional {
@@ -73,8 +73,8 @@ std::expected<ElrodEstimate, Error> elrod(Plane p, double radius_m, ElrodOptions
     const auto det = determinant(p, scale);
     const double miss = std::hypot(mx, my);
     if (!std::isfinite(miss)) return std::unexpected(Error::numerical_range);
-    const auto direction = miss > 0 ? encounter::detail::normalized({mx, my, 0.}, miss)
-                                    : encounter::detail::Row<3>{1., 0., 0.};
+    const auto direction =
+        miss > 0 ? numerics::normalized({mx, my, 0.}, miss) : numerics::Row<3>{1., 0., 0.};
     const auto c = direction[0], s = direction[1];
     const Wide x = p.xx_m2 / scale, y = p.yy_m2 / scale, cross = p.xy_m2 / scale;
     const Wide across = s * s * x + c * c * y - 2. * s * c * cross;

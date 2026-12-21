@@ -5,7 +5,8 @@
  */
 #include <conjkit/encounter.hpp>
 #include "encounter_density.hpp"
-#include "../../core/frozen_rotation.hpp"
+#include "core/numerics/frozen_rotation.hpp"
+#include "core/numerics/vec3.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -14,31 +15,14 @@
 namespace conjkit::encounter {
 namespace {
 using namespace detail;
+using namespace numerics;
 /// @brief Normalized Cholesky pivot floor and RTN orthogonality tolerance for binary64.
 constexpr double resolution = 64 * std::numeric_limits<double>::epsilon();
 
-/// @brief Check that all three vector components are finite.
-/// @param v Input components.
-/// @return True if every component is finite.
-bool finite(const Vec3& v) noexcept {
-    return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
-}
-
-/// @brief Compute the Euclidean norm using a scaled hypotenuse.
-/// @param a Cartesian vector.
-/// @return Length in the input units.
-double norm(const Vec3& a) noexcept {
-    // Fix the order of operations across standard libraries. Scaling by a
-    // power of two preserves the significand and keeps the largest square
-    // in [1,4). A rounded speed can change an inclusive eligibility check.
-    const double largest = std::max({std::abs(a[0]), std::abs(a[1]), std::abs(a[2])});
-    if (largest == 0 || !std::isfinite(largest)) return largest;
-    const int exponent = std::ilogb(largest);
-    const double x = std::scalbn(a[0], -exponent);
-    const double y = std::scalbn(a[1], -exponent);
-    const double z = std::scalbn(a[2], -exponent);
-    return std::scalbn(std::sqrt((x * x + y * y) + z * z), exponent);
-}
+using numerics::difference;
+using numerics::dot;
+using numerics::finite;
+using numerics::norm;
 
 /// @brief Normalize a vector by its previously checked positive magnitude.
 /// @param v Vector to normalize.
@@ -48,22 +32,6 @@ Vec3 unit(Vec3 v, double length) noexcept {
     for (auto& component : v)
         component /= length;
     return v;
-}
-
-/// @brief Subtract corresponding Cartesian components.
-/// @param a First vector.
-/// @param b Second vector in the same basis.
-/// @return First vector minus the second.
-Vec3 difference(const Vec3& a, const Vec3& b) noexcept {
-    return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
-}
-
-/// @brief Return the scalar product in the common basis.
-/// @param a First vector.
-/// @param b Second vector in the same basis.
-/// @return Sum of pairwise component products.
-double dot(const Vec3& a, const Vec3& b) noexcept {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
 /// @brief Test an N-dimensional covariance by Cholesky after rescaling to unit variances.
@@ -165,7 +133,8 @@ std::expected<Matrix<3>, Error> inertial(const Object& body, bool semidefinite =
 }
 } // namespace
 
-std::expected<detail::Matrix<3>, Error> detail::rtn_rotation(const CartesianState& state) noexcept {
+std::expected<numerics::Matrix<3>, Error>
+detail::rtn_rotation(const CartesianState& state) noexcept {
     const auto& [r, v] = state;
     if (!finite(r) || !finite(v)) return std::unexpected(Error::invalid_state);
     const double radius = norm(r), speed = norm(v);
@@ -404,7 +373,7 @@ std::expected<Prepared, Error> prepare(const Object& a, const Object& b, const D
     if (std::holds_alternative<Independent>(model)) return prepare_joint(a, b, nullptr, limits);
     const auto* paired = std::get_if<CrossCovariance>(&model);
     if (!paired) return std::unexpected(Error::missing_dependence);
-    detail::Matrix<3> cross_block{};
+    numerics::Matrix<3> cross_block{};
     for (unsigned i = 0; i < 3; ++i)
         cross_block[i] = expand(paired->primary_secondary_m2[i]);
     return prepare_joint(a, b, &cross_block, limits);

@@ -5,32 +5,14 @@
  */
 #pragma once
 #include "sdmc_internal.hpp"
+#include "core/numerics/vec3.hpp"
 
 #include <limits>
 
 namespace conjkit::sdmc::detail {
-/// @brief Secondary minus primary vector.
-/// @param b Secondary value.
-/// @param a Primary value.
-/// @return Relative vector.
-inline Vec3 difference(const Vec3& b, const Vec3& a) noexcept {
-    return {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
-}
-
-/// @brief Euclidean norm.
-/// @param v Three components.
-/// @return Vector length.
-inline double norm(const Vec3& v) noexcept {
-    return std::hypot(v[0], v[1], v[2]);
-}
-
-/// @brief Inner product.
-/// @param a Left vector.
-/// @param b Right vector.
-/// @return Scalar product.
-inline double dot(const Vec3& a, const Vec3& b) noexcept {
-    return std::fma(a[0], b[0], std::fma(a[1], b[1], a[2] * b[2]));
-}
+using numerics::difference;
+using numerics::dot;
+using numerics::norm;
 
 /// @brief State at a node of the continuous event search.
 struct Point {

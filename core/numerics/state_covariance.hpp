@@ -11,7 +11,7 @@
 #include <expected>
 #include <optional>
 
-namespace conjkit::encounter::detail {
+namespace conjkit::numerics {
 /// @brief Reason a six-state covariance cannot describe a Cartesian distribution.
 enum class CovarianceFault {
     invalid,         ///< Nonfinite, asymmetric, nonpositive or inconsistent entries.
@@ -76,4 +76,4 @@ inertial_from_rtn(const Matrix6& source, const Matrix<3>& basis,
         if (const auto fault = covariance_fault(*rotated)) return std::unexpected(*fault);
     return *rotated;
 }
-} // namespace conjkit::encounter::detail
+} // namespace conjkit::numerics

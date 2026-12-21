@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/orbital_sampling.hpp>
+#include "core/numerics/vec3.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -18,35 +19,10 @@ constexpr double eps = std::numeric_limits<double>::epsilon();
 /// @brief Full revolution in radians.
 constexpr double turn = 2 * std::numbers::pi;
 
-/// @brief Check the coordinates of a Cartesian vector.
-/// @param a Three real components.
-/// @return True when no component is infinite or NaN.
-bool finite(const Vec3& a) noexcept {
-    return std::isfinite(a[0]) && std::isfinite(a[1]) && std::isfinite(a[2]);
-}
-
-/// @brief Form a Cartesian scalar product.
-/// @param a First vector.
-/// @param b Second vector in the same axes.
-/// @return Dot product in the product of the supplied units.
-double dot(const Vec3& a, const Vec3& b) noexcept {
-    return std::fma(a[0], b[0], std::fma(a[1], b[1], a[2] * b[2]));
-}
-
-/// @brief Measure the Euclidean length.
-/// @param a Cartesian displacement.
-/// @return Length in the input units.
-double norm(const Vec3& a) noexcept {
-    return std::hypot(a[0], a[1], a[2]);
-}
-
-/// @brief Subtract two positions.
-/// @param a First position in meters.
-/// @param b Second position in meters.
-/// @return Displacement from b to a in meters.
-Vec3 difference(const Vec3& a, const Vec3& b) noexcept {
-    return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
-}
+using numerics::difference;
+using numerics::dot;
+using numerics::finite;
+using numerics::norm;
 
 /// @brief Constants for the change in eccentric anomaly from the supplied state.
 struct Orbit {

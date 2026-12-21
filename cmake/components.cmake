@@ -2,6 +2,9 @@
 # @brief Register installed libraries, their headers and their tests from any directory.
 # @author Watson
 
+## @brief Repository root. Private headers are included by their path from this directory.
+cmake_path(SET conjkit_source_root NORMALIZE "${CMAKE_CURRENT_LIST_DIR}/..")
+
 ## @brief Apply strict floating point and configuration flags to one local target.
 function(conjkit_configure_target target)
   set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
@@ -33,6 +36,8 @@ function(conjkit_library name)
   add_library(conjkit::${name} ALIAS conjkit_${name})
   set_target_properties(conjkit_${name} PROPERTIES EXPORT_NAME ${name})
   conjkit_configure_target(conjkit_${name})
+  # A private header is named by its path from the repository root, never through "..".
+  target_include_directories(conjkit_${name} PRIVATE "${conjkit_source_root}")
   if(CONJKIT_UBSAN)
     # Executables linking an instrumented static library need the sanitizer runtime.
     target_link_options(conjkit_${name} INTERFACE -fsanitize=undefined,float-divide-by-zero)
@@ -56,6 +61,9 @@ function(conjkit_test name)
   if(NOT TARGET ${arg_TARGET})
     add_executable(${arg_TARGET} "${arg_SOURCE}")
     target_link_libraries(${arg_TARGET} PRIVATE ${arg_LINKS})
+    # Tests name the harness from tests/ and any private header from the repository root.
+    target_include_directories(${arg_TARGET} PRIVATE
+      "${conjkit_source_root}" "${conjkit_source_root}/tests")
     conjkit_configure_target(${arg_TARGET})
   endif()
   add_test(NAME ${name} COMMAND ${arg_TARGET} ${arg_ARGS})

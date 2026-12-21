@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/credibility.hpp>
+#include "core/numerics/vec3.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -71,37 +72,9 @@ std::expected<double, Error> score(double distance) noexcept {
     return uc;
 }
 
-/**
- * @brief Compute a three-dimensional inner product.
- * @param a First vector.
- * @param b Second vector.
- * @return Scalar product.
- */
-double dot(Vec3 a, Vec3 b) noexcept {
-    return std::fma(a[0], b[0], std::fma(a[1], b[1], a[2] * b[2]));
-}
-
-/**
- * @brief Compute the length of a vector.
- * @param x Cartesian components.
- * @return Euclidean norm.
- */
-double length(Vec3 x) noexcept {
-    return std::hypot(x[0], x[1], x[2]);
-}
-
-/**
- * @brief Add a scaled vector to another vector.
- * @param x Starting vector.
- * @param a Scalar multiplier.
- * @param y Increment direction.
- * @return x plus a times y.
- */
-Vec3 shift(Vec3 x, double a, Vec3 y) noexcept {
-    for (int i = 0; i < 3; ++i)
-        x[i] = std::fma(a, y[i], x[i]);
-    return x;
-}
+using numerics::add;
+using numerics::dot;
+using numerics::norm;
 
 /**
  * @brief Project a vector onto the tangent plane.
@@ -110,7 +83,7 @@ Vec3 shift(Vec3 x, double a, Vec3 y) noexcept {
  * @return Tangential component of x.
  */
 Vec3 tangent(Vec3 x, Vec3 n) noexcept {
-    return shift(x, -dot(x, n), n);
+    return add(x, -dot(x, n), n);
 }
 
 /**
@@ -119,9 +92,9 @@ Vec3 tangent(Vec3 x, Vec3 n) noexcept {
  * @return Unit vector along x.
  */
 Vec3 unit(Vec3 x) noexcept {
-    const double norm = length(x);
+    const double magnitude = norm(x);
     for (auto& v : x)
-        v /= norm;
+        v /= magnitude;
     return x;
 }
 
@@ -197,9 +170,9 @@ struct Quadratic {
      */
     void add(double scale, const Quadratic& other) noexcept {
         value = std::fma(scale, other.value, value);
-        gradient = shift(gradient, scale, other.gradient);
+        gradient = numerics::add(gradient, scale, other.gradient);
         for (int i = 0; i < 3; ++i)
-            matrix[i] = shift(matrix[i], scale, other.matrix[i]);
+            matrix[i] = numerics::add(matrix[i], scale, other.matrix[i]);
     }
 
     /**
@@ -209,18 +182,18 @@ struct Quadratic {
      * @return Numerical lower estimate, including a floating-point allowance.
      */
     double lower(Vec3 n, double width) const noexcept {
-        double eigen = infinity, scale = std::abs(value) + length(gradient);
+        double eigen = infinity, scale = std::abs(value) + norm(gradient);
         for (int i = 0; i < 3; ++i) {
             double bound = matrix[i][i];
             for (int j = 0; j < 3; ++j)
                 if (j != i) bound -= std::abs(matrix[i][j]);
             eigen = std::min(eigen, bound);
-            scale += length(matrix[i]);
+            scale += norm(matrix[i]);
         }
         // For unit n and n+d, n.d = -|d|^2/2. Keep the exact radial
         // component and bound the tangential linear term by Cauchy-Schwarz.
         const auto curvature = std::min(0., eigen - .5 * dot(n, gradient));
-        return value - width * length(tangent(gradient, n)) + width * width * curvature -
+        return value - width * norm(tangent(gradient, n)) + width * width * curvature -
                128 * std::numeric_limits<double>::epsilon() * (1 + scale);
     }
 };
@@ -260,17 +233,17 @@ struct Model {
      * @return Position, radial speed and radial variance terms.
      */
     Terms terms(Vec3 n) const noexcept {
-        const auto z = shift(multiply(sphere, n), -1., offset);
-        const auto velocity_at = shift(velocity, 1., multiply(change, n));
+        const auto z = add(multiply(sphere, n), -1., offset);
+        const auto velocity_at = add(velocity, 1., multiply(change, n));
         const auto variance_at = multiply(residual, n);
-        const auto vg = shift(velocity_at, 1., multiply(transpose(change), n));
+        const auto vg = add(velocity_at, 1., multiply(transpose(change), n));
         auto symmetric = change;
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < i; ++j)
                 symmetric[i][j] = symmetric[j][i] = std::midpoint(change[i][j], change[j][i]);
-        return {{dot(z, z), shift({}, 2., multiply(transpose(sphere), z)), position_metric},
+        return {{dot(z, z), add({}, 2., multiply(transpose(sphere), z)), position_metric},
                 {dot(n, velocity_at), vg, symmetric},
-                {dot(n, variance_at), shift({}, 2., variance_at), residual}};
+                {dot(n, variance_at), add({}, 2., variance_at), residual}};
     }
 };
 
@@ -335,9 +308,9 @@ struct Search {
      */
     void insert(Vec3 a, Vec3 b, Vec3 c) {
         ++best.cells;
-        const auto n = unit(shift(shift(a, 1., b), 1., c));
-        const double width = std::max(
-            {length(shift(n, -1., a)), length(shift(n, -1., b)), length(shift(n, -1., c))});
+        const auto n = unit(add(add(a, 1., b), 1., c));
+        const double width =
+            std::max({norm(add(n, -1., a)), norm(add(n, -1., b)), norm(add(n, -1., c))});
         const auto terms = model.terms(n);
         consider(n, terms);
         if (invalid || (model.deterministic && terms.radial.lower(n, width) > 0)) return;
@@ -369,8 +342,8 @@ struct Search {
             const double t =
                 terms.radial.value > 0 ? terms.radial.value / terms.variance.value : 0.;
             const auto g = tangent(terms.minorant(t).gradient, best.normal);
-            if (!(length(g) > 1e-14)) break;
-            const auto trial = unit(shift(best.normal, -step, unit(g)));
+            if (!(norm(g) > 1e-14)) break;
+            const auto trial = unit(add(best.normal, -step, unit(g)));
             const auto before = best.minimum_squared;
             consider(trial, model.terms(trial));
             if (best.minimum_squared >= before) step *= .5;
@@ -406,9 +379,9 @@ std::expected<Spatial, Error> solve(const std::expected<rates::Flow, rates::Erro
     const auto w = whiten(flow.position_m2);
     const auto loading = product(flow.velocity_position_m2ps, transpose(w));
     model.offset = multiply(w, flow.mean.position_m);
-    model.velocity = shift(flow.mean.velocity_mps, -1., multiply(loading, model.offset));
+    model.velocity = add(flow.mean.velocity_mps, -1., multiply(loading, model.offset));
     for (int i = 0; i < 3; ++i)
-        model.sphere[i] = shift({}, radius, w[i]);
+        model.sphere[i] = add({}, radius, w[i]);
     model.change = product(loading, model.sphere);
     model.position_metric = product(transpose(model.sphere), model.sphere);
     Search search{model};
@@ -430,9 +403,9 @@ std::expected<Spatial, Error> solve(const std::expected<rates::Flow, rates::Erro
         if (search.best.cells > options.max_cells - 4)
             return std::unexpected(Error::no_convergence);
         search.pending.pop();
-        const auto ab = unit(shift(next.a, 1., next.b));
-        const auto bc = unit(shift(next.b, 1., next.c));
-        const auto ca = unit(shift(next.c, 1., next.a));
+        const auto ab = unit(add(next.a, 1., next.b));
+        const auto bc = unit(add(next.b, 1., next.c));
+        const auto ca = unit(add(next.c, 1., next.a));
         search.insert(next.a, ab, ca);
         search.insert(next.b, bc, ab);
         search.insert(next.c, ca, bc);

@@ -25,14 +25,14 @@ std::optional<double> seed(const Step& a, const Step& b, double duration, double
                            double cutoff, orbit::Exclusion& guard) noexcept {
     using namespace hall::detail;
     const auto x = relative({a, a}, {b, b}, 0.), y = relative({a, a}, {b, b}, 1.);
-    const Vec3 r = x.mean.position_m, delta = minus(y.mean.position_m, r);
+    const Vec3 r = x.mean.position_m, delta = difference(y.mean.position_m, r);
     const double length2 = dot(delta, delta);
     const double f = length2 == 0. ? .5 : std::clamp(-dot(r, delta) / length2, 0., 1.);
-    const double distance = norm(minus(r, scale(delta, -f)));
+    const double distance = norm(difference(r, scale(delta, -f)));
     // Bound the cubic's deviation from its chord by the larger of its
     // two interior Bezier control offsets. Pad for higher-order interpolation.
     const auto bend = [&](Vec3 velocity) {
-        return norm(minus(scale(velocity, duration), delta)) / 3.;
+        return norm(difference(scale(velocity, duration), delta)) / 3.;
     };
     const double error = std::max(bend(x.mean.velocity_mps), bend(y.mean.velocity_mps));
     const auto sigma = [](const rates::Flow& q) {
@@ -67,7 +67,7 @@ std::expected<rates::Window, rates::Error> support(const orbit::Pair& pair, doub
     const double speed = dot(v, g);
     if (!(determinant > 0. && speed > 0.)) return rates::Window{0., duration};
     const double dt = -dot(g, r) / speed;
-    const auto m = minus(r, scale(v, -dt)), normal = map(adj, m);
+    const auto m = difference(r, scale(v, -dt)), normal = map(adj, m);
     const auto z = pair.options.tail_sigma;
     const double q = dot(m, normal);
     const double along = z * std::sqrt(determinant * speed) + pair.radius * norm(g);

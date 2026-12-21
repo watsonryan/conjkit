@@ -5,7 +5,7 @@
  */
 #include <conjkit/ground.hpp>
 #include <conjkit/io/multistep.hpp>
-#include "../screening/fleet/orbital_inventory.hpp"
+#include "screening/fleet/orbital_inventory.hpp"
 
 #include <algorithm>
 #include <cmath>

@@ -8,7 +8,7 @@
 #include <conjkit/fleet_minima.hpp>
 #include "closest.hpp"
 #include "pair_probability.hpp"
-#include "../core/relative_roundoff.hpp"
+#include "core/numerics/relative_roundoff.hpp"
 #include <numeric>
 
 namespace conjkit::pair_screen::detail {

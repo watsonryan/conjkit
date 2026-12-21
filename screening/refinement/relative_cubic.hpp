@@ -6,7 +6,7 @@
 #pragma once
 
 #include <conjkit/index.hpp>
-#include "../../core/relative_roundoff.hpp"
+#include "core/numerics/relative_roundoff.hpp"
 #include <algorithm>
 
 namespace conjkit::index::detail {

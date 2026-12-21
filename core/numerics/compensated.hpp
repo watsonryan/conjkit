@@ -1,5 +1,5 @@
 /**
- * @file encounter_arithmetic.hpp
+ * @file compensated.hpp
  * @brief Compensated arithmetic for small, cancellation-prone encounter transformations.
  * @author Watson
  */
@@ -9,7 +9,7 @@
 #include <cstddef>
 
 /// @brief Internal pairs of binary64 components, independent of the platform long double.
-namespace conjkit::encounter::detail {
+namespace conjkit::numerics {
 /// @brief Rounded leading value and a small additive residual. The exponent range stays binary64.
 struct Wide {
     double hi{}; ///< Leading component.
@@ -122,4 +122,4 @@ template <std::size_t N> void rotate(Row<N>& x, Row<N>& y, Wide c, Wide s) noexc
         x[k] = t;
     }
 }
-} // namespace conjkit::encounter::detail
+} // namespace conjkit::numerics

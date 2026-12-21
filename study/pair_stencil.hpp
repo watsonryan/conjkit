@@ -5,7 +5,7 @@
  */
 #pragma once
 #include <conjkit/trajectory.hpp>
-#include "../core/encounter_arithmetic.hpp"
+#include "core/numerics/compensated.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -15,8 +15,8 @@
 
 /// @brief Shared numerical helpers for trajectory diagnostics and local minimum refinement.
 namespace conjkit::pair_screen::detail {
-using encounter::detail::Row;
-using encounter::detail::Wide;
+using numerics::Row;
+using numerics::Wide;
 
 using conjkit::delta_ns;
 using trajectory::status_reason;

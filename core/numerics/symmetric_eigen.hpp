@@ -5,11 +5,11 @@
  */
 #pragma once
 
-#include "encounter_arithmetic.hpp"
+#include "compensated.hpp"
 #include <algorithm>
 #include <expected>
 
-namespace conjkit::encounter::detail {
+namespace conjkit::numerics {
 /// @brief Distinguish invalid covariance entries from arithmetic or convergence failure.
 enum class EigenError {
     covariance, ///< An entry was nonfinite or the matrix was asymmetric.
@@ -106,4 +106,4 @@ symmetric_eigen(const std::array<std::array<Scalar, N>, N>& source) noexcept {
     }
     return std::unexpected(EigenError::range);
 }
-} // namespace conjkit::encounter::detail
+} // namespace conjkit::numerics

@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include <conjkit/sampling.hpp>
-#include "../../core/encounter_arithmetic.hpp"
+#include "core/numerics/compensated.hpp"
 
 #include <algorithm>
 #include <array>
@@ -40,7 +40,7 @@ constexpr unsigned max_terms = 2'000'000;
  */
 std::expected<bool, Error> below_root(std::uint64_t n, std::uint64_t cut, double p, bool right,
                                       double target, bool lower) noexcept {
-    using encounter::detail::Wide;
+    using numerics::Wide;
     // Every trial index is exactly representable. Preserve the residual in 1-p and
     // in every probability ratio. Errors in ratios compound before summation.
     const Wide probability{p}, q = Wide{1} - probability;
@@ -122,7 +122,7 @@ std::expected<double, Error> invert(Counts counts, double confidence, bool lower
  * @return True on the conservative side, including exact equality.
  */
 bool boundary_covered(std::uint64_t n, double confidence, double p, bool all_hits) noexcept {
-    using encounter::detail::Wide;
+    using numerics::Wide;
     const bool complement = confidence < .5;
     Wide factor = all_hits != complement ? Wide{p} : Wide{1} - p;
     // For n > 1 the union is strictly smaller than n times a positive

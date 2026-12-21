@@ -4,8 +4,8 @@
  * @author Watson
  */
 #include <conjkit/io/ephemeris_pc.hpp>
-#include "../probability/orbital/ephemeris_covariance.hpp"
-#include "../probability/orbital/ephemeris_search.hpp"
+#include "probability/orbital/ephemeris_covariance.hpp"
+#include "probability/orbital/ephemeris_search.hpp"
 #include "reporting/check.hpp"
 
 #include <array>

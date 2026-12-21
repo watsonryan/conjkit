@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include "reporting/subcase.hpp"
-#include "../examples/ground_cases.hpp"
+#include "examples/ground_cases.hpp"
 #include <cmath>
 #include <fstream>
 #include <iterator>

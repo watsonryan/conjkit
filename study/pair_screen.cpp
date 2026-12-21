@@ -6,7 +6,7 @@
 #include <conjkit/pair_screen.hpp>
 #include <conjkit/orbital_fleet.hpp>
 #include "pair_probability.hpp"
-#include "../screening/fleet/visit_support.hpp"
+#include "screening/fleet/visit_support.hpp"
 
 #include <algorithm>
 #include <array>

@@ -6,7 +6,7 @@
 #pragma once
 
 #include "ephemeris_covariance.hpp"
-#include "../../core/interval_bounds.hpp"
+#include "core/numerics/interval_bounds.hpp"
 #include <algorithm>
 #include <array>
 #include <cfenv>

@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include "epoch_text.hpp"
-#include "../../core/frozen_rotation.hpp"
+#include "core/numerics/frozen_rotation.hpp"
 
 #include <charconv>
 #include <cmath>
@@ -86,7 +86,7 @@ struct Record {
 /// @return Inertial covariance after rotating the supplied blocks.
 template <class Matrix>
 Matrix inertial(const Matrix& local, const CartesianState& state, bool tnw, std::size_t line) {
-    using namespace encounter::detail;
+    using namespace numerics;
     const auto rotation = frozen_rotation(state.position_m, state.velocity_mps,
                                           tnw ? FrozenFrame::tnw : FrozenFrame::rsw);
     if (!rotation) detail::fail(line, "undefined OCM orbital frame");

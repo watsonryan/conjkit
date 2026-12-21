@@ -6,6 +6,7 @@
 #include "rates_field.hpp"
 #include "rates_math.hpp"
 #include "orbital_metric.hpp"
+#include "core/numerics/vec3.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -19,15 +20,7 @@ using detail::finite;
 using detail::product;
 using detail::transpose;
 
-/**
- * @brief Compute a cross product.
- * @param a First vector.
- * @param b Second vector.
- * @return Right-handed product.
- */
-Vec3 cross(Vec3 a, Vec3 b) noexcept {
-    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-}
+using numerics::cross;
 
 /**
  * @brief Invert an accepted lower triangular factor by forward substitution.

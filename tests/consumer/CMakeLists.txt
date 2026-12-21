@@ -79,6 +79,8 @@ if(NOT EXPECT_FLIGHT)
   add_test(NAME installed.fleet_search COMMAND installed_fleet_search)
   add_executable(installed_adapters ../study/adapters.cpp)
   target_link_libraries(installed_adapters PRIVATE conjkit::study)
+  # The harness is named from tests/. No library source directory is on the include path.
+  target_include_directories(installed_adapters PRIVATE ..)
   add_test(NAME installed.adapters COMMAND installed_adapters)
 
   add_executable(installed_conditional ../conditional.cpp)

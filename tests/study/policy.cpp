@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include <conjkit/study.hpp>
-#include "../reporting/check.hpp"
+#include "reporting/check.hpp"
 #include <cmath>
 #include <limits>
 #include <type_traits>
