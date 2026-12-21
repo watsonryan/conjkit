@@ -1,20 +1,37 @@
 ## @file CMakeLists.txt
 # @brief Build, install and test the conjkit command-line application.
 # @author Watson
+cmake_minimum_required(VERSION 3.23)
+# The repository root supplies the host adapters, bundled inputs and process tests.
+get_filename_component(conjkit_root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+if(TARGET conjkit::study)
+  set(CONJKIT_RELEASE "${PROJECT_VERSION}")
+else()
+  # Configured on its own, the application uses an installed conjkit package and no
+  # library source directory.
+  project(conjkit_cli LANGUAGES CXX)
+  include(CTest)
+  include(GNUInstallDirs)
+  find_package(conjkit CONFIG REQUIRED COMPONENTS study analysis trajectory_readers)
+  set(CONJKIT_RELEASE "${conjkit_VERSION}")
+  include("${conjkit_root}/cmake/components.cmake")
+endif()
+include("${conjkit_root}/cmake/dependencies.cmake")
+add_subdirectory("${conjkit_root}/io/case_io" case_io)
 find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 
 set(CONJKIT_REVISION "source")
-if(EXISTS "${PROJECT_SOURCE_DIR}/.git")
+if(EXISTS "${conjkit_root}/.git")
   execute_process(COMMAND git describe --always --dirty --abbrev=12
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE revision
+    WORKING_DIRECTORY "${conjkit_root}" OUTPUT_VARIABLE revision
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
   if(revision MATCHES "^[A-Za-z0-9._+-]+$")
     set(CONJKIT_REVISION "${revision}")
   endif()
 endif()
 
-set(screen_examples "${PROJECT_SOURCE_DIR}/examples/screen")
+set(screen_examples "${conjkit_root}/examples/screen")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${screen_examples}/A.oem" "${screen_examples}/B.oem" "${screen_examples}/encounter.yaml"
   viewer/viewer.html viewer/fleet.html)
@@ -51,23 +68,23 @@ conjkit_configure_target(conjkit_cli)
 install(TARGETS conjkit_cli RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
-  include("${PROJECT_SOURCE_DIR}/cmake/check_cli.cmake")
+  include("${conjkit_root}/cmake/check_cli.cmake")
   find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
-  add_executable(test_roundtrip "${PROJECT_SOURCE_DIR}/tests/study/roundtrip.cpp")
+  add_executable(test_roundtrip "${conjkit_root}/tests/study/roundtrip.cpp")
   target_link_libraries(test_roundtrip PRIVATE conjkit::case_io)
   conjkit_configure_target(test_roundtrip)
   add_test(NAME cli.study COMMAND "${Python3_EXECUTABLE}" -B
-           "${PROJECT_SOURCE_DIR}/tests/study/cli.py" $<TARGET_FILE:conjkit_cli>
+           "${conjkit_root}/tests/study/cli.py" $<TARGET_FILE:conjkit_cli>
            $<TARGET_FILE:test_roundtrip>)
   add_test(NAME cli.screen COMMAND "${Python3_EXECUTABLE}" -B
-           "${PROJECT_SOURCE_DIR}/tests/screen_cli.py" $<TARGET_FILE:conjkit_cli>)
+           "${conjkit_root}/tests/screen_cli.py" $<TARGET_FILE:conjkit_cli>)
   add_test(NAME cli.trajectories COMMAND "${Python3_EXECUTABLE}" -B
-           "${PROJECT_SOURCE_DIR}/tests/trajectory_commands.py" $<TARGET_FILE:conjkit_cli>)
+           "${conjkit_root}/tests/trajectory_commands.py" $<TARGET_FILE:conjkit_cli>)
   set(cli_tests cli.study cli.screen cli.trajectories)
   foreach(name IN ITEMS operator geometry messages advanced_pc fleet tracss ocm
                         trajectory_mc path_sampling baseline)
     add_test(NAME cli.${name} COMMAND "${Python3_EXECUTABLE}" -B
-             "${PROJECT_SOURCE_DIR}/tests/${name}_cli.py" $<TARGET_FILE:conjkit_cli>)
+             "${conjkit_root}/tests/${name}_cli.py" $<TARGET_FILE:conjkit_cli>)
     list(APPEND cli_tests cli.${name})
   endforeach()
   set_tests_properties(${cli_tests} PROPERTIES

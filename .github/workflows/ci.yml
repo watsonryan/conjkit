@@ -127,6 +127,23 @@ jobs:
             -DEXPECT_FLIGHT=${{ matrix.mode == 'flight' }}
           cmake --build build/consumer
           ctest --test-dir build/consumer --output-on-failure --no-tests=error
+      - name: Build and test the CLI against the installed package alone
+        if: env.CONJKIT_PRESET == 'cli'
+        run: |
+          # Copy the application, its host adapters and its tests without any library source.
+          mkdir "$RUNNER_TEMP/cli-only"
+          git archive HEAD apps cmake docs examples io/case_io schemas tests tools |
+            tar -x -C "$RUNNER_TEMP/cli-only"
+          options=(-DCONJKIT_DEPENDENCIES=FETCH)
+          prefix="$PWD/stage"
+          if [ "${{ matrix.mode }}" = cli-system ]; then
+            options=(-DCONJKIT_DEPENDENCIES=SYSTEM)
+            prefix="$PWD/stage;$RUNNER_TEMP/parsers"
+          fi
+          cmake -S "$RUNNER_TEMP/cli-only/apps/conjkit" -B build/cli-only -DCMAKE_BUILD_TYPE=Release \
+            "-DCMAKE_PREFIX_PATH=$prefix" "${options[@]}"
+          cmake --build build/cli-only --parallel 2
+          ctest --test-dir build/cli-only --output-on-failure --no-tests=error
       - name: Build each public example as a standalone project
         if: matrix.mode == 'host'
         run: |

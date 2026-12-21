@@ -42,21 +42,6 @@ if(NOT CONJKIT_FLIGHT)
 endif()
 
 if(CONJKIT_BUILD_CLI)
-  include(cmake/dependencies.cmake)
-  add_library(conjkit_case_io STATIC io/case_io/read.cpp)
-  add_library(conjkit::case_io ALIAS conjkit_case_io)
-  target_link_libraries(conjkit_case_io PUBLIC conjkit::study PRIVATE yaml-cpp::yaml-cpp)
-  target_include_directories(conjkit_case_io PUBLIC io/case_io/include)
-  conjkit_configure_target(conjkit_case_io)
-
-  add_library(conjkit_archive STATIC io/case_io/records.cpp io/case_io/write.cpp
-                                     io/case_io/publication.cpp)
-  target_link_libraries(conjkit_archive PUBLIC conjkit::study conjkit_json)
-  target_include_directories(conjkit_archive PUBLIC io/case_io io/case_io/include)
-  target_compile_definitions(conjkit_archive PUBLIC CONJKIT_VERSION="${PROJECT_VERSION}"
-    PRIVATE CONJKIT_COMPILER="${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}")
-  conjkit_configure_target(conjkit_archive)
-
   add_subdirectory(apps/conjkit)
 endif()
 

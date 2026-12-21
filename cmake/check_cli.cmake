@@ -22,7 +22,7 @@ function(conjkit_check_cli)
   # one fails here, and so would a stale entry.
   set(frozen "")
   # Host adapters and generated resources belong to the application.
-  set(host "${PROJECT_SOURCE_DIR}/io/case_io" "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  set(host "${conjkit_root}/io/case_io" "${CMAKE_CURRENT_BINARY_DIR}/generated")
   set(used "")
 
   # Scan headers as well as sources. Only main dispatches all families.
@@ -52,7 +52,7 @@ function(conjkit_check_cli)
         # A quoted name outside the application resolves from the including directory,
         # a host adapter or the private library directory still on the include path.
         set(found "")
-        foreach(base IN ITEMS "${root}/${family}" ${host} "${PROJECT_SOURCE_DIR}/study")
+        foreach(base IN ITEMS "${root}/${family}" ${host} "${conjkit_root}/study")
           if(NOT found AND EXISTS "${base}/${written}")
             get_filename_component(found "${written}" ABSOLUTE BASE_DIR "${base}")
           endif()
@@ -64,7 +64,7 @@ function(conjkit_check_cli)
         if(dir IN_LIST host)
           continue()
         endif()
-        file(RELATIVE_PATH private "${PROJECT_SOURCE_DIR}" "${found}")
+        file(RELATIVE_PATH private "${conjkit_root}" "${found}")
         if(NOT "${file}=${private}" IN_LIST frozen)
           message(FATAL_ERROR "CLI dependency violation: ${file} cannot include the private "
                               "library header ${private}. Use an installed <conjkit/...> header.")

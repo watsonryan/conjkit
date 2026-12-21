@@ -82,6 +82,19 @@ value. It ignores release identity, timing and memory fields. Exit code 1
 means at least one result changed.
 
 Run `ctest --preset cli -L cli` for the process tests.
+The application also configures as its own project against an
+[installed package](../README.md#use-the-installed-package). It then uses
+only installed headers and libraries.
+
+```sh
+cmake -S apps/conjkit -B build/cli-only -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$PWD/stage" -DCONJKIT_DEPENDENCIES=FETCH
+cmake --build build/cli-only --parallel 2
+ctest --test-dir build/cli-only
+```
+
+CI repeats this build from a copy of the repository that holds no library
+source directory.
 Each directory registers its own libraries and tests in its `CMakeLists.txt`,
 using the helpers in [components.cmake](../cmake/components.cmake). Tests
 that span components are in [tests/CMakeLists.txt](../tests/CMakeLists.txt).
