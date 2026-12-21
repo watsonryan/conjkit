@@ -78,6 +78,37 @@ enum class Error {
     unsupported_environment ///< Arithmetic prerequisites are unavailable.
 };
 
+/// @brief Name a trajectory failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_request:
+        return "invalid_request";
+    case Error::invalid_identity:
+        return "invalid_identity";
+    case Error::invalid_product:
+        return "invalid_product";
+    case Error::invalid_epoch:
+        return "invalid_epoch";
+    case Error::invalid_bounds:
+        return "invalid_bounds";
+    case Error::interval_limit:
+        return "interval_limit";
+    case Error::position_discontinuity:
+        return "position_discontinuity";
+    case Error::velocity_discontinuity:
+        return "velocity_discontinuity";
+    case Error::invalid_boundary:
+        return "invalid_boundary";
+    case Error::stale:
+        return "stale";
+    case Error::unsupported_environment:
+        return "unsupported_environment";
+    }
+    return "unknown";
+}
+
 /// @brief Location and magnitude of a rejected physical boundary.
 struct BoundaryIssue {
     std::uint64_t object{}; ///< Object violating the contract.

@@ -74,19 +74,7 @@ constexpr encounter::Limits limits{1., 1.};
 /// @return Stable failure label.
 std::string_view reason(const analysis::Failure& error) {
     if (auto e = std::get_if<encounter::Error>(&error)) return encounter::error_name(*e);
-    switch (std::get<analysis::Error>(error)) {
-    case analysis::Error::bad_epoch:
-        return "bad_epoch";
-    case analysis::Error::unsupported_frame:
-        return "unsupported_frame";
-    case analysis::Error::missing_covariance:
-        return "missing_covariance";
-    case analysis::Error::invalid_scale:
-        return "invalid_scale";
-    case analysis::Error::invalid_radius:
-        return "invalid_radius";
-    }
-    return "analysis_failed";
+    return analysis::error_name(std::get<analysis::Error>(error));
 }
 
 /// @brief Apply the unscaled RTN position blocks and a combined radius to the local model.

@@ -177,13 +177,13 @@ Settings parse_settings(bool benchmark, std::span<const std::string> args) {
     if (seen.count("--radius-m") + seen.count("--combined-radius-m") + seen.count("--radii") +
             seen.count("--volumes") >
         1)
-        fail(2, "choose one source of object radii");
+        fail(2, "choose one source of object radii", Remedy::radii);
     if (s.radius && (!(*s.radius > 0.) || 2 * *s.radius > o.request.sphere.radius_m))
-        fail(2, "combined radius must be positive and within the screen");
+        fail(2, "combined radius must be positive and within the screen", Remedy::radii);
     pair::policy(o, compute, method);
     if (o.require_pc &&
         (!o.request.independent || (!s.radius && s.radii.empty() && s.volumes.empty())))
-        fail(2, "required Pc needs --independent and a source of radii");
+        fail(2, "required Pc needs --independent and a source of radii", Remedy::dependence);
     return s;
 }
 

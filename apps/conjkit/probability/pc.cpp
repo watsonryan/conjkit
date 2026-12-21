@@ -91,13 +91,7 @@ std::string entries(const trajectory::Ledger& ledger, double radius, const Optio
             : reduced ? " (position-only transport)"
                       : " (full-state transport)");
     const auto report = ep::evaluate(ledger, radius, encounter::Independent{}, options);
-    if (!report) {
-        static constexpr string_view errors[]{
-            "invalid_pair", "invalid_frame",   "invalid_track",  "invalid_options",
-            "invalid_utc",  "invalid_product", "interval_limit", "numerical_range"};
-        static_assert(std::size(errors) == unsigned(ep::Error::numerical_range) + 1);
-        return unavailable(row, errors[unsigned(report.error())], finished, out);
-    }
+    if (!report) return unavailable(row, ep::error_name(report.error()), finished, out);
     if (orbital) {
         row["covariance"] = orbital_json(*report);
         row["omitted_intervals"] = to_string(report->omitted.size());
@@ -328,7 +322,8 @@ void select_methods(Options& o) {
 std::string advanced(const Options& o, const Inputs& inputs, const pair_screen::Result& result,
                      bool& finished, std::string& text) {
     if (!result.combined || !o.request.independent)
-        json::fail(2, "probability methods require two radii and independent Gaussian errors");
+        json::fail(2, "probability methods require two radii and independent Gaussian errors",
+                   Remedy::dependence);
     const auto radius = result.combined->meters;
     const bool local = !o.request.methods.empty() || requested(o, mc);
     json::List names, assumptions, visits;

@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/ephemeris.hpp>
+#include <conjkit/errors.hpp>
 #include "io/src/ephemeris_profile.hpp"
 
 #include <cmath>
@@ -336,11 +337,11 @@ std::expected<Coverage, Error> contacts(Product primary, Product secondary,
         return std::unexpected(Error::invalid_options);
     for (const auto product : {primary, secondary}) {
         const auto valid = validate(product);
-        if (!valid) return std::unexpected(valid.error());
+        if (!valid) return error_of(valid);
     }
     Cursor a{primary}, b{secondary};
     const auto count = schedule(a, b, intervals);
-    if (!count) return std::unexpected(count.error());
+    if (!count) return error_of(count);
 
     Coverage coverage{*count};
     for (auto& row : intervals.first(*count)) {

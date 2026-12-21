@@ -7,6 +7,7 @@
 
 #include <conjkit/reporting/near_earth.hpp>
 #include <span>
+#include <string_view>
 #include <vector>
 
 /// @brief Provider history with a separate reporting result for each receipt.
@@ -109,6 +110,21 @@ enum class Error {
     invalid_local, ///< Missing local identity or self-pair.
     duplicate_key  ///< A local encounter identity was reused.
 };
+
+/// @brief Name a history failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_limit:
+        return "invalid_limit";
+    case Error::invalid_local:
+        return "invalid_local";
+    case Error::duplicate_key:
+        return "duplicate_key";
+    }
+    return "unknown";
+}
 
 /**
  * @brief Replay each available receipt and find all possible local counterparts.

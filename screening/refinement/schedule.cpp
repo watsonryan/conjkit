@@ -37,6 +37,10 @@ bool bound(double x) {
 }
 
 /// @brief Closed real interval with finite endpoints.
+/// @details The operators below abort by throwing Error::arithmetic_range. An operator
+/// cannot return an error, and a validity flag would let a later comparison act on an
+/// endpoint that no longer bounds anything. Every entry point of this file catches the
+/// fault and returns it, so no exception leaves the file.
 struct I {
     double lo; ///< Inclusive lower bound.
     double hi; ///< Inclusive upper bound.

@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/io/transport.hpp>
+#include <conjkit/errors.hpp>
 #include "core/numerics/state_covariance.hpp"
 #include "core/numerics/vec3.hpp"
 #include <algorithm>
@@ -93,7 +94,7 @@ Prepared<void> orientation(const Rotation& t, OffsetTable table) noexcept {
     if (!t.earth) return std::unexpected(E::invalid_eop);
     auto e = *t.earth;
     auto epoch = resolve(e.utc, table, e.offset);
-    if (!epoch) return std::unexpected(epoch.error());
+    if (!epoch) return error_of(epoch);
     if (*epoch != t.epoch || !(std::abs(e.ut1_minus_utc_s) <= 1) || !(std::abs(e.xp_rad) <= 1e-4) ||
         !(std::abs(e.yp_rad) <= 1e-4) || !(std::abs(e.excess_lod_s) <= 0.1))
         return std::unexpected(E::invalid_eop);
@@ -150,7 +151,7 @@ Prepared<void> check_covariance(const Matrix6& p, bool allow_deterministic = fal
  */
 Prepared<Matrix6> transform_covariance(const Matrix6& p, const Matrix3& r,
                                        const Matrix3& rate) noexcept {
-    if (auto ok = check_covariance(p); !ok) return std::unexpected(ok.error());
+    if (auto ok = check_covariance(p); !ok) return error_of(ok);
     Matrix6 j{}, left{}, out{};
     for (int i = 0; i < 3; ++i)
         for (int k = 0; k < 3; ++k) {
@@ -169,7 +170,7 @@ Prepared<Matrix6> transform_covariance(const Matrix6& p, const Matrix3& r,
             if (!std::isfinite(x) || (i == k && x == 0)) return std::unexpected(E::range);
             out[k][i] = out[i][k] = x;
         }
-    if (auto ok = check_covariance(out); !ok) return std::unexpected(ok.error());
+    if (auto ok = check_covariance(out); !ok) return error_of(ok);
     return out;
 }
 
@@ -199,7 +200,7 @@ Prepared<Cartesian> transport(const Cartesian& input, const Rotation& t,
     if (input.epoch != t.epoch) return std::unexpected(E::invalid_epoch);
     if (!valid_rotation(t)) return std::unexpected(E::invalid_rotation);
     if (!inertial(t.from) || !inertial(t.to) || t.earth) {
-        if (auto ok = orientation(t, table); !ok) return std::unexpected(ok.error());
+        if (auto ok = orientation(t, table); !ok) return error_of(ok);
     }
     const auto& s = input.state;
     if (!finite(s.position_m) || !finite(s.velocity_m_s)) return std::unexpected(E::invalid_state);
@@ -212,7 +213,7 @@ Prepared<Cartesian> transport(const Cartesian& input, const Rotation& t,
         return std::unexpected(E::range);
     if (input.covariance) {
         auto matrix = transform_covariance(*input.covariance, t.r, t.rate);
-        if (!matrix) return std::unexpected(matrix.error());
+        if (!matrix) return error_of(matrix);
         output.covariance = *matrix;
     }
     return output;

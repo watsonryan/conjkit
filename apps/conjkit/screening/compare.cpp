@@ -10,6 +10,7 @@
 #include "screening/screen.hpp"
 #include "inputs/trajectory.hpp"
 #include "json.hpp"
+#include "remedy.hpp"
 #include <array>
 #include <filesystem>
 #include <iomanip>
@@ -104,15 +105,15 @@ void describe(std::ostream& out, const Screen& screen, bool requested, bool expl
             out << "  Pc " << v.pc->value;
         else if (requested)
             out << "  Pc unavailable (" << v.pc_reason << ')';
-        if (explain && requested && !v.pc) out << "  " << advice(v.pc_reason);
-        if (explain && !v.tca_reason.empty()) out << "  " << advice(v.tca_reason);
+        if (explain && requested && !v.pc) out << "  " << advice(remedy_of(v.pc_reason));
+        if (explain && !v.tca_reason.empty()) out << "  " << advice(remedy_of(v.tca_reason));
     }
     for (const auto& g : r.gaps) {
         out << "\n    " << g.reason << " [" << timestamp(g.begin, screen.inputs.relative) << ", "
             << timestamp(g.end, screen.inputs.relative) << "]";
-        if (explain) out << "  " << advice(g.reason);
+        if (explain) out << "  " << advice(remedy_of(g.reason));
     }
-    if (explain && !screen.inputs.full) out << "\n    " << advice("window");
+    if (explain && !screen.inputs.full) out << "\n    " << advice(Remedy::coverage);
     out << '\n';
 }
 
@@ -168,7 +169,7 @@ void analyze(Entry& entry, Options o, Object file, const Product& a, const Produ
         fail(2, "catalog contains a primary trajectory " + file.ephemeris.string());
     const auto b = read_product(file, file.ephemeris.stem().string());
     if (catalog.radii) {
-        if (!catalog.radii->contains(b.id)) fail(2, "missing radius for " + b.id);
+        if (!catalog.radii->contains(b.id)) fail(2, "missing radius for " + b.id, Remedy::radii);
         file.radius_m = catalog.radii->at(b.id);
     }
     entry.file = file.ephemeris.filename().string();
@@ -229,8 +230,8 @@ void analyze(Entry& entry, Options o, Object file, const Product& a, const Produ
             << std::string(columns.size() * (proposed ? 2 : 1), ',') << ",false,"
             << field(e.message);
         text << "indeterminate (" << e.message << ")\n";
-        if (o.explain) text << "    " << advice(e.message) << '\n';
-        if (o.explain) row["advice"] = q(advice(e.message));
+        if (o.explain) text << "    " << advice(e) << '\n';
+        if (o.explain) row["advice"] = q(advice(e));
     }
     row["complete"] = json::flag(entry.finished);
     if (details) entry.data = json::obj(row);

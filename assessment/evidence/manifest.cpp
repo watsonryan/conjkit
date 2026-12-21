@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/manifest.hpp>
+#include <conjkit/errors.hpp>
 #include <algorithm>
 #include <bit>
 #include <map>
@@ -106,7 +107,7 @@ std::expected<std::vector<Input>, Issue> inventory(const Run& run, bool active =
     }
     if (covered != (1u << count) - 1) return std::unexpected(Issue{Error::missing});
     if (versioned) {
-        if (auto valid = lineage(rows); !valid) return std::unexpected(valid.error());
+        if (auto valid = lineage(rows); !valid) return error_of(valid);
     }
     return rows;
 }
@@ -164,7 +165,7 @@ std::vector<Input> relevant(const std::vector<Input>& rows, Scope event) {
 } // namespace
 std::expected<void, Issue> admit(const Run& run) {
     auto rows = inventory(run, true);
-    if (!rows) return std::unexpected(rows.error());
+    if (!rows) return error_of(rows);
     return {};
 }
 std::expected<std::string, Error> encode(const Run& run) {

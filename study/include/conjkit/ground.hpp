@@ -11,6 +11,7 @@
 #include <conjkit/multistep.hpp>
 #include <conjkit/orbital_rescreen.hpp>
 #include <memory>
+#include <string_view>
 
 /// @brief Offline review of one CDM encounter within a larger bounded catalog.
 namespace conjkit::ground {
@@ -111,6 +112,35 @@ enum class Error {
     evidence,    ///< Malformed or duplicate evidence.
     audit        ///< Inconsistent audit request.
 };
+
+/// @brief Name a ground failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::revision:
+        return "revision";
+    case Error::lineage:
+        return "lineage";
+    case Error::clock:
+        return "clock";
+    case Error::inventory:
+        return "inventory";
+    case Error::message:
+        return "message";
+    case Error::screening:
+        return "screening";
+    case Error::probability:
+        return "probability";
+    case Error::history:
+        return "history";
+    case Error::evidence:
+        return "evidence";
+    case Error::audit:
+        return "audit";
+    }
+    return "unknown";
+}
 /// @brief Snapshot bindings and logical byte counts for one successful preparation.
 struct PreparationStats {
     std::size_t binds{};          ///< Complete snapshot bindings.

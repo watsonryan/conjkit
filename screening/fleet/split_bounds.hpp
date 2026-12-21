@@ -6,6 +6,7 @@
 #pragma once
 
 #include <conjkit/rescreen.hpp>
+#include <conjkit/errors.hpp>
 
 #include "core/numerics/relative_roundoff.hpp"
 
@@ -158,7 +159,7 @@ classify(const Arc& arc, const screen::Volume& volume) noexcept {
     if (arc.uncertain_velocity) pass->plateau = false;
     if (usable) {
         const auto check = screen::linear(arc.relative, arc.lower_s, shape(inner));
-        if (!check) return std::unexpected(check.error());
+        if (!check) return error_of(check);
         if (check->contact == screen::Contact::intersects)
             pass->contact = screen::Contact::intersects;
     }

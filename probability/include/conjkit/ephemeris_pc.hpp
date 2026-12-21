@@ -99,6 +99,31 @@ enum class Error {
     numerical_range  ///< The accumulated count is unrepresentable.
 };
 
+/// @brief Name an ephemeris pc failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_pair:
+        return "invalid_pair";
+    case Error::invalid_frame:
+        return "invalid_frame";
+    case Error::invalid_track:
+        return "invalid_track";
+    case Error::invalid_options:
+        return "invalid_options";
+    case Error::invalid_utc:
+        return "invalid_utc";
+    case Error::invalid_product:
+        return "invalid_product";
+    case Error::interval_limit:
+        return "interval_limit";
+    case Error::numerical_range:
+        return "numerical_range";
+    }
+    return "unknown";
+}
+
 /// @brief Coverage of one positive-length part of the requested window.
 enum class Status {
     missing_both,        ///< Neither ephemeris spans this interval.

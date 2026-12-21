@@ -57,7 +57,7 @@ std::vector<Object> members(const fs::path& directory, const Object& defaults,
         const auto stem = path.stem().string();
         if (ext == ".csv" && stem.ends_with("_cov")) {
             if (!covariance.emplace(stem.substr(0, stem.size() - 4), path).second)
-                fail(2, "duplicate covariance file for " + stem);
+                fail(2, "duplicate covariance file for " + stem, Remedy::covariance);
         } else {
             if (!stems.insert(stem).second) fail(2, "ambiguous catalog stem " + stem);
             files.push_back(defaults);
@@ -71,7 +71,8 @@ std::vector<Object> members(const fs::path& directory, const Object& defaults,
         if (auto node = covariance.extract(file.ephemeris.stem().string()); node)
             file.covariance = node.mapped();
     }
-    if (!covariance.empty()) fail(2, "unmatched covariance " + covariance.begin()->second.string());
+    if (!covariance.empty())
+        fail(2, "unmatched covariance " + covariance.begin()->second.string(), Remedy::covariance);
     return files;
 }
 

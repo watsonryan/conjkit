@@ -7,7 +7,7 @@ Regenerate with python3 -B tools/test_inventory.py build/presets/cli > docs/test
 
 # Test inventory
 
-The CLI preset registers 87 tests: 73 library tests and 14 process tests.
+The CLI preset registers 88 tests: 74 library tests and 14 process tests.
 The release and validation presets register the library tests alone.
 `cli.test_inventory` fails when this file differs from the build.
 
@@ -31,6 +31,7 @@ The release and validation presets register the library tests alone.
 | `conjkit.encounter` | — |
 | `conjkit.ephemeris` | — |
 | `conjkit.ephemeris_pc` | review_regression |
+| `conjkit.error_names` | — |
 | `conjkit.evidence` | review_regression |
 | `conjkit.fleet` | — |
 | `conjkit.foster` | — |

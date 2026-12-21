@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "orbital_inventory.hpp"
+#include <conjkit/errors.hpp>
 #include "screening/refinement/relative_cubic.hpp"
 
 #include <algorithm>
@@ -191,7 +192,7 @@ std::expected<Study, Failure> range(const Plan& plan, const Inventory& catalog, 
         }
         auto detail = (mode == Mode::indexed ? schedule::scan_indexed : schedule::scan)(
             plan.ledger.edges(), models, plan.options);
-        if (!detail) return std::unexpected(detail.error());
+        if (!detail) return error_of(detail);
         Pair pair{a.id, b.id, a.provenance, b.provenance, {}, std::move(*detail)};
         pair.records.reserve(slabs);
         for (std::size_t s = 0; s < slabs; ++s) {
@@ -232,7 +233,7 @@ bool Study::classified() const noexcept {
 
 std::expected<Study, Failure> scan(const Plan& plan, Mode mode) {
     const auto catalog = detail::inventory(plan);
-    if (!catalog) return std::unexpected(catalog.error());
+    if (!catalog) return error_of(catalog);
     return detail::range(plan, *catalog, 0, catalog->pairs, mode);
 }
 } // namespace conjkit::orbital_fleet

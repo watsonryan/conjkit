@@ -47,7 +47,8 @@ struct EnsembleReader {
         const auto a = read_product(pair[0], "A"), b = read_product(pair[1], "B");
         const std::pair current{a.relative, a.frame};
         if (basis && *basis != current)
-            json::fail(2, "ensemble trials must share a time convention and reference frame");
+            json::fail(2, "ensemble trials must share a time convention and reference frame",
+                       Remedy::frame);
         basis = current;
         remember(a, "primary");
         remember(b, "secondary");

@@ -7,6 +7,7 @@
 #include "fleet/index.hpp"
 #include "screening/report.hpp"
 #include "covariance_json.hpp"
+#include "remedy.hpp"
 #include "inputs/trajectory.hpp"
 #include <zlib.h>
 #include <algorithm>
@@ -43,7 +44,7 @@ double positive(std::string_view token) {
     std::istringstream in{std::string(token)};
     in.imbue(std::locale::classic());
     if (!(in >> x) || !in.eof() || !(x > 0 && std::isfinite(x)))
-        fail(2, "expected positive finite half width or radius");
+        fail(2, "expected positive finite half width or radius", Remedy::radii);
     return x;
 }
 
@@ -55,7 +56,7 @@ std::map<std::string, Source> catalog(const Settings& s) {
     if (!s.radii.empty()) {
         for (const auto& [id, radius] : pair::read_radii(s.radii)) {
             auto [it, unique] = entries.try_emplace(property_key(s, id));
-            if (!unique) fail(2, "duplicate radius for " + id);
+            if (!unique) fail(2, "duplicate radius for " + id, Remedy::radii);
             it->second.radius_m = radius;
         }
     }
@@ -122,7 +123,7 @@ std::vector<pair::Object> discover(const Settings& s, std::size_t& ignored) {
         if (ext == ".csv" && stem.ends_with("_cov")) {
             if (!companions.emplace(path.parent_path() / stem.substr(0, stem.size() - 4), path)
                      .second)
-                fail(2, "duplicate covariance file " + path.string());
+                fail(2, "duplicate covariance file " + path.string(), Remedy::covariance);
             continue;
         }
         if (ext != ".csv" && ext != ".oem" && ext != ".ocm" && ext != ".kvn" && ext != ".xml") {
@@ -148,12 +149,13 @@ std::vector<pair::Object> discover(const Settings& s, std::size_t& ignored) {
         const auto& path = file.ephemeris;
         auto it = companions.find(path.parent_path() / path.stem());
         if (it == companions.end()) continue;
-        if (it->second.empty()) fail(2, "ambiguous covariance companion for " + path.string());
+        if (it->second.empty())
+            fail(2, "ambiguous covariance companion for " + path.string(), Remedy::covariance);
         file.covariance = it->second;
         it->second.clear();
     }
     for (const auto& [stem, path] : companions)
-        if (!path.empty()) fail(2, "unpaired covariance " + path.string());
+        if (!path.empty()) fail(2, "unpaired covariance " + path.string(), Remedy::covariance);
     if (files.size() < 2) fail(2, "fleet requires at least two trajectories");
     return files;
 }
@@ -396,7 +398,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
         const auto path = file.ephemeris.lexically_relative(settings.folder).generic_string();
         const auto p = pair::read_product(file, file.ephemeris.stem().string());
         if ((relative && *relative != p.relative) || (frame && *frame != p.frame))
-            fail(2, "mixed time conventions or inertial frames at " + path);
+            fail(2, "mixed time conventions or inertial frames at " + path, Remedy::frame);
         relative = p.relative;
         frame = p.frame;
         Source src;
@@ -438,7 +440,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
                 fail(2, "missing --volumes row for " + p.id + " (" + path +
                             "). Leave all three widths blank for a secondary-only object.");
             if (!src.radius_m && (!settings.radii.empty() || o.require_pc))
-                fail(2, "missing radius for " + p.id + " (" + path + ")");
+                fail(2, "missing radius for " + p.id + " (" + path + ")", Remedy::radii);
             if (!data.full) {
                 ++clipped;
                 issue("window_clipped");
@@ -492,7 +494,8 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
         } else
             second = std::max(second, radius);
     }
-    if (!boxes && largest + second > bound) fail(2, "combined radii exceed the screening radius");
+    if (!boxes && largest + second > bound)
+        fail(2, "combined radii exceed the screening radius", Remedy::radii);
     if (boxes && !roster.empty() && bound == 0.) fail(2, "no screened object has a volume");
     if (boxes && objects > 1) {
         for (const auto& src : roster) {
@@ -500,8 +503,10 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
             // An enclosing sphere cannot guarantee that every face clears the contact radius.
             const auto peer = radii[src.group] == largest ? second : largest;
             if (src.radius_m.value_or(0.) + peer > std::ranges::min(*src.box_m))
-                fail(2, "combined radii exceed a screening half width for " + src.id + " (" +
-                            src.file + ")");
+                fail(2,
+                     "combined radii exceed a screening half width for " + src.id + " (" +
+                         src.file + ")",
+                     Remedy::radii);
         }
     }
     const auto [pairs, no_overlap] = eligible(spans, roster, boxes);
@@ -570,7 +575,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
     Object pc_reasons, advice;
     for (const auto& [reason, count] : reasons) {
         pc_reasons[reason] = std::to_string(count);
-        if (o.explain) advice[reason] = q(pair::advice(reason));
+        if (o.explain) advice[reason] = q(pair::advice(remedy_of(reason)));
     }
     const auto seconds = std::chrono::duration<double>(Clock::now() - start).count();
     return {{"schema", q("conjkit.fleet.v1")},

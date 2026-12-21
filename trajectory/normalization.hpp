@@ -5,6 +5,7 @@
  */
 #pragma once
 #include <conjkit/trajectory.hpp>
+#include <conjkit/errors.hpp>
 #include "transition_checks.hpp"
 #include <algorithm>
 #include <bit>
@@ -342,7 +343,7 @@ std::expected<std::vector<Block>, Error> prepare(const ProductSource<Product>& s
         if (b.profile == Profile::invalid) return std::unexpected(Error::invalid_product);
         if (b.profile == Profile::unspecified) b.profile = grid.req.default_profile;
         const auto states = axis(s.samples, reader, grid, b.state);
-        if (!states) return std::unexpected(states.error());
+        if (!states) return error_of(states);
         for (const auto& knot : s.covariances) {
             if (std::holds_alternative<Covariance3>(knot.matrix_si))
                 ++track.position_covariances;
@@ -350,7 +351,7 @@ std::expected<std::vector<Block>, Error> prepare(const ProductSource<Product>& s
                 ++track.state_covariances;
         }
         const auto cov = axis(s.covariances, reader, grid, b.covariance);
-        if (!cov) return std::unexpected(cov.error());
+        if (!cov) return error_of(cov);
         const auto start = b.state.front(), stop = b.state.back();
         if (!blocks.empty()) {
             const auto last = blocks.back().state.back();
@@ -367,7 +368,7 @@ std::expected<std::vector<Block>, Error> prepare(const ProductSource<Product>& s
                     return std::unexpected(Error::invalid_product);
                 }
                 auto transition = join(src, grid.req, blocks.size(), edge, reader);
-                if (!transition) return std::unexpected(transition.error());
+                if (!transition) return error_of(transition);
                 // A continuous source block carries one conditioning history. Consecutive
                 // impulse declarations cannot silently replace it between their endpoints.
                 if (edge.kind == BoundaryKind::gap || edge.kind == BoundaryKind::estimate_reset)
@@ -575,7 +576,7 @@ struct Builder {
                 return prepare(source, reader, grid, result.tracks_.emplace_back());
             };
             auto prepared = visit(i, bind_source);
-            if (!prepared) return std::unexpected(prepared.error());
+            if (!prepared) return error_of(prepared);
             timing.push_back(std::move(*prepared));
         }
         result.edges_.assign(grid.knots.begin(), grid.knots.end());

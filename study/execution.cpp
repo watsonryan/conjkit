@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "prepared.hpp"
+#include <conjkit/errors.hpp>
 #include "operations.hpp"
 #include "screening/fleet/visit_support.hpp"
 #include <algorithm>
@@ -484,7 +485,7 @@ Result<StreamSummary> execute_streaming(const PreparedStudy& prepared, Workspace
 Result<RunSummary> execute(const PreparedStudy& prepared, Workspace& w, const ResultSink& sink) {
     Collector writer(sink);
     const auto report = execute_streaming(prepared, w, writer);
-    if (!report) return std::unexpected(report.error());
+    if (!report) return error_of(report);
     return std::move(writer.output);
 }
 } // namespace conjkit::study

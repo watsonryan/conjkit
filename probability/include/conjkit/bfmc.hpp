@@ -75,6 +75,39 @@ enum class Error {
     trailing    ///< Extra bytes after the final trial.
 };
 
+/// @brief Name a bfmc failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::request:
+        return "request";
+    case Error::future:
+        return "future";
+    case Error::limit:
+        return "limit";
+    case Error::digest:
+        return "digest";
+    case Error::format:
+        return "format";
+    case Error::scope:
+        return "scope";
+    case Error::chronology:
+        return "chronology";
+    case Error::sequence:
+        return "sequence";
+    case Error::duration:
+        return "duration";
+    case Error::epoch:
+        return "epoch";
+    case Error::outcome:
+        return "outcome";
+    case Error::trailing:
+        return "trailing";
+    }
+    return "unknown";
+}
+
 /// @brief First rejection, without partial statistical evidence.
 struct Failure {
     Error code;         ///< Failure category.

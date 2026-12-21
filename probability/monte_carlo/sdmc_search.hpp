@@ -5,6 +5,7 @@
  */
 #pragma once
 #include "sdmc_internal.hpp"
+#include <conjkit/errors.hpp>
 #include "core/numerics/vec3.hpp"
 
 #include <limits>
@@ -101,7 +102,7 @@ struct Search {
                 if (i >= 80 || t == a.time || t == b.time)
                     return std::unexpected(Error::no_convergence);
                 const auto p = at(t);
-                if (!p) return std::unexpected(p.error());
+                if (!p) return error_of(p);
                 if (p->distance <= window.radius_m)
                     b = *p;
                 else
@@ -149,7 +150,7 @@ struct Search {
                 }
             }
             const auto p = at(t);
-            if (!p) return std::unexpected(p.error());
+            if (!p) return error_of(p);
             if (std::abs(p->slope) <= rate * options.time_tolerance_s ||
                 b.time - a.time <= options.time_tolerance_s) {
                 if (resolved(*p)) return *p;
@@ -216,7 +217,7 @@ struct Search {
             Point p = b;
             if (convex && a.slope < 0 && b.slope > 0) {
                 auto min = minimum(a, b, at, rate);
-                if (!min) return std::unexpected(min.error());
+                if (!min) return error_of(min);
                 p = *min;
                 update(p);
             }
@@ -241,7 +242,7 @@ struct Search {
         const double t = std::midpoint(a.time, b.time);
         if (t == a.time || t == b.time) return std::unexpected(Error::no_convergence);
         const auto mid = at(t);
-        if (!mid) return std::unexpected(mid.error());
+        if (!mid) return error_of(mid);
         auto first = scan(a, *mid, at, acceleration, depth + 1);
         if (!first) return first;
         return scan(*mid, b, at, acceleration, depth + 1);

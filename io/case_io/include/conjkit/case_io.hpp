@@ -6,6 +6,7 @@
 #pragma once
 
 #include <conjkit/study.hpp>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <map>
@@ -29,10 +30,27 @@ struct Case {
     std::map<std::string, ArchiveClock> clocks{}; ///< Exact receipt metadata by pinned input path.
     std::string policy_json{}; ///< Validated research policy or empty when omitted.
 };
+/// @brief What the operator should check after a failure. Chosen where the failure is raised.
+enum class Remedy : std::uint8_t {
+    unspecified,    ///< No specific remedy. The exit status selects the advice.
+    covariance,     ///< Covariance is missing, unusable or cannot be applied.
+    dependence,     ///< No statement of dependence between the object errors.
+    radii,          ///< A physical radius or the screening radius is missing or too small.
+    spacing,        ///< Samples are too far apart for the declared interpolation.
+    frame,          ///< The reference frames differ or cannot be used.
+    slow_encounter, ///< Relative motion is too slow for a straight-line encounter.
+    velocity,       ///< A local estimate needs velocities at each state.
+    coverage,       ///< The trajectories do not cover the requested interval.
+    input,          ///< A file is missing or unreadable.
+    output,         ///< The output location cannot be used.
+    usage           ///< An option or a configuration value is invalid.
+};
+
 /// @brief Case preparation fault before any numerical execution.
 struct Diagnostic {
     int code{}; ///< 2 for invalid configuration or 3 for an unavailable or unauthenticated file.
     std::string message{}; ///< File, logical field and source location when available.
+    Remedy remedy{};       ///< What to check, when the raising code knows more than the status.
 };
 /// @brief Load and validate a v1 case and all referenced product bytes.
 /// @param path Path to the root YAML document. Relative inputs resolve from its directory.

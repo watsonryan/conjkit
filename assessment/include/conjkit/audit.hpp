@@ -8,6 +8,7 @@
 #include <conjkit/digest.hpp>
 #include <conjkit/evidence.hpp>
 #include <span>
+#include <string_view>
 #include <vector>
 
 /// @brief Ground replay metrics and evidence requirements, with no command or clearance output.
@@ -140,6 +141,23 @@ enum class Error {
     invalid,          ///< Invalid field or observation from the future.
     invalid_limit     ///< Risk limit must be positive, finite and no greater than one.
 };
+
+/// @brief Name an audit failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::different_cutoff:
+        return "different_cutoff";
+    case Error::identity:
+        return "identity";
+    case Error::invalid:
+        return "invalid";
+    case Error::invalid_limit:
+        return "invalid_limit";
+    }
+    return "unknown";
+}
 /// @brief Match all possible time-compatible pairs before evaluating labels.
 /// @param reference Independent knowledge boundary.
 /// @param labels Every retained event from the reference.

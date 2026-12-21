@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/diagnostics.hpp>
+#include <conjkit/errors.hpp>
 #include "core/numerics/compensated.hpp"
 #include "core/numerics/vec3.hpp"
 #include <algorithm>
@@ -90,9 +91,9 @@ std::expected<Circle, Failure> circle(const encounter::Object& primary,
     if (options.mode < 1 || !options.valid()) return std::unexpected(pc::Error::invalid_input);
     limits.allow_semidefinite = options.covariance_policy == pc::CovariancePolicy::cara;
     auto projected = encounter::prepare(primary, secondary, model, limits);
-    if (!projected) return std::unexpected(projected.error());
+    if (!projected) return error_of(projected);
     auto result = pc::principal_circle(projected->plane, radius_m, options);
-    if (!result) return std::unexpected(result.error());
+    if (!result) return error_of(result);
     Circle out{};
     out.geometry = *projected;
     out.principal = *result;

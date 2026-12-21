@@ -19,29 +19,6 @@ using json::fail;
 using json::number;
 using json::q;
 
-/// @brief Stable diagnostic for unavailable window estimates.
-/// @param error Source, screening or estimation error.
-/// @return Machine-readable reason.
-std::string_view reason(mc::Error error) {
-    switch (error) {
-    case mc::Error::invalid_plan:
-        return "invalid_plan";
-    case mc::Error::incompatible_draw:
-        return "incompatible_draw";
-    case mc::Error::incomplete_coverage:
-        return "incomplete_coverage";
-    case mc::Error::invalid_factors:
-        return "invalid_factors";
-    case mc::Error::source_failure:
-        return "source_failure";
-    case mc::Error::unresolved_contact:
-        return "unresolved_contact";
-    case mc::Error::statistics_failure:
-        return "statistics_failure";
-    }
-    std::unreachable();
-}
-
 /// @brief Interpret each CSV pair as one column of the whole-path error factor.
 /// @param manifest YAML mode list with paths relative to the manifest.
 /// @param inputs Nominal time basis and original frame.
@@ -94,7 +71,7 @@ std::string report_mc(const Options& o, const mc::Plan& plan, const mc::Result& 
         if (ids.empty() && hit) continue;
         rows.push_back(json::obj({{"id", ids.empty() ? json::integer(i) : q(ids[i])},
                                   {"hit", hit ? json::flag(*hit) : "null"},
-                                  {"reason", hit ? "null" : q(reason(hit.error()))}}));
+                                  {"reason", hit ? "null" : q(mc::error_name(hit.error()))}}));
     }
     const auto& stats = result.statistics;
     const auto interval =
@@ -111,7 +88,7 @@ std::string report_mc(const Options& o, const mc::Plan& plan, const mc::Result& 
                       {"hits", std::to_string(result.hits)},
                       {"failed", std::to_string(failed)},
                       {"complete", json::flag(!result.reason)},
-                      {"reason", result.reason ? q(reason(*result.reason)) : "null"},
+                      {"reason", result.reason ? q(mc::error_name(*result.reason)) : "null"},
                       {"iid", json::flag(plan.iid)},
                       {"time_basis", relative ? q(*relative ? "elapsed" : "TAI_1970") : "null"},
                       {"confidence", stats ? number(plan.confidence) : "null"},
@@ -144,7 +121,7 @@ std::string report_mc(const Options& o, const mc::Plan& plan, const mc::Result& 
 int window_mc(Options& o, const json::Path& factors, bool iid) {
     const auto a = o.objects[0].radius_m, b = o.objects[1].radius_m;
     if (!a || !b || !std::isfinite(*a + *b))
-        fail(2, "provide both physical radii with a finite sum");
+        fail(2, "provide both physical radii with a finite sum", Remedy::radii);
     mc::Plan plan{.trials = o.trials, .seed = o.seed, .combined = {*a + *b}, .iid = iid};
     Ensemble draws;
     std::optional<bool> relative;
@@ -156,7 +133,8 @@ int window_mc(Options& o, const json::Path& factors, bool iid) {
         try {
             const auto inputs = load_inputs(o.objects, o.max_gap, o.window);
             relative = inputs.relative;
-            if (!inputs.full) fail(4, "requested window exceeds trajectory coverage");
+            if (!inputs.full)
+                fail(4, "requested window exceeds trajectory coverage", Remedy::coverage);
             auto modes = read_modes(factors, inputs);
             plan.modes = modes.size();
             auto source = mc::gaussian(inputs.ledger, std::move(modes));
@@ -186,7 +164,7 @@ int window_mc(Options& o, const json::Path& factors, bool iid) {
     else {
         std::cout << "Window contact (" << o.selection << ")\n";
         if (result->reason)
-            std::cout << "Estimate unavailable (" << reason(*result->reason) << ")\n";
+            std::cout << "Estimate unavailable (" << mc::error_name(*result->reason) << ")\n";
         else
             std::cout << result->hits << " / " << plan.trials << " draws with contact, fraction "
                       << *result->fraction << '\n';

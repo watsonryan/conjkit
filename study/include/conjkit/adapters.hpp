@@ -9,6 +9,8 @@
 #include <conjkit/methods.hpp>
 #include <conjkit/multistep.hpp>
 
+#include <string_view>
+
 /// @brief Synchronous typed adapters exposed by the host study library.
 namespace conjkit::adapters {
 
@@ -159,6 +161,27 @@ enum class Error {
     unknown_provider, ///< A compiled provider could not be resolved.
     trial_budget      ///< A trial request exceeds the explicit budget.
 };
+
+/// @brief Name an adapters failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::unknown_method:
+        return "unknown_method";
+    case Error::wrong_revision:
+        return "wrong_revision";
+    case Error::reference_only:
+        return "reference_only";
+    case Error::wrong_input:
+        return "wrong_input";
+    case Error::unknown_provider:
+        return "unknown_provider";
+    case Error::trial_budget:
+        return "trial_budget";
+    }
+    return "unknown";
+}
 /// @brief Successful dispatch preserves the complete native result or numerical error.
 using Outcome = std::variant<
     std::expected<hall::Assessment, hall::Error>, std::expected<hall::Result, hall::Error>,

@@ -182,8 +182,35 @@ def no_visits():
     assert "pc_reason" not in json.loads(run(*options, "--method", "ephemeris", "--json").stdout)
 
 
+## @brief Check that advice follows the kind of failure and not a word in its message.
+# @param tmp Temporary parent for a directory that already exists.
+def advice(tmp):
+    pair = [TRACKS / "A.oem", TRACKS / "B.oem"]
+    screen = ["screen", *pair, "--screen-radius-m", 100]
+
+    def explain(*args, code):
+        return json.loads(run(*args, "--explain", code=code).stderr)["advice"]
+
+    # An invalid option value is a usage error, whatever the option is called.
+    usage = explain(*screen, "--covariance-policy", "bogus", code=2)
+    assert "--help" in usage and "bracketing" not in usage, usage
+    assert usage == explain(*screen, "--compute-pc", "always", code=2)
+    # A covariance series that cannot be applied is a covariance problem.
+    replaced = explain(*screen, "--primary-covariance", TRACKS / "A_cov.csv", code=2)
+    assert "bracketing covariance" in replaced, replaced
+    assert "physical radii" in explain("screen", *pair, code=2)
+    assert "physical radii" in explain("screen", *pair, "--screen-radius-m", 1,
+                                       "--primary-radius-m", 2, "--secondary-radius-m", 3,
+                                       "--independent", code=2)
+    missing = explain("screen", TRACKS / "missing.oem", pair[1], "--screen-radius-m", 100, code=3)
+    assert "file exists" in missing, missing
+    taken = tmp / "taken"
+    taken.mkdir()
+    assert "new directory" in explain(*screen, "--out", taken, code=6)
+
+
 if __name__ == "__main__":
     no_visits()
     with tempfile.TemporaryDirectory() as directory:
-        for check in (setup, windows, catalog):
+        for check in (setup, windows, catalog, advice):
             check(Path(directory))

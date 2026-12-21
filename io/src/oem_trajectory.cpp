@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/io/trajectory.hpp>
+#include <conjkit/errors.hpp>
 #include "ephemeris_profile.hpp"
 #include "trajectory_index.hpp"
 
@@ -144,7 +145,7 @@ std::expected<Indexed, Error> bind(const Input& src, io::OffsetTable table, cons
     const auto bind_source = [&](const auto& source,
                                  const auto& reader) -> std::expected<Indexed, Error> {
         auto blocks = prepare(source, reader, grid, track);
-        if (!blocks) return std::unexpected(blocks.error());
+        if (!blocks) return error_of(blocks);
         if (!track.verified) return std::unexpected(Error::invalid_product);
         return Indexed{source.id,
                        source.revision,

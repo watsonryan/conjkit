@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/shards.hpp>
+#include <conjkit/errors.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -332,7 +333,7 @@ std::expected<Inventory, Failure> Inventory::freeze(const fleet::Plan& plan, dig
     validation.tracks = data->tracks;
     fleet::Record probe{};
     auto page = fleet::scan(validation, 0, {&probe, 1});
-    if (!page) return std::unexpected(page.error());
+    if (!page) return error_of(page);
     data->edges.assign(plan.edges_s.begin(), plan.edges_s.end());
     data->slabs = data->edges.size() - 1;
     data->pairs = page->total / data->slabs;
@@ -391,7 +392,7 @@ std::expected<Packet, Failure> Inventory::execute(const Task& request) const {
             group.push_back(c.tracks[secondary]);
         }
         auto run = index::scan({c.edges, group, c.volume, c.tracks[primary].id});
-        if (!run) return std::unexpected(run.error());
+        if (!run) return error_of(run);
         accumulate(packet.coverage, run->coverage);
         std::ranges::sort(run->candidates, {}, [&](const auto& row) {
             return std::pair{c.offset.at(row.secondary), row.slab};

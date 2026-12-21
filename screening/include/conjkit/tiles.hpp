@@ -8,6 +8,7 @@
 #include <conjkit/io/trajectory.hpp>
 #include <memory>
 #include <functional>
+#include <string_view>
 
 /// @brief Host geometry only. Every pair still needs a separate risk assessment.
 namespace conjkit::tiles {
@@ -21,6 +22,29 @@ enum class Error {
     conflict,     ///< Retry or packet contents do not match replay.
     interrupted   ///< Cancellation before reconciliation.
 };
+
+/// @brief Name a tiles failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_plan:
+        return "invalid_plan";
+    case Error::invalid_tile:
+        return "invalid_tile";
+    case Error::budget:
+        return "budget";
+    case Error::stale:
+        return "stale";
+    case Error::missing:
+        return "missing";
+    case Error::conflict:
+        return "conflict";
+    case Error::interrupted:
+        return "interrupted";
+    }
+    return "unknown";
+}
 
 /// @brief Borrow source stencils and supply the reporting grid independently of source knots.
 struct Plan {

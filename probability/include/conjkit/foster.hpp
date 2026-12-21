@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <string_view>
 
 namespace conjkit::pc {
 
@@ -61,6 +62,25 @@ enum class FosterError : std::uint8_t {
     numerical_range, ///< Exceeded supported scales, underflow or saturated integral.
     no_convergence   ///< Mesh exhausted before two successive refinements agreed.
 };
+
+/// @brief Name a Foster integration failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(FosterError error) noexcept {
+    switch (error) {
+    case FosterError::invalid_input:
+        return "invalid_input";
+    case FosterError::undefined_axis:
+        return "undefined_axis";
+    case FosterError::covariance:
+        return "covariance";
+    case FosterError::numerical_range:
+        return "numerical_range";
+    case FosterError::no_convergence:
+        return "no_convergence";
+    }
+    return "unknown";
+}
 
 /// @brief Point estimate with the geometry and integration diagnostics used to produce it.
 struct FosterEstimate {

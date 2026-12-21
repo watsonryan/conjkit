@@ -7,6 +7,8 @@
 
 #include <conjkit/contracts.hpp>
 
+#include <string_view>
+
 /// @brief Study-only prioritization, without maneuver authorization.
 namespace conjkit::assessment {
 
@@ -54,6 +56,19 @@ enum class Error {
     invalid_policy,    ///< Probability comparison is outside (0,1] or nonfinite.
     invalid_radius = 3 ///< Combined radius bounds include zero.
 };
+
+/// @brief Name an assessment failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_policy:
+        return "invalid_policy";
+    case Error::invalid_radius:
+        return "invalid_radius";
+    }
+    return "unknown";
+}
 
 /**
  * @brief Prioritize an event without applying the provider's time or distance cuts.

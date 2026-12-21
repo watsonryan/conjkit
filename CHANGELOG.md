@@ -57,6 +57,12 @@ Commits before the tag carried the same version number. Compared with those:
   only identity and dispatch fields. `methods::Family`, `Access`, `Input`,
   `Workspace`, `Comparator`, `executable()` and `references()` were removed.
 - A study requests a reference identity through `study::Method::reference`.
+- Every public error type has `error_name()`, which gives a stable identifier
+  for each value. `error_of(result)` in `<conjkit/errors.hpp>` hands the
+  error of a failed result to a caller with another value type.
+- `--explain` chooses its advice from the kind of failure, set where the
+  failure is raised, and no longer from words in the message. An invalid
+  option value gets usage advice.
 - `multistep::Study` gained `covariance_basis`, which changes its layout.
 - State epochs must increase strictly across all segments of an ephemeris.
 - Burn simulation, the CDM trial calculator, the impulse and free-drift

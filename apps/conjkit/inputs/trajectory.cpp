@@ -129,21 +129,23 @@ void attach(Product& product, const Object& object, const std::string& contents)
     if (!decoded) reject(*object.covariance, decoded.error());
     auto& rows = decoded->rows;
     if (decoded->elapsed != product.relative)
-        fail(2, "ephemeris and covariance time origins differ");
+        fail(2, "ephemeris and covariance time origins differ", Remedy::covariance);
     if (auto* native = std::get_if<tr::NativeProduct>(&product.data)) {
         if (product.identity.format == ProductFormat::ocm &&
             (native->segments.size() != 1 || !native->segments.front().covariances.empty()))
-            fail(2, "an OCM sidecar requires one segment without embedded covariance");
+            fail(2, "an OCM sidecar requires one segment without embedded covariance",
+                 Remedy::covariance);
         auto& data = native->segments.front().covariances;
-        if (!data.empty()) fail(2, "cannot replace inline CSV covariance");
+        if (!data.empty()) fail(2, "cannot replace inline CSV covariance", Remedy::covariance);
         if (rows.front().epoch < product.first || rows.back().epoch > product.last)
-            fail(2, "covariance epoch outside the trajectory");
+            fail(2, "covariance epoch outside the trajectory", Remedy::covariance);
         data = std::move(rows);
         return;
     }
     auto& oem = std::get<io::Oem>(product.data);
     for (const auto& segment : oem.segments)
-        if (!segment.covariances.empty()) fail(2, "cannot replace embedded OEM covariance");
+        if (!segment.covariances.empty())
+            fail(2, "cannot replace embedded OEM covariance", Remedy::covariance);
     // The augmented in-memory product no longer represents the OEM bytes alone.
     // Both file digests remain in the source provenance.
     oem.raw.clear();
@@ -154,7 +156,7 @@ void attach(Product& product, const Object& object, const std::string& contents)
         while (segment != oem.segments.end() && segment->stop < *label)
             ++segment;
         if (segment == oem.segments.end() || *label < segment->start)
-            fail(2, "covariance epoch outside OEM segments");
+            fail(2, "covariance epoch outside OEM segments", Remedy::covariance);
         segment->covariances.push_back({*label, row.frame, row.matrix_si});
     }
 }
@@ -202,7 +204,7 @@ Product read_product(Object& object, std::string fallback) {
         if (!decoded) reject(object.ephemeris, decoded.error());
         product = from_ocm(std::move(*decoded));
         if (object.frame && *object.frame != product.frame)
-            fail(2, object.ephemeris.string() + " inconsistent OCM reference frame");
+            fail(2, object.ephemeris.string() + " inconsistent OCM reference frame", Remedy::frame);
         object.frame = product.frame;
         if (object.id.empty()) object.id = product.id;
     } else if (first.starts_with('<') || first.starts_with("CCSDS_OEM_VERS")) {
@@ -214,7 +216,8 @@ Product read_product(Object& object, std::string fallback) {
         if (object.id.empty()) object.id = decoded->object_id;
         for (const auto& segment : decoded->segments) {
             if (object.frame && *object.frame != segment.frame)
-                fail(2, object.ephemeris.string() + " inconsistent OEM reference frame");
+                fail(2, object.ephemeris.string() + " inconsistent OEM reference frame",
+                     Remedy::frame);
             object.frame = segment.frame;
         }
         auto& a = decoded->segments.front();
@@ -298,7 +301,7 @@ Inputs align(std::span<const tr::Input> sources, tr::Request request, bool relat
     if (start) request.begin = std::max(request.begin, *start);
     if (stop) request.end = std::min(request.end, *stop);
     if (request.begin >= request.end)
-        fail(4, "no positive-duration overlap with usable trajectories");
+        fail(4, "no positive-duration overlap with usable trajectories", Remedy::coverage);
     auto ledger = tr::normalize_mixed(sources, offsets, request);
     if (!ledger) {
         if (ledger.error() == tr::Error::invalid_identity)
@@ -327,7 +330,8 @@ Inputs normalize_pair(const Product& a, const Product& b, std::chrono::nanosecon
                         b.identity.id + " match by " + std::string(decision.basis) + ")");
         if (primary.id == b.id) fail(2, "object IDs must be distinct");
         if (primary.relative != b.relative) fail(2, "cannot pair elapsed t_s with absolute epochs");
-        if (primary.frame != b.frame) fail(2, "both trajectories must use the same frame");
+        if (primary.frame != b.frame)
+            fail(2, "both trajectories must use the same frame", Remedy::frame);
         first = std::max(first, primary.first);
         last = std::min(last, primary.last);
     };

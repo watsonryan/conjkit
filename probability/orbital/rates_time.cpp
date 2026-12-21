@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "rates_field.hpp"
+#include <conjkit/errors.hpp>
 #include "rates_math.hpp"
 
 #include <algorithm>
@@ -32,13 +33,13 @@ struct Study {
         if (work.samples >= options.max_samples) return std::unexpected(Error::work_limit);
         ++work.samples;
         const auto state = path(t);
-        if (!state) return std::unexpected(state.error());
+        if (!state) return error_of(state);
         const auto field = detail::prepare(*state, radius, nullptr);
-        if (!field) return std::unexpected(field.error());
+        if (!field) return error_of(field);
         frequency = std::max(frequency, field->frequency);
         const auto result =
             detail::angular(*field, options.surface, options.max_nodes - history.nodes, &work);
-        if (!result) return std::unexpected(result.error());
+        if (!result) return error_of(result);
         history.nodes += result->diagnostic.nodes;
         history.quality.nonpositive_directions += field->nonpositive;
         history.quality.negative_directions += field->negative;
@@ -62,9 +63,9 @@ struct Study {
                          b = std::midpoint(best.time_s, right);
             if (!(left < a && a < best.time_s && best.time_s < b && b < right)) break;
             const auto x = at(a);
-            if (!x) return std::unexpected(x.error());
+            if (!x) return error_of(x);
             const auto y = at(b);
-            if (!y) return std::unexpected(y.error());
+            if (!y) return error_of(y);
             history.probes += 2;
             if (x->rate.per_s > best.rate.per_s && x->rate.per_s >= y->rate.per_s) {
                 right = best.time_s;
@@ -101,7 +102,7 @@ struct Study {
                 } else {
                     const auto peak =
                         refine(points[i + (j - i) / 2], points[i - 1].time_s, points[j + 1].time_s);
-                    if (!peak) return std::unexpected(peak.error());
+                    if (!peak) return error_of(peak);
                     history.peaks.push_back(*peak);
                 }
             }
@@ -145,7 +146,7 @@ std::expected<History, Error> integrate_piece(const Path& path, Window window, d
                 const auto t =
                     std::lerp(begin, end, static_cast<double>(i) / static_cast<double>(n));
                 const auto point = study.at(t);
-                if (!point) return std::unexpected(point.error());
+                if (!point) return error_of(point);
                 mesh[i] = *point;
             }
             if (i && mesh[i].time_s <= mesh[i - 1].time_s)
@@ -171,7 +172,7 @@ std::expected<History, Error> integrate_piece(const Path& path, Window window, d
                                        [](const Point& p) { return p.rate.underflow; }))
                 return std::unexpected(Error::numerical_range);
             auto status = study.maxima();
-            if (!status) return std::unexpected(status.error());
+            if (!status) return error_of(status);
             h.evidence = *interpret(nc, options.probability);
             h.quality.converged = true;
             h.quality.omitted_upper = 0.;

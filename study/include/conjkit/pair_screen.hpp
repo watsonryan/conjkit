@@ -74,6 +74,21 @@ enum class Error {
     screening_failure ///< No complete screening result could be assembled.
 };
 
+/// @brief Name a pair screen failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_input:
+        return "invalid_input";
+    case Error::invalid_radius:
+        return "invalid_radius";
+    case Error::screening_failure:
+        return "screening_failure";
+    }
+    return "unknown";
+}
+
 /// @brief Parameters for one screening sphere and two spherical objects.
 struct Request {
     screen::Sphere sphere;                   ///< Center-to-center screening threshold in meters.

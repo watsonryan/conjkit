@@ -91,10 +91,12 @@ void bind_radii(Options& o) {
     if (a) o.request.primary = HardBodyRadius{*a};
     if (b) o.request.secondary = HardBodyRadius{*b};
     if (a.value_or(0.) + b.value_or(0.) > o.request.sphere.radius_m)
-        fail(2, "screening radius must cover the combined hard-body radius");
+        fail(2, "screening radius must cover the combined hard-body radius", Remedy::radii);
     if (o.require_pc && !(a && b && o.request.independent))
-        fail(2, "required Pc needs --primary-radius-m, --secondary-radius-m and --independent "
-                "or equivalent input settings");
+        fail(2,
+             "required Pc needs --primary-radius-m, --secondary-radius-m and --independent "
+             "or equivalent input settings",
+             Remedy::dependence);
 }
 
 Options read_pair(const std::filesystem::path& path) {

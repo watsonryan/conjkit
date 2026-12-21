@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/credibility.hpp>
+#include <conjkit/errors.hpp>
 #include "core/numerics/vec3.hpp"
 
 #include <algorithm>
@@ -418,7 +419,7 @@ std::expected<Spatial, Error> solve(const std::expected<rates::Flow, rates::Erro
                           ? 0.
                           : std::max(0., result.minimum_squared - search.pending.top().lower);
     const auto uc = score(result.minimum_squared);
-    if (!uc) return std::unexpected(uc.error());
+    if (!uc) return error_of(uc);
     result.uc = *uc;
     return result;
 }
@@ -447,7 +448,7 @@ std::expected<Series, Error> sequence(std::size_t count, Time time, At at, doubl
     Series series{};
     for (std::size_t i = 0; i < count; ++i) {
         const auto sample = solve(at(i), radius, options);
-        if (!sample) return std::unexpected(sample.error());
+        if (!sample) return error_of(sample);
         series.times_s.push_back(time(i));
         series.samples.push_back(*sample);
         series.cells += sample->cells;
@@ -512,7 +513,7 @@ std::expected<Planar, Error> disk(pc::Plane plane, double radius_m,
                    : std::hypot(std::fma(c, v, b * u), std::sqrt(det) * u) / std::sqrt(c);
         const double md = metric * (distance / std::sqrt(scale));
         const auto uc = score(md * md);
-        if (!uc) return std::unexpected(uc.error());
+        if (!uc) return error_of(uc);
         return Planar{*uc, md * md, {p[0] * distance, p[1] * distance}, residual, i};
     }
     return std::unexpected(Error::no_convergence);
@@ -556,9 +557,9 @@ std::expected<Peak, Error> peak(const Path& path, std::span<const double> times,
     auto probe = [&](double time) -> std::expected<Spatial, Error> {
         if (result.evaluations >= budget) return std::unexpected(Error::sample_limit);
         const auto state = path(time);
-        if (!state) return std::unexpected(state.error());
+        if (!state) return error_of(state);
         const auto q = sphere(*state, radius_m, options.spatial);
-        if (!q) return std::unexpected(q.error());
+        if (!q) return error_of(q);
         if (!result.evaluations || q->minimum_squared < result.sample.minimum_squared ||
             (q->minimum_squared == result.sample.minimum_squared && time < result.time_s)) {
             result.sample = *q;
@@ -571,7 +572,7 @@ std::expected<Peak, Error> peak(const Path& path, std::span<const double> times,
     auto& grid = result.grid;
     for (auto t : times) {
         const auto q = probe(t);
-        if (!q) return std::unexpected(q.error());
+        if (!q) return error_of(q);
         if (grid.samples.empty() ||
             q->minimum_squared < grid.samples[grid.peak_index].minimum_squared) {
             grid.peak_index = grid.samples.size();
@@ -592,9 +593,9 @@ std::expected<Peak, Error> peak(const Path& path, std::span<const double> times,
         constexpr double fraction = .3819660112501051518;
         double a = std::lerp(lo, hi, fraction), b = std::lerp(lo, hi, 1. - fraction);
         auto x = probe(a);
-        if (!x) return std::unexpected(x.error());
+        if (!x) return error_of(x);
         auto y = probe(b);
-        if (!y) return std::unexpected(y.error());
+        if (!y) return error_of(y);
         while (hi - lo > options.time_tolerance_s) {
             if (!(lo < a && a < b && b < hi)) return std::unexpected(Error::no_convergence);
             if (x->minimum_squared <= y->minimum_squared) {
@@ -603,14 +604,14 @@ std::expected<Peak, Error> peak(const Path& path, std::span<const double> times,
                 y = x;
                 a = std::lerp(lo, hi, fraction);
                 x = probe(a);
-                if (!x) return std::unexpected(x.error());
+                if (!x) return error_of(x);
             } else {
                 lo = a;
                 a = b;
                 x = y;
                 b = std::lerp(lo, hi, 1. - fraction);
                 y = probe(b);
-                if (!y) return std::unexpected(y.error());
+                if (!y) return error_of(y);
             }
         }
     }

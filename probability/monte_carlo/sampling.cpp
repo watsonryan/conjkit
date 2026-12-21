@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/sampling.hpp>
+#include <conjkit/errors.hpp>
 #include "core/numerics/compensated.hpp"
 
 #include <algorithm>
@@ -99,7 +100,7 @@ std::expected<double, Error> invert(Counts counts, double confidence, bool lower
         const auto mid = std::midpoint(lo, hi);
         const auto below =
             below_root(counts.trials, cut, std::bit_cast<double>(mid), right, target, lower);
-        if (!below) return std::unexpected(below.error());
+        if (!below) return error_of(below);
         if (*below)
             lo = mid;
         else
@@ -263,9 +264,9 @@ std::expected<Limits, Error> clopper_pearson(Counts counts, double confidence) n
     if (hits == 0) return Limits{0., boundary_limit(n, confidence, false), confidence};
     if (hits == n) return Limits{boundary_limit(n, confidence, true), 1., confidence};
     const auto lo = invert(counts, confidence, true);
-    if (!lo) return std::unexpected(lo.error());
+    if (!lo) return error_of(lo);
     const auto hi = invert(counts, confidence, false);
-    if (!hi) return std::unexpected(hi.error());
+    if (!hi) return error_of(hi);
     return Limits{*lo, *hi, confidence};
 }
 
@@ -274,11 +275,11 @@ std::expected<Fixed, Error> fixed(Counts counts, double confidence,
     if (target && !(*target > 0 && std::isfinite(*target)))
         return std::unexpected(Error::invalid_input);
     const auto limits = clopper_pearson(counts, confidence);
-    if (!limits) return std::unexpected(limits.error());
+    if (!limits) return error_of(limits);
     const double tail = .5 * (1. + confidence);
     if (!(tail > .5 && tail < 1.)) return std::unexpected(Error::numerical_range);
     const auto central = clopper_pearson(counts, tail);
-    if (!central) return std::unexpected(central.error());
+    if (!central) return error_of(central);
     const double fraction = static_cast<double>(counts.hits) / counts.trials;
     auto precision = Precision::unspecified;
     if (target) {
@@ -318,7 +319,7 @@ std::array<double, 2> normal_pair(std::uint64_t seed, std::uint64_t trial,
 std::expected<Shard, Error> disk(const Study& study, std::uint64_t first,
                                  std::uint64_t count) noexcept {
     const auto factor = prepare(study);
-    if (!factor) return std::unexpected(factor.error());
+    if (!factor) return error_of(factor);
     if (count > max_shard_trials) return std::unexpected(Error::work_limit);
     if (!valid_range(study.trials, first, count)) return std::unexpected(Error::invalid_input);
     Shard shard{study, first, count, 0};
@@ -333,7 +334,7 @@ std::expected<Shard, Error> disk(const Study& study, std::uint64_t first,
 
 /** @brief Sum adjacent ranges while enforcing the plan and fixed trial budget. */
 std::expected<Counts, Error> aggregate(const Study& study, std::span<const Shard> shards) noexcept {
-    if (auto plan = prepare(study); !plan) return std::unexpected(plan.error());
+    if (auto plan = prepare(study); !plan) return error_of(plan);
     Counts total{0, 0};
     for (const auto& part : shards) {
         if (!same_study(study, part.study)) return std::unexpected(Error::mixed_study);

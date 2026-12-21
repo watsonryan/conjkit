@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/screen.hpp>
+#include <conjkit/errors.hpp>
 #include "core/numerics/vec3.hpp"
 
 #include <algorithm>
@@ -253,7 +254,7 @@ std::expected<LinearPass, Error> closest(const CartesianState& state, double end
     pass.closest_window = {0., end};
     if (!pass.plateau) {
         const auto q = minimum(state, ones);
-        if (!q) return std::unexpected(q.error());
+        if (!q) return error_of(q);
         const auto t = clipped(q->center, end);
         pass.closest_window = {t.low, t.high};
         double projection = 0., speed2 = 0.;
@@ -316,7 +317,7 @@ std::expected<LinearPass, Error> in_ellipsoid(LinearPass pass, const CartesianSt
     Quadratic q{};
     if (!pass.plateau) {
         const auto result = minimum(state, axes);
-        if (!result) return std::unexpected(result.error());
+        if (!result) return error_of(result);
         q = *result;
     }
     const Bounds best = metric(state, axes, clipped(q.center, end));
@@ -361,7 +362,7 @@ std::expected<Certificate, Error> exclude(const RelativeSegment& segment,
         !std::isfinite(e) || e < 0. || !std::isfinite(a) || a < 0.)
         return std::unexpected(Error::invalid_motion);
     const auto axes = dimensions(volume);
-    if (!axes) return std::unexpected(axes.error());
+    if (!axes) return error_of(axes);
 
     // Bound the departure from the endpoint chord by e + a h^2 / 8.
     const auto ah2 = product(product(a, h).high, h);
@@ -392,7 +393,7 @@ std::expected<LinearPass, Error> linear(const CartesianState& relative, double d
         !std::isfinite(duration_s) || duration_s <= 0.)
         return std::unexpected(Error::invalid_motion);
     const auto axes = dimensions(volume);
-    if (!axes) return std::unexpected(axes.error());
+    if (!axes) return error_of(axes);
     const auto pass = closest(relative, duration_s);
     if (!pass) return pass;
     if (std::holds_alternative<Box>(volume)) return in_box(*pass, relative, *axes, duration_s);

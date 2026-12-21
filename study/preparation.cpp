@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/study.hpp>
+#include <conjkit/errors.hpp>
 #include "prepared.hpp"
 #include "operations.hpp"
 #include <algorithm>
@@ -205,7 +206,7 @@ digest::Hash dependencies(const Campaign& c, const Scenario& s, const Product& a
 Result<Product> Product::from_oem(ProductMetadata metadata, io::Oem oem, PreparationIssue* issue) {
     if (issue) *issue = {};
     Product p{std::move(metadata), std::move(oem)};
-    if (auto ok = admissible(p, nullptr, issue); !ok) return std::unexpected(ok.error());
+    if (auto ok = admissible(p, nullptr, issue); !ok) return error_of(ok);
     return p;
 }
 
@@ -213,7 +214,7 @@ Result<Product> Product::from_native(ProductMetadata metadata, trajectory::Nativ
                                      PreparationIssue* issue) {
     if (issue) *issue = {};
     Product p{std::move(metadata), std::move(native)};
-    if (auto ok = admissible(p, nullptr, issue); !ok) return std::unexpected(ok.error());
+    if (auto ok = admissible(p, nullptr, issue); !ok) return error_of(ok);
     return p;
 }
 
@@ -244,7 +245,7 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
     std::map<Id, const Product*> baseline;
     std::set<std::string> names;
     for (const auto& p : c.catalog) {
-        if (auto ok = admissible(p, &c, issue); !ok) return std::unexpected(ok.error());
+        if (auto ok = admissible(p, &c, issue); !ok) return error_of(ok);
         if (!names.insert(p.object_id()).second || !baseline.emplace(p.id, &p).second)
             return reject(issue, Error::invalid_inventory, "catalog", p.id);
     }
@@ -302,7 +303,7 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
         }
         std::set<Id> seen;
         for (const auto& p : s.overlay) {
-            if (auto ok = admissible(p, &c, issue); !ok) return std::unexpected(ok.error());
+            if (auto ok = admissible(p, &c, issue); !ok) return error_of(ok);
             if (!seen.insert(p.id).second || !baseline.contains(p.id) ||
                 baseline.at(p.id)->object_id() != p.object_id())
                 return reject(issue, Error::invalid_inventory, "overlay", p.id);

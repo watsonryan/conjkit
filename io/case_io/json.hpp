@@ -31,8 +31,9 @@ using List = std::vector<std::string>;
 /// @brief Stop a command with a typed process boundary diagnostic.
 /// @param code Stable exit code.
 /// @param text Diagnostic including the affected field or path.
-[[noreturn]] inline void fail(int code, std::string text) {
-    throw Diagnostic{code, std::move(text)};
+/// @param remedy What to check, when it is more specific than the exit code.
+[[noreturn]] inline void fail(int code, std::string text, Remedy remedy = Remedy::unspecified) {
+    throw Diagnostic{code, std::move(text), remedy};
 }
 
 /// @brief Read one complete local file without following paths from untrusted checksums.
@@ -41,7 +42,7 @@ using List = std::vector<std::string>;
 inline std::string bytes(const Path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in || !std::filesystem::is_regular_file(path))
-        fail(3, "unavailable input " + path.string());
+        fail(3, "unavailable input " + path.string(), Remedy::input);
     std::string data{std::istreambuf_iterator<char>(in), {}};
     if (in.bad()) fail(3, "read failed " + path.string());
     return data;

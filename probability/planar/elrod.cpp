@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/elrod.hpp>
+#include <conjkit/errors.hpp>
 #include "core/numerics/compensated.hpp"
 #include "normal_interval.hpp"
 #include <algorithm>
@@ -67,7 +68,7 @@ std::expected<ElrodEstimate, Error> elrod(Plane p, double radius_m, ElrodOptions
         return std::unexpected(Error::invalid_input);
     const auto conditioned =
         condition(p, radius_m, Conditioning::elrod, options.covariance_policy, floor);
-    if (!conditioned) return std::unexpected(conditioned.error());
+    if (!conditioned) return error_of(conditioned);
     p = conditioned->plane;
     const double scale = std::scalbn(1., std::ilogb(std::max(p.xx_m2, p.yy_m2)));
     const auto det = determinant(p, scale);

@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/orbital_rescreen.hpp>
+#include <conjkit/errors.hpp>
 #include "orbital_inventory.hpp"
 #include "visit_support.hpp"
 
@@ -316,7 +317,7 @@ std::expected<Campaign, BoundedFailure> bounded(const orbital_fleet::Plan& plan,
     if (!plan.protected_id) return std::unexpected(primary_required);
     if (required.nominal != plan.ledger.identity()) return std::unexpected(stale);
     const auto manifest = manifest::encode(run);
-    if (!manifest) return std::unexpected(manifest.error());
+    if (!manifest) return error_of(manifest);
     const std::set<std::uint64_t> comparison(required.secondaries.begin(),
                                              required.secondaries.end());
     if (comparison.empty() || comparison.contains(*plan.protected_id) ||
@@ -353,7 +354,7 @@ std::expected<Campaign, BoundedFailure> bounded(const orbital_fleet::Plan& plan,
     Campaign result{};
     result.manifest = digest::sha256(*manifest);
     auto baseline = screen_plan(plan, result.manifest, pairs_per_shard);
-    if (!baseline) return std::unexpected(baseline.error());
+    if (!baseline) return error_of(baseline);
     result.nominal = std::move(*baseline);
     const bool sphere = schedule::detail::fixed_sphere(plan.volumes);
     result.scenarios.reserve(duties.size());
@@ -362,7 +363,7 @@ std::expected<Campaign, BoundedFailure> bounded(const orbital_fleet::Plan& plan,
         const Plan alternate{*ledger, plan.volumes, plan.volume_profile, plan.options,
                              plan.protected_id};
         auto study = screen_plan(alternate, result.manifest, pairs_per_shard);
-        if (!study) return std::unexpected(study.error());
+        if (!study) return error_of(study);
         const auto& duty = *duties.at(id);
         position.emplace(id, result.scenarios.size());
         auto changes = compare(result.nominal, *study, sphere);
@@ -425,7 +426,7 @@ std::expected<manifest::Change, BoundedFailure> current(const Campaign& campaign
                                                         const manifest::Run& previous,
                                                         const manifest::Run& latest, Instant now) {
     const auto bytes = manifest::encode(previous);
-    if (!bytes) return std::unexpected(bytes.error());
+    if (!bytes) return error_of(bytes);
     if (campaign.nominal.pairs.empty() || campaign.identity != identity(campaign) ||
         digest::sha256(*bytes) != campaign.manifest)
         return std::unexpected(BoundedError::stale);
@@ -436,7 +437,7 @@ std::expected<manifest::Change, BoundedFailure> current(const Campaign& campaign
         if (!time) return std::unexpected(BoundedError::invalid_inventory);
         const auto status =
             manifest::check(previous, latest, {pair.primary, pair.secondary, *time}, now);
-        if (!status) return std::unexpected(status.error());
+        if (!status) return error_of(status);
         if (*status != manifest::Change::current) return *status;
     }
     return manifest::Change::current;

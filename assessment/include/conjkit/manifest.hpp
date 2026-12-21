@@ -7,6 +7,7 @@
 #include <conjkit/contracts.hpp>
 #include <conjkit/digest.hpp>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /// @brief Canonical run inventories for cutoff replay and selective invalidation.
@@ -107,6 +108,43 @@ enum class Error {
     mismatched_product,     ///< Decoded product, producer or raw digest disagrees.
     outside_support         ///< Supplied revision does not cover the requested interval.
 };
+
+/// @brief Name a manifest failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::bad_record:
+        return "bad_record";
+    case Error::missing:
+        return "missing";
+    case Error::future:
+        return "future";
+    case Error::duplicate:
+        return "duplicate";
+    case Error::order:
+        return "order";
+    case Error::encoding:
+        return "encoding";
+    case Error::checksum:
+        return "checksum";
+    case Error::missing_revision:
+        return "missing_revision";
+    case Error::missing_receipt:
+        return "missing_receipt";
+    case Error::creation_after_receipt:
+        return "creation_after_receipt";
+    case Error::inactive:
+        return "inactive";
+    case Error::invalid_lineage:
+        return "invalid_lineage";
+    case Error::mismatched_product:
+        return "mismatched_product";
+    case Error::outside_support:
+        return "outside_support";
+    }
+    return "unknown";
+}
 /// @brief The offending archive record, with zero IDs for an inventory-wide error.
 struct Issue {
     Error reason{};           ///< Specific admissibility failure.

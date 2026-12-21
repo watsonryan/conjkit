@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/uncertainty.hpp>
+#include <conjkit/errors.hpp>
 #include "screening/encounter/encounter_density.hpp"
 #include <algorithm>
 #include <cmath>
@@ -29,7 +30,7 @@ double residual(double covariance, double sigma, double first, double second) no
 std::expected<Vec3, Failure> response(encounter::Object body, Driver driver) noexcept {
     if (!(driver.sigma > 0) || !std::isfinite(driver.sigma)) return std::unexpected(Error::invalid);
     const auto covariance = encounter::inertial_covariance(body);
-    if (!covariance) return std::unexpected(covariance.error());
+    if (!covariance) return error_of(covariance);
     auto shift = driver.sensitivity_m;
     for (auto& v : shift) {
         const auto before = v;
@@ -198,7 +199,7 @@ std::expected<ScaleSample, Failure> sample(Pair p, double r, Object change, doub
         if (z >= 40.) return ScaleSample{f, 0., Source::rounded};
         if (z <= -9.) return ScaleSample{f, 1., Source::rounded};
     }
-    return std::unexpected(estimate.error());
+    return error_of(estimate);
 }
 /// @brief Search a single scaling direction, keeping every numerical probe.
 /// @param p Independent projected pair.
@@ -213,13 +214,13 @@ std::expected<Profile, Failure> profile(Pair p, double r, Object choice, Dilutio
     auto& rows = result.trials;
     auto probe = [&](double f) -> std::expected<double, Failure> {
         auto q = sample(p, r, choice, f);
-        if (!q) return std::unexpected(q.error());
+        if (!q) return error_of(q);
         if (q->probability > rows[result.peak].probability) result.peak = rows.size();
         rows.push_back(*q);
         return q->probability;
     };
     const auto endpoint = probe(0.);
-    if (!endpoint) return std::unexpected(endpoint.error());
+    if (!endpoint) return error_of(endpoint);
     const bool constant = (choice == Object::primary && zero(p.primary)) ||
                           (choice == Object::secondary && zero(p.secondary));
     if (constant || (rows.back().source == Source::limit && *endpoint >= .5) || *endpoint == 1.) {
@@ -233,7 +234,7 @@ std::expected<Profile, Failure> profile(Pair p, double r, Object choice, Dilutio
             for (double f = ratio;; f *= ratio) {
                 if (rows.size() >= options.budget || !std::isnormal(f * f)) return result;
                 auto q = probe(f);
-                if (!q) return std::unexpected(q.error());
+                if (!q) return error_of(q);
                 const auto best = rows[result.peak].probability;
                 if ((*q <= last && *q < best * .9) ||
                     (ratio < 1. && std::abs(*q - *endpoint) <= 1.e-12 * best) ||
@@ -314,9 +315,9 @@ std::expected<Modification, Failure> replace(Pair p) noexcept {
 template <class Result, class Evaluate>
 std::expected<Result, Failure> integrate(const std::expected<Modification, Failure>& model,
                                          Evaluate evaluate) noexcept {
-    if (!model) return std::unexpected(model.error());
+    if (!model) return error_of(model);
     const auto estimate = evaluate(model->plane);
-    if (!estimate) return std::unexpected(estimate.error());
+    if (!estimate) return error_of(estimate);
     return Result{model->changed, model->variance, model->plane, *estimate};
 }
 } // namespace
@@ -401,7 +402,7 @@ combine(const rates::Gaussian& primary, const rates::Gaussian& secondary, const 
             out.velocity_m2ps2[i][j] = combined[i + 3][j + 3];
         }
     }
-    if (auto check = rates::condition(out); !check) return std::unexpected(check.error());
+    if (auto check = rates::condition(out); !check) return error_of(check);
     return out;
 }
 } // namespace
@@ -421,7 +422,7 @@ std::expected<DensityStudy, Failure> dcp(const State& a, const State& b, encount
     if (!(r > 0 && std::isfinite(r))) return std::unexpected(Error::invalid);
     const auto cross =
         cross_covariance(pack(a.distribution), pack(b.distribution), first, second, rho);
-    if (!cross) return std::unexpected(cross.error());
+    if (!cross) return error_of(cross);
     auto baseline = relative(a.distribution, b.distribution, encounter::Independent{});
     using numerics::Wide;
     numerics::Matrix<6> density{};
@@ -459,7 +460,7 @@ std::expected<RegionReplacement, Failure> frisbee(Pair pair, double r,
 std::expected<Pair, Failure> project(const encounter::Object& a, const encounter::Object& b,
                                      encounter::Limits limits) noexcept {
     const auto prepared = encounter::prepare(a, b, encounter::Independent{}, limits);
-    if (!prepared) return std::unexpected(prepared.error());
+    if (!prepared) return error_of(prepared);
     const auto first = encounter::inertial_covariance(a),
                second = encounter::inertial_covariance(b);
     if (!first || !second) return std::unexpected(!first ? first.error() : second.error());
@@ -473,13 +474,13 @@ std::expected<pc::Plane, Failure> project(encounter::Object known, const Cartesi
     // Reuse the compensated two-object projection. Two equal independent
     // blocks produce exactly twice the projected marginal in the same axes.
     auto first = encounter::inertial_covariance(known);
-    if (!first) return std::unexpected(first.error());
+    if (!first) return error_of(first);
     known.covariance_m2 = *first;
     known.basis = encounter::Basis::inertial;
     auto duplicate = known;
     duplicate.state = other;
     auto projection = encounter::prepare(known, duplicate, encounter::Independent{}, limits);
-    if (!projection) return std::unexpected(projection.error());
+    if (!projection) return error_of(projection);
     auto plane = projection->plane;
     plane.xx_m2 *= .5;
     plane.xy_m2 *= .5;
@@ -507,7 +508,7 @@ std::expected<Dilution, Failure> dilution(Pair pair, double r, DilutionOptions o
         (zero(pair.primary) && zero(pair.secondary)))
         return std::unexpected(Error::covariance);
     auto nominal = sample(pair, r, Object::both, 1.);
-    if (!nominal) return std::unexpected(nominal.error());
+    if (!nominal) return error_of(nominal);
     Dilution result{nominal->probability};
     unsigned flags = 0;
     double peak = nominal->probability;
@@ -521,7 +522,7 @@ std::expected<Dilution, Failure> dilution(Pair pair, double r, DilutionOptions o
             options.scales != Scaling::separate)
             continue;
         auto q = profile(pair, r, change, options, *nominal);
-        if (!q) return std::unexpected(q.error());
+        if (!q) return error_of(q);
         converged = converged && q->converged;
         if (q->diluted) {
             flags += change == Object::both ? 11 : change == Object::primary ? 10 : 1;
@@ -543,7 +544,7 @@ std::expected<Maximum, Failure> maximum(Pair p, double r, Search s) {
           s.change >= Object::primary && s.change <= Object::both))
         return std::unexpected(Error::invalid);
     const auto nominal = pc::disk(combined(p, s.change, 1), r);
-    if (!nominal) return std::unexpected(nominal.error());
+    if (!nominal) return error_of(nominal);
     Maximum out{*nominal, {{1, *nominal}}};
     out.trials.reserve(s.budget);
     bool failure = false;

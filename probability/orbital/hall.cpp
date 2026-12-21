@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "hall_overlap.hpp"
+#include <conjkit/errors.hpp>
 #include "hall_surface.hpp"
 
 #include <algorithm>
@@ -166,9 +167,9 @@ std::expected<Assessment, Error> assess(const Encounter& encounter,
                                         rates::Conditioning conditioning) noexcept {
     rates::Remediation diagnostics{};
     const auto p = initialize(encounter, conditioning, diagnostics);
-    if (!p) return std::unexpected(p.error());
+    if (!p) return error_of(p);
     const auto k = peak(*p, 64);
-    if (!k) return std::unexpected(k.error());
+    if (!k) return error_of(k);
     const auto& g = k->center.value.state;
     const double speed = norm(g.mean.velocity_mps);
     const double correction = std::log(speed / p->speed) + std::log(k->sigma / p->linear_width) +
@@ -202,11 +203,11 @@ std::expected<Result, Error> two_dimensional(const Encounter& encounter, Options
     if (!valid(o, false)) return std::unexpected(Error::invalid_input);
     Result r{};
     const auto p = initialize(encounter, o.conditioning, r.remediation);
-    if (!p) return std::unexpected(p.error());
+    if (!p) return error_of(p);
     const auto rough = peak(*p, o.max_iterations);
-    if (!rough) return std::unexpected(rough.error());
+    if (!rough) return error_of(rough);
     const auto k = refine_peak(*p, *rough, o.max_iterations);
-    if (!k) return std::unexpected(k.error());
+    if (!k) return error_of(k);
     r.plane_alternative = alternative(k->center, p->radius, o.conditioning, r.plane_covariance);
     const auto value = rates::detail::reduce(k->states, k->step, p->radius, o.surface,
                                              o.conditioning, r.remediation);

@@ -10,6 +10,7 @@
 #include "screening/options.hpp"
 #include "screening/report.hpp"
 #include "json.hpp"
+#include "remedy.hpp"
 #include "yaml_fields.hpp"
 #include <conjkit/digest.hpp>
 #include <conjkit/pair_geometry.hpp>
@@ -209,9 +210,9 @@ int geometry(std::string_view command, std::span<const std::string> args) {
             inspect ? "Sample spacing uses original epochs. Covariance support is checked "
                       "independently."
                     : "The nominal minimum includes endpoints. A gap can hide a closer approach."};
-        if (!inputs.full) notes.insert(advice("window"));
+        if (!inputs.full) notes.insert(advice(Remedy::coverage));
         for (const auto& g : result.gaps)
-            notes.insert(advice(g.reason));
+            notes.insert(advice(remedy_of(g.reason)));
         json::List explanations;
         for (auto note : notes) {
             explanations.push_back(q(note));

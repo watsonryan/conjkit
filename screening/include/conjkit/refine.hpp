@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <expected>
 #include <span>
+#include <string_view>
 
 namespace conjkit::screen {
 
@@ -85,6 +86,27 @@ enum class RefineError : std::uint8_t {
     unsupported_environment, ///< Missing round-to-nearest or gradual underflow.
     arithmetic_range         ///< A required enclosure exceeded the floating-point range.
 };
+
+/// @brief Name a refinement failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(RefineError error) noexcept {
+    switch (error) {
+    case RefineError::invalid_motion:
+        return "invalid_motion";
+    case RefineError::invalid_volume:
+        return "invalid_volume";
+    case RefineError::invalid_options:
+        return "invalid_options";
+    case RefineError::no_storage:
+        return "no_storage";
+    case RefineError::unsupported_environment:
+        return "unsupported_environment";
+    case RefineError::arithmetic_range:
+        return "arithmetic_range";
+    }
+    return "unknown";
+}
 
 /**
  * @brief Partition the full closed interval by volume membership and range trend.

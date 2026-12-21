@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/pc.hpp>
+#include <conjkit/errors.hpp>
 #include "normal_interval.hpp"
 
 #include <algorithm>
@@ -378,16 +379,16 @@ std::expected<PrincipalEstimate, Error> principal_circle(Plane p, double radius,
     if (!options.valid()) return std::unexpected(Error::invalid_input);
     const auto c = condition(p, radius, Conditioning::principal, options.covariance_policy,
                              options.minimum_variance_m2);
-    if (!c) return std::unexpected(c.error());
+    if (!c) return error_of(c);
     p = c->plane;
     if (mode < PrincipalOptions::min_disk_mode) {
         const double width = mode == 0 ? radius * (std::sqrt(std::numbers::pi) * .5) : radius;
         auto square = integrate_square(width, axes(p, width, &c->audit));
-        if (!square) return std::unexpected(square.error());
+        if (!square) return error_of(square);
         return PrincipalEstimate{*square, *c, mode, mode, false, false};
     }
     auto e = axes(p, radius, &c->audit);
-    if (!e) return std::unexpected(e.error());
+    if (!e) return error_of(e);
     const double m = e->absolute_mean_m[0], sigma = e->sigma_m[0];
     const bool clip =
         (m - radius) / sigma <= -4 || (m + radius - std::max(0., m - radius)) / sigma >= 4;
@@ -404,7 +405,7 @@ std::expected<PrincipalEstimate, Error> principal_circle(Plane p, double radius,
     }
     if (mode > 1 && !options.adaptive_fallback) return std::unexpected(Error::no_convergence);
     auto adaptive = integrate_disk(p, radius, e);
-    if (!adaptive) return std::unexpected(adaptive.error());
+    if (!adaptive) return error_of(adaptive);
     return PrincipalEstimate{*adaptive, *c, mode, 1, mode > 1, clip};
 }
 } // namespace conjkit::pc

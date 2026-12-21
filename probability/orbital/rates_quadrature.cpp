@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "rates_field.hpp"
+#include <conjkit/errors.hpp>
 #include "rates_math.hpp"
 
 #include <algorithm>
@@ -318,7 +319,7 @@ std::expected<Vec3, Error> sphere(const Field& f, unsigned order, double& effect
         if (spent >= allowance) return std::unexpected(Error::work_limit);
         ++spent;
         const auto term = contribution(f, n);
-        if (!term) return std::unexpected(term.error());
+        if (!term) return error_of(term);
         for (int k = 0; k < 3; ++k)
             sums[k].push(w * (*term)[k]);
         const double amplitude = (*term)[0];
@@ -335,7 +336,7 @@ std::expected<Vec3, Error> sphere(const Field& f, unsigned order, double& effect
     };
     if (localized) {
         const auto result = principal_sphere(f, rule, order, push);
-        if (!result) return std::unexpected(result.error());
+        if (!result) return error_of(result);
     } else
         for (unsigned j = 0; j < 2 * order; ++j) {
             const double phi = pi * j / order;
@@ -358,7 +359,7 @@ std::expected<Vec3, Error> sphere(const Field& f, unsigned order, double& effect
                     const double st = std::sin(theta);
                     const auto n = add(add({}, std::cos(theta), f.axis), st, direction);
                     const auto result = push(n, weight * half * rule[i].weight * st * pi / order);
-                    if (!result) return std::unexpected(result.error());
+                    if (!result) return error_of(result);
                 }
             }
         }
@@ -400,7 +401,7 @@ std::expected<Integral, Error> angular(const Field& f, Surface options, std::siz
         if (work) work->nodes += spent;
         if (!sample) {
             account();
-            return std::unexpected(sample.error());
+            return error_of(sample);
         }
         const double integral = (*sample)[0];
         const double delta = std::abs(integral - previous[0]);
@@ -473,7 +474,7 @@ std::expected<double, Error> lebedev(const Field& peak) noexcept {
                 }
                 const double n = std::sqrt(static_cast<double>(squared));
                 const auto term = contribution(peak, {i / n, j / n, k / n});
-                if (!term) return std::unexpected(term.error());
+                if (!term) return error_of(term);
                 total.push(weight * (*term)[0]);
             }
     return 4 * pi * total.value;

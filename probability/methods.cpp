@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/methods.hpp>
+#include <conjkit/errors.hpp>
 #include <conjkit/sequence.hpp>
 
 #include <array>
@@ -167,7 +168,7 @@ Outcome sample(pc::Plane plane, double radius, SampleSettings settings, std::uin
     if (settings.trials > allowance) return std::unexpected(Error::trial_budget);
     const auto shard =
         sampling::disk({plane, radius, settings.seed, settings.trials}, 0, settings.trials);
-    if (!shard) return std::unexpected(shard.error());
+    if (!shard) return error_of(shard);
     const sampling::Counts counts{shard->count, shard->hits};
     trials += counts.trials;
     const auto limits = sampling::clopper_pearson(counts, settings.confidence);

@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/ground.hpp>
+#include <conjkit/errors.hpp>
 #include <conjkit/io/multistep.hpp>
 #include "screening/fleet/orbital_inventory.hpp"
 
@@ -241,8 +242,7 @@ std::expected<Binding, Error> bind_request(const Request& r) {
     Binding key{};
     ++key.stats.binds;
     key.stats.manifest_bytes = bytes->size();
-    if (auto valid = bind_products(r, inventory->snapshot, key); !valid)
-        return std::unexpected(valid.error());
+    if (auto valid = bind_products(r, inventory->snapshot, key); !valid) return error_of(valid);
     const auto cdm = digest::sha256(selected->kvn);
     const auto population = artifact(r.run, manifest::Kind::catalog);
     if (population == digest::Hash{} ||
@@ -613,7 +613,7 @@ std::optional<MissMeters> separation(const orbital_fleet::Plan& plan, std::uint6
 
 std::expected<Prepared, Error> prepare(const Request& request) {
     auto key = bind_request(request);
-    if (!key) return std::unexpected(key.error());
+    if (!key) return error_of(key);
     return Prepared{std::make_shared<const Binding>(std::move(*key))};
 }
 PreparationStats Prepared::stats() const noexcept {
@@ -628,7 +628,7 @@ std::expected<evidence::Scope, Error> Prepared::scope(std::uint64_t event,
 std::expected<evidence::Scope, Error> scope(const Request& request, std::uint64_t event,
                                             std::uint64_t scenario) {
     auto index = prepare(request);
-    if (!index) return std::unexpected(index.error());
+    if (!index) return error_of(index);
     return index->scope(event, scenario);
 }
 bool Result::ready_for_review() const noexcept {
@@ -644,10 +644,10 @@ std::expected<Result, Error> replay(const Request& r, const Review& v) {
     const auto completion = v.calculated.value_or(v.now);
     if (completion < r.run.cutoff || completion > v.now) return std::unexpected(Error::clock);
     const auto key = bind_request(r);
-    if (!key) return std::unexpected(key.error());
+    if (!key) return error_of(key);
     std::optional<io::Cdm> message;
     auto receipts = decode(r, message);
-    if (!receipts) return std::unexpected(receipts.error());
+    if (!receipts) return error_of(receipts);
     for (const auto& sweep : r.nominal.volumes)
         if (sweep && (!contains(sweep->first, *message->hbr_m, sweep->dimension_error_m) ||
                       !contains(sweep->last, *message->hbr_m, sweep->dimension_error_m)))
@@ -756,7 +756,7 @@ std::expected<Result, Error> replay(const Request& r, const Review& v) {
     std::size_t unassessed = 0;
     for (auto [secondary, d] : key->duties) {
         auto finding = alternatives(r, *key, v, *campaign, records, d);
-        if (!finding) return std::unexpected(finding.error());
+        if (!finding) return error_of(finding);
         unassessed += finding->findings.unresolved;
         secondaries.push_back(*finding);
         const auto pair = std::ranges::find(pairs, secondary, &orbital_fleet::Pair::secondary);

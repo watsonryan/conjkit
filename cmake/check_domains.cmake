@@ -189,6 +189,8 @@ function(conjkit_check_domains)
       endforeach()
     endwhile()
   endforeach()
+  set(throwing io/src/epoch_text.hpp io/src/products.cpp io/src/xml.cpp
+      screening/refinement/schedule.cpp study/execution.cpp)
   # Tests, examples and drivers follow the same rule for naming a header.
   file(GLOB_RECURSE sources RELATIVE "${PROJECT_SOURCE_DIR}" CONFIGURE_DEPENDS
        "${PROJECT_SOURCE_DIR}/*.cpp" "${PROJECT_SOURCE_DIR}/*.hpp")
@@ -200,6 +202,18 @@ function(conjkit_check_domains)
          REGEX "^[ \t]*#[ \t]*include[ \t]*\"([^\"]*/)?[.][.]/")
     if(parents)
       message(FATAL_ERROR "${source} reaches a header through a parent directory: ${parents}")
+    endif()
+    # A library reports a failure through its return type. The exceptions are the parser
+    # diagnostics, the interval arithmetic and the rollback of a caller's sink, each of
+    # which is caught inside its own file or rethrown unchanged.
+    if(source MATCHES "^(core|assessment|trajectory|probability|screening|study|io/src|io/include)/"
+       AND NOT source IN_LIST throwing)
+      file(STRINGS "${PROJECT_SOURCE_DIR}/${source}" throws REGEX "(^|[^A-Za-z0-9_])throw([ ;]|$)")
+      foreach(line IN LISTS throws)
+        if(NOT line MATCHES "^[ \t]*(//|[*]|/[*])")
+          message(FATAL_ERROR "${source} throws. Return the error instead: ${line}")
+        endif()
+      endforeach()
     endif()
   endforeach()
   list(LENGTH conjkit_install count)

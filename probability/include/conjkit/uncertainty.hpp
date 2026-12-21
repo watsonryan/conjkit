@@ -9,6 +9,7 @@
 #include <conjkit/pc.hpp>
 #include <conjkit/rates.hpp>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 /// @brief Alternative uncertainty models for explicitly prepared, short encounters.
@@ -39,6 +40,23 @@ enum class Error {
     covariance, ///< Invalid marginal or joint covariance.
     numerical   ///< The requested change is outside the representable range.
 };
+
+/// @brief Name an uncertainty failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid:
+        return "invalid";
+    case Error::residual:
+        return "residual";
+    case Error::covariance:
+        return "covariance";
+    case Error::numerical:
+        return "numerical";
+    }
+    return "unknown";
+}
 /// @brief Preserve the original error domain of the failing stage.
 using Failure = std::variant<Error, encounter::Error, pc::Error, rates::Error, pc::FosterError>;
 /// @brief Form a density-induced cross block and evaluate both error models.

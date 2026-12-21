@@ -13,6 +13,7 @@
 #include <expected>
 #include <functional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 /// @brief Ground diagnostics based on peak Gaussian possibility over collision geometry.
@@ -28,6 +29,29 @@ enum class Error {
     state_failure,   ///< State propagation failed at a required time.
     sample_limit     ///< Number of requested time samples exceeds the budget.
 };
+
+/// @brief Name a credibility failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_input:
+        return "invalid_input";
+    case Error::covariance:
+        return "covariance";
+    case Error::numerical_range:
+        return "numerical_range";
+    case Error::no_convergence:
+        return "no_convergence";
+    case Error::no_direction:
+        return "no_direction";
+    case Error::state_failure:
+        return "state_failure";
+    case Error::sample_limit:
+        return "sample_limit";
+    }
+    return "unknown";
+}
 
 /// @brief Closest point to a Gaussian mean in the closed collision disk.
 struct Planar {

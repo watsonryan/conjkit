@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <expected>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 /// @brief Nonlinear encounter geometry, analytical time reduction and time-resolved sphere flux.
@@ -52,6 +53,33 @@ enum class Error {
     work_limit,     ///< The specified work budget was exhausted.
     numerical_range ///< Numerical range or resolution exceeded.
 };
+
+/// @brief Name a hall failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_input:
+        return "invalid_input";
+    case Error::orbit:
+        return "orbit";
+    case Error::covariance:
+        return "covariance";
+    case Error::overlap:
+        return "overlap";
+    case Error::curvature:
+        return "curvature";
+    case Error::angular:
+        return "angular";
+    case Error::time:
+        return "time";
+    case Error::work_limit:
+        return "work_limit";
+    case Error::numerical_range:
+        return "numerical_range";
+    }
+    return "unknown";
+}
 
 /// @brief Controls for single-encounter calculations.
 struct Options {

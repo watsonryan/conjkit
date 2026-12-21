@@ -13,6 +13,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <variant>
 
 /// @brief Host-only joint-state sampling and finite-window contact tests.
@@ -54,6 +55,33 @@ enum class Error {
     mixed_study,        ///< A shard belongs to a different study.
     incomplete          ///< Supplied ranges or counts do not form a valid partition.
 };
+
+/// @brief Name an orbital sampling failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_input:
+        return "invalid_input";
+    case Error::unsupported_orbit:
+        return "unsupported_orbit";
+    case Error::covariance:
+        return "covariance";
+    case Error::numerical_range:
+        return "numerical_range";
+    case Error::no_convergence:
+        return "no_convergence";
+    case Error::unresolved_contact:
+        return "unresolved_contact";
+    case Error::work_limit:
+        return "work_limit";
+    case Error::mixed_study:
+        return "mixed_study";
+    case Error::incomplete:
+        return "incomplete";
+    }
+    return "unknown";
+}
 
 /// @brief A failed trial invalidates its entire shard and is never counted as a miss.
 struct Failure {

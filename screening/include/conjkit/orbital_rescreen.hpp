@@ -8,6 +8,8 @@
 #include <conjkit/manifest.hpp>
 #include <conjkit/orbital_shards.hpp>
 
+#include <string_view>
+
 namespace conjkit::rescreen {
 /// @brief Scenario relationship to independently supplied trajectories.
 enum class Role {
@@ -117,6 +119,27 @@ enum class BoundedError {
     misaligned,    ///< Incompatible source grid, frame, protected object or comparison product.
     worker_failure ///< Frozen dispatch or coordinator verification failed.
 };
+
+/// @brief Name a bounded rescreening failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(BoundedError error) noexcept {
+    switch (error) {
+    case BoundedError::primary_required:
+        return "primary_required";
+    case BoundedError::invalid_inventory:
+        return "invalid_inventory";
+    case BoundedError::invalid_parent:
+        return "invalid_parent";
+    case BoundedError::stale:
+        return "stale";
+    case BoundedError::misaligned:
+        return "misaligned";
+    case BoundedError::worker_failure:
+        return "worker_failure";
+    }
+    return "unknown";
+}
 
 /// @brief Errors that stop execution. A completed campaign may still have unresolved geometry.
 using BoundedFailure = std::variant<BoundedError, fleet::Error, schedule::Error, manifest::Error>;

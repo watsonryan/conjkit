@@ -10,6 +10,8 @@
 #include <conjkit/pc.hpp>
 #include <conjkit/reporting/near_earth.hpp>
 
+#include <string_view>
+
 /// @brief Ground-only comparison of public criteria and local short-encounter models.
 namespace conjkit::analysis {
 
@@ -55,6 +57,25 @@ enum class Error {
     invalid_scale,      ///< A covariance multiplier is invalid.
     invalid_radius      ///< A positive finite exclusion radius is required.
 };
+
+/// @brief Name an analysis failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::bad_epoch:
+        return "bad_epoch";
+    case Error::unsupported_frame:
+        return "unsupported_frame";
+    case Error::missing_covariance:
+        return "missing_covariance";
+    case Error::invalid_scale:
+        return "invalid_scale";
+    case Error::invalid_radius:
+        return "invalid_radius";
+    }
+    return "unknown";
+}
 
 /// @brief Retain the original error domain for projection failures.
 using Failure = std::variant<Error, encounter::Error>;

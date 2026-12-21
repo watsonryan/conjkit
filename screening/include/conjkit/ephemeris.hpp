@@ -14,6 +14,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string_view>
 
 /// @brief Pairwise contact analysis of sampled inertial ephemerides.
 namespace conjkit::ephemeris {
@@ -40,6 +41,27 @@ enum class Error {
     no_interval,     ///< The union contains no positive-length interval.
     no_storage       ///< The caller did not supply enough interval records.
 };
+
+/// @brief Name an ephemeris failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_pair:
+        return "invalid_pair";
+    case Error::invalid_product:
+        return "invalid_product";
+    case Error::invalid_epoch:
+        return "invalid_epoch";
+    case Error::invalid_options:
+        return "invalid_options";
+    case Error::no_interval:
+        return "no_interval";
+    case Error::no_storage:
+        return "no_storage";
+    }
+    return "unknown";
+}
 
 /// @brief One interval's disposition. Only a refined interval has usable cells.
 enum class Status {

@@ -203,6 +203,19 @@ enum class LookupError : std::uint8_t {
     wrong_revision  ///< Name recognized, exact revision unavailable.
 };
 
+/// @brief Name a method lookup failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(LookupError error) noexcept {
+    switch (error) {
+    case LookupError::unknown_method:
+        return "unknown_method";
+    case LookupError::wrong_revision:
+        return "wrong_revision";
+    }
+    return "unknown";
+}
+
 /**
  * @brief List the methods this build can execute.
  * @return Immutable entries with static lifetime in deterministic catalog order.
@@ -303,6 +316,21 @@ enum class PlanError : std::uint8_t {
     insufficient_storage ///< Too few output rows.
 };
 
+/// @brief Name a rejected comparison plan for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(PlanError error) noexcept {
+    switch (error) {
+    case PlanError::empty_plan:
+        return "empty_plan";
+    case PlanError::request_budget:
+        return "request_budget";
+    case PlanError::insufficient_storage:
+        return "insufficient_storage";
+    }
+    return "unknown";
+}
+
 /// @brief Row-level reason that a native implementation was not called.
 enum class Error : std::uint8_t {
     unwritten,      ///< No row written yet.
@@ -312,6 +340,27 @@ enum class Error : std::uint8_t {
     trial_budget,   ///< Requested trial count exceeds the remaining study allowance.
     wrong_input,    ///< The method requires a separate typed study interface.
 };
+
+/// @brief Name a methods failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::unwritten:
+        return "unwritten";
+    case Error::unknown_method:
+        return "unknown_method";
+    case Error::unsupported:
+        return "unsupported";
+    case Error::wrong_options:
+        return "wrong_options";
+    case Error::trial_budget:
+        return "trial_budget";
+    case Error::wrong_input:
+        return "wrong_input";
+    }
+    return "unknown";
+}
 
 /// @brief Completed sample and two separate one-sided confidence limits.
 struct Sample {

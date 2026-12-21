@@ -6,6 +6,7 @@
 #include "screening/report.hpp"
 #include "inputs/trajectory.hpp"
 #include "covariance_json.hpp"
+#include "remedy.hpp"
 #include "viewer/viewer.hpp"
 #include <algorithm>
 #include <iostream>
@@ -72,31 +73,48 @@ std::string interval(const std::optional<TcaWindow>& time) {
 
 } // namespace
 
-std::string_view advice(std::string_view why) {
-    if (why.contains("covariance"))
+std::string_view advice(Remedy remedy) {
+    switch (remedy) {
+    case Remedy::covariance:
         return "Check for valid bracketing covariance on both objects in the state frame. Use "
                "--primary-covariance and --secondary-covariance for separate series.";
-    if (why.contains("dependence") || why.contains("independent"))
+    case Remedy::dependence:
         return "Use --independent only when independent Gaussian errors are justified.";
-    if (why.contains("radius") || why.contains("radii"))
+    case Remedy::radii:
         return "Provide physical radii in meters and a screen covering their sum.";
-    if (why.contains("spacing") || why.contains("gap"))
+    case Remedy::spacing:
         return "Check the original sample spacing with inspect. Supply denser samples or justify a "
                "larger --max-gap-s.";
-    if (why.contains("frame"))
+    case Remedy::frame:
         return "Supply matching inertial axes. --frame declares CSV axes and never rotates data.";
-    if (why.contains("slow"))
+    case Remedy::slow_encounter:
         return "Relative motion may curve across the encounter. Review the speed and use a "
                "supported orbital model.";
-    if (why.contains("linear"))
+    case Remedy::velocity:
         return "Include Cartesian velocities at each state for a local Pc estimate.";
-    if (why.contains("overlap") || why.contains("boundary") || why.contains("window"))
+    case Remedy::coverage:
         return "Extend the ephemerides across the requested interval and check the time origin.";
-    if (why.contains("unavailable input"))
+    case Remedy::input:
         return "Verify the file exists and is readable. YAML paths are relative to their document.";
-    if (why.contains("output")) return "Use a new directory under an existing writable parent.";
+    case Remedy::output:
+        return "Use a new directory under an existing writable parent.";
+    case Remedy::usage:
+        return "Check the option values with --help and the values in the input and "
+               "configuration files.";
+    case Remedy::unspecified:
+        break;
+    }
     return "Inspect the input epochs and coverage, then check the numerical and model limits in "
            "the trajectory guide.";
+}
+
+std::string_view advice(const Diagnostic& diagnostic) {
+    if (diagnostic.remedy != Remedy::unspecified) return advice(diagnostic.remedy);
+    // Exit 2 is an invalid request, 3 an unavailable file and 6 an output failure.
+    return advice(diagnostic.code == 2   ? Remedy::usage
+                  : diagnostic.code == 3 ? Remedy::input
+                  : diagnostic.code == 6 ? Remedy::output
+                                         : Remedy::unspecified);
 }
 
 /// @brief Summarize assumptions and collect each distinct remedy once.
@@ -114,12 +132,14 @@ std::vector<std::string_view> explanations(const Options& o, const Inputs& input
         (o.request.method || !o.request.methods.empty() || o.request.prepare_plane))
         notes.push_back("Local 2D Pc assumes independent Gaussian errors, nearly straight relative "
                         "motion and nearly constant covariance at closest approach.");
-    const auto add = [&](std::string_view reason) {
-        if (reason.empty() || reason == "not_requested") return;
-        const auto hint = advice(reason);
+    const auto note = [&](std::string_view hint) {
         if (std::ranges::find(notes, hint) == notes.end()) notes.push_back(hint);
     };
-    if (!inputs.full) add("window");
+    const auto add = [&](std::string_view reason) {
+        if (reason.empty() || reason == "not_requested") return;
+        note(advice(remedy_of(reason)));
+    };
+    if (!inputs.full) note(advice(Remedy::coverage));
     for (const auto& gap : r.gaps)
         add(gap.reason);
     for (const auto& v : r.visits) {

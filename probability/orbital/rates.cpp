@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "hall_surface.hpp"
+#include <conjkit/errors.hpp>
 #include "rates_field.hpp"
 #include "rates_math.hpp"
 
@@ -66,13 +67,13 @@ std::expected<Rate, Error> detail::measure(Gaussian state, double radius_m, Surf
                                            Work& work, Conditioning policy,
                                            Remediation& diagnostics) noexcept {
     const auto flow = condition_orbital(state, radius_m, policy, diagnostics);
-    if (!flow) return std::unexpected(flow.error());
+    if (!flow) return error_of(flow);
     const auto field = prepare(*flow, radius_m, nullptr);
-    if (!field) return std::unexpected(field.error());
+    if (!field) return error_of(field);
     const auto result = angular(*field, surface, std::numeric_limits<std::size_t>::max(), &work);
     diagnostics.nonpositive_directions += field->nonpositive;
     diagnostics.negative_directions += field->negative;
-    if (!result) return std::unexpected(result.error());
+    if (!result) return error_of(result);
     return result->diagnostic;
 }
 
@@ -80,14 +81,14 @@ std::expected<Rate, Error> detail::measure(Gaussian state, double radius_m, Surf
 std::expected<Approximation, Error> hall_2d(Arc arc, double radius_m, Surface surface,
                                             Probability probability) noexcept {
     const auto flow = condition(arc.epoch);
-    if (!flow) return std::unexpected(flow.error());
+    if (!flow) return error_of(flow);
     const auto field = detail::prepare(*flow, radius_m, &arc);
-    if (!field) return std::unexpected(field.error());
+    if (!field) return error_of(field);
     const auto result = detail::angular(*field, surface, std::numeric_limits<std::size_t>::max());
-    if (!result) return std::unexpected(result.error());
+    if (!result) return error_of(result);
     const auto& rate = result->diagnostic;
     const auto evidence = interpret(rate.per_s, probability);
-    if (!evidence) return std::unexpected(evidence.error());
+    if (!evidence) return error_of(evidence);
     const double mean = result->moments[1] / rate.per_s;
     const double variance = std::fma(-mean, mean, result->moments[2] / rate.per_s);
     if (!(variance > 0) || !std::isfinite(variance)) return std::unexpected(Error::numerical_range);
@@ -103,9 +104,9 @@ std::expected<detail::Reduced, Error> detail::reduce(const std::array<Gaussian, 
     std::array<Field, 3> fields{};
     for (int i = 0; i < 3; ++i) {
         auto flow = condition_orbital(triple[i], radius_m, policy, diagnostics);
-        if (!flow) return std::unexpected(flow.error());
+        if (!flow) return error_of(flow);
         const auto field = prepare(*flow, radius_m, nullptr, true);
-        if (!field) return std::unexpected(field.error());
+        if (!field) return error_of(field);
         fields[i] = *field;
     }
     auto& peak = fields[1];
@@ -130,16 +131,16 @@ std::expected<detail::Reduced, Error> detail::reduce(const std::array<Gaussian, 
             peak.even[i] += 2 * b * y / radius_m;
         }
     const auto integral = angular(peak, options, std::numeric_limits<std::size_t>::max());
-    if (!integral) return std::unexpected(integral.error());
+    if (!integral) return error_of(integral);
     const auto& rate = integral->diagnostic;
     const double mean = integral->moments[1] / rate.per_s;
     const double variance = std::fma(-mean, mean, integral->moments[2] / rate.per_s);
     if (!(variance > 0) || !std::isfinite(variance)) return std::unexpected(Error::numerical_range);
 
     const auto cubature = lebedev(peak);
-    if (!cubature) return std::unexpected(cubature.error());
+    if (!cubature) return error_of(cubature);
     const auto evidence = interpret(rate.per_s, Probability::count_only);
-    if (!evidence) return std::unexpected(evidence.error());
+    if (!evidence) return error_of(evidence);
     diagnostics.nonpositive_directions += peak.nonpositive;
     diagnostics.negative_directions += peak.negative;
     return detail::Reduced{

@@ -12,6 +12,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string_view>
 
 /// @brief Studies over positive scalar multiples of one fixed encounter-plane covariance.
 namespace conjkit::scaling {
@@ -24,6 +25,25 @@ enum class Error : std::uint8_t {
     invalid_input,           ///< Nonfinite model data or nonpositive radius supplied to the bound.
     covariance ///< Positive definiteness of the supplied covariance could not be established.
 };
+
+/// @brief Name a scaling failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::empty_request:
+        return "empty_request";
+    case Error::insufficient_storage:
+        return "insufficient_storage";
+    case Error::unsupported_environment:
+        return "unsupported_environment";
+    case Error::invalid_input:
+        return "invalid_input";
+    case Error::covariance:
+        return "covariance";
+    }
+    return "unknown";
+}
 
 /// @brief One mass estimate with quadrature diagnostics or a disk evaluation fault.
 using Outcome = std::expected<pc::Estimate, pc::Error>;

@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "hall_overlap.hpp"
+#include <conjkit/errors.hpp>
 #include "orbital_metric.hpp"
 
 #include <algorithm>
@@ -124,19 +125,19 @@ std::expected<Pair, Error> initialize(const Encounter& e, rates::Conditioning po
     if (!(e.radius_m > 0) || !std::isfinite(e.radius_m) || !pc::valid_policy(policy))
         return std::unexpected(Error::invalid_input);
     const auto l = ephemeris ? std::expected<Joint, Error>{*ephemeris} : factor(e);
-    if (!l) return std::unexpected(l.error());
+    if (!l) return error_of(l);
     Pair p{diagnostics, policy, e.cross_covariance == Matrix6{}, ephemeris != nullptr};
     p.mu = e.mu_m3_s2;
     p.radius = e.radius_m;
     for (int b = 0; b < 2; ++b) {
         auto& orbit = p.orbits[b];
         const auto el = orbit_elements(b ? e.secondary : e.primary, p.mu);
-        if (!el) return std::unexpected(el.error());
+        if (!el) return error_of(el);
         orbit.epoch = *el;
         const auto epoch = cartesian(*el, 0., p.mu);
-        if (!epoch) return std::unexpected(epoch.error());
+        if (!epoch) return error_of(epoch);
         const auto inv = inverse(epoch->jacobian);
-        if (!inv) return std::unexpected(inv.error());
+        if (!inv) return error_of(inv);
         for (int i = 0; i < 6; ++i)
             for (int j = 0; j < 12; ++j)
                 for (int k = 0; k < 6; ++k)
@@ -152,7 +153,7 @@ std::expected<Pair, Error> initialize(const Encounter& e, rates::Conditioning po
         for (int j = 0; j < 12; ++j)
             relative[i][j] = (*l)[i + 6][j] - (*l)[i][j];
     const auto m = position_metric(p, distribution({r, v}, relative).position_m2);
-    if (!m) return std::unexpected(m.error());
+    if (!m) return error_of(m);
     const auto w = map(m->precision, v);
     const double frequency2 = dot(v, w);
     p.speed = norm(v);
@@ -351,7 +352,7 @@ std::expected<Metric, Error> overlap_metric(const Pair& p, const Map& d, const r
     if (!m || p.ephemeris) return m;
     const auto delta = precision_adjustment(
         p, basis, primary, map(marginals[0], map(m->precision, g.mean.position_m)));
-    if (!delta) return std::unexpected(delta.error());
+    if (!delta) return error_of(delta);
     adjustment = *delta;
     return m;
 }
@@ -371,7 +372,7 @@ std::expected<Local, Error> local(const Pair& p, double t, unsigned limit, bool 
             for (int i = 0; i < 6; ++i)
                 trial.values[i] += inner(orbit.uncertainty[i], shift);
             const auto state = cartesian(trial, t, p.mu);
-            if (!state) return std::unexpected(state.error());
+            if (!state) return error_of(state);
             const double sign = b ? 1. : -1.;
             for (int i = 0; i < 6; ++i) {
                 if (!b && i < 3) primary[i] = state->state[i];
@@ -395,7 +396,7 @@ std::expected<Local, Error> local(const Pair& p, double t, unsigned limit, bool 
         std::array<Vec3, 2> adjustment{};
         const auto m = nominal ? position_metric(p, g.position_m2)
                                : overlap_metric(p, d, g, primary, adjustment);
-        if (!m) return std::unexpected(m.error());
+        if (!m) return error_of(m);
         const auto w = map(m->precision, x.position_m);
         const double distance = dot(w, x.position_m);
         if (!(distance >= 0) || !std::isfinite(distance))
@@ -413,7 +414,7 @@ std::expected<Local, Error> local(const Pair& p, double t, unsigned limit, bool 
                 !nominal && p.independent && !p.ephemeris && p.policy == rates::Conditioning::cara
                     ? position_metric(p, g.position_m2)
                     : m;
-            if (!density) return std::unexpected(density.error());
+            if (!density) return error_of(density);
             const double q = dot(map(density->precision, x.position_m), x.position_m);
             if (!(q >= 0.) || !std::isfinite(q)) return std::unexpected(Error::numerical_range);
             return Local{{g, it, q}, *density, q + density->log_det, t};
@@ -444,9 +445,9 @@ std::expected<Overlap, Error> ephemeris_overlap(const Encounter& encounter,
             roots[i + 6][j + 6] = secondary_root[i][j];
         }
     const auto pair = initialize(encounter, rates::Conditioning::cara, diagnostics, &roots);
-    if (!pair) return std::unexpected(pair.error());
+    if (!pair) return error_of(pair);
     auto state = local(*pair, 0., max_iterations, max_iterations == 1);
-    if (!state) return std::unexpected(state.error());
+    if (!state) return error_of(state);
     return state->value;
 }
 } // namespace detail
@@ -459,9 +460,9 @@ std::expected<Overlap, Error> overlap(const Encounter& encounter, double time_s,
         return std::unexpected(Error::invalid_input);
     rates::Remediation diagnostics{};
     const auto p = detail::initialize(encounter, conditioning, diagnostics);
-    if (!p) return std::unexpected(p.error());
+    if (!p) return error_of(p);
     auto state = detail::local(*p, time_s, max_iterations);
-    if (!state) return std::unexpected(state.error());
+    if (!state) return error_of(state);
     state->value.remediation = diagnostics;
     return state->value;
 }

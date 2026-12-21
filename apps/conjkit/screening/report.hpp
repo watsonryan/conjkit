@@ -5,6 +5,7 @@
  */
 #pragma once
 #include "screening/options.hpp"
+#include <conjkit/case_io.hpp>
 #include <cmath>
 #include <numeric>
 
@@ -53,10 +54,15 @@ std::string serialize(const Options& options, const Inputs& inputs,
                       const pair_screen::Result& result, bool finished,
                       const std::string& analysis = {}, bool catalog = false);
 
-/// @brief Corrective advice for missing screening or probability evidence.
-/// @param reason Diagnostic code or explanatory text.
+/// @brief Corrective advice for one kind of failure.
+/// @param remedy What to check. Use remedy_of() for the identifier of an unavailable result.
 /// @return Suggested checks for the reported issue.
-std::string_view advice(std::string_view reason);
+std::string_view advice(Remedy remedy);
+
+/// @brief Corrective advice for a rejected command.
+/// @param diagnostic Failure with the remedy chosen where it was raised, if any.
+/// @return Advice for that remedy, or for the exit status when none was chosen.
+std::string_view advice(const Diagnostic& diagnostic);
 
 /// @brief Format one epoch for a human-readable report.
 std::string timestamp(Instant t, bool relative);

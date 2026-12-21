@@ -5,6 +5,7 @@
  */
 #pragma once
 #include <conjkit/sdmc.hpp>
+#include <conjkit/errors.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -38,7 +39,7 @@ inline std::expected<Interval, sampling::Error> central(sampling::Counts counts,
     const auto c = (1. + confidence) * .5;
     if (!(c > .5 && c < 1)) return std::unexpected(sampling::Error::numerical_range);
     const auto bounds = sampling::clopper_pearson(counts, c);
-    if (!bounds) return std::unexpected(bounds.error());
+    if (!bounds) return error_of(bounds);
     return Interval{bounds->lower, bounds->upper, confidence};
 }
 

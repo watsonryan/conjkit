@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/rescreen.hpp>
+#include <conjkit/errors.hpp>
 #include "split_bounds.hpp"
 
 #include <algorithm>
@@ -204,7 +205,7 @@ std::expected<Result, Failure> compare_paths(const fleet::Plan& plan,
         // Validate the original grid and catalog before subdividing any source intervals.
         fleet::Record probe{};
         auto page = fleet::scan(query, 0, {&probe, 1});
-        if (!page) return std::unexpected(page.error());
+        if (!page) return error_of(page);
         for (auto t : *cuts) {
             if (!(t >= plan.edges_s.front() && t <= plan.edges_s.back()))
                 return std::unexpected(fleet::Error::invalid_grid);
@@ -220,7 +221,7 @@ std::expected<Result, Failure> compare_paths(const fleet::Plan& plan,
         return ordered_scan(query);
     };
     auto nominal = inventory();
-    if (!nominal) return std::unexpected(nominal.error());
+    if (!nominal) return error_of(nominal);
     result.nominal = std::move(*nominal);
     if (auto error = validate(*primary, variants)) return std::unexpected(*error);
     result.secondary_ids.reserve(tracks.size() - 1);
@@ -231,7 +232,7 @@ std::expected<Result, Failure> compare_paths(const fleet::Plan& plan,
     for (const auto& variant : variants) {
         *primary = variant.replacement;
         auto current = inventory();
-        if (!current) return std::unexpected(current.error());
+        if (!current) return error_of(current);
         result.variants.push_back(compare(variant, *current, result.nominal.candidates));
     }
     return result;

@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/analysis.hpp>
+#include <conjkit/errors.hpp>
 #include <cmath>
 
 namespace conjkit::analysis {
@@ -72,7 +73,7 @@ std::expected<Estimates, Failure> estimate(const io::Cdm& cdm, std::chrono::seco
         }
     }
     auto e = encounter::prepare(bodies[0], bodies[1], model.dependence, model.limits);
-    if (!e) return std::unexpected(e.error());
+    if (!e) return error_of(e);
     return Estimates{*e, pc::disk(e->plane, radius), pc::principal_square(e->plane, radius),
                      scaling};
 }

@@ -5,6 +5,7 @@
  */
 #pragma once
 #include <conjkit/hall.hpp>
+#include <conjkit/errors.hpp>
 #include "core/numerics/vec3.hpp"
 
 #include <algorithm>
@@ -165,7 +166,7 @@ inline std::expected<Elements, Error> elements(CartesianState state, double mu,
 /// @return Mean elements in the north chart unless near its retrograde singularity.
 inline std::expected<Elements, Error> orbit_elements(CartesianState state, double mu) noexcept {
     const auto nearest = elements(state, mu);
-    if (!nearest) return std::unexpected(nearest.error());
+    if (!nearest) return error_of(nearest);
     if (nearest->pole < 0 && std::hypot(nearest->values[3], nearest->values[4]) > .001)
         return elements(state, mu, 1);
     return nearest;

@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/orbital_sampling.hpp>
+#include <conjkit/errors.hpp>
 #include "core/numerics/vec3.hpp"
 
 #include <algorithm>
@@ -107,7 +108,7 @@ std::expected<CartesianState, Error> evaluate(const Orbit& orbit, double time) n
     if (!(std::abs(phase) < 1. / eps) || !std::isnormal(phase))
         return std::unexpected(Error::numerical_range);
     const auto angle = anomaly(orbit, std::remainder(phase, turn));
-    if (!angle) return std::unexpected(angle.error());
+    if (!angle) return error_of(angle);
     const double sine = std::sin(*angle), half = std::sin(*angle * .5);
     const double versine = 2 * half * half;
     const double f = 1 - (orbit.a / orbit.r0) * versine;
@@ -176,9 +177,9 @@ struct Interval {
 /// @return Relative position in meters, or an orbit evaluation failure.
 std::expected<Vec3, Error> separation(const Orbit& a, const Orbit& b, double t) noexcept {
     auto first = evaluate(a, t);
-    if (!first) return std::unexpected(first.error());
+    if (!first) return error_of(first);
     auto second = evaluate(b, t);
-    if (!second) return std::unexpected(second.error());
+    if (!second) return error_of(second);
     const auto delta = difference(second->position_m, first->position_m);
     if (!std::isfinite(norm(delta))) return std::unexpected(Error::numerical_range);
     return delta;
@@ -284,13 +285,13 @@ std::expected<Matrix, Error> cholesky(const Matrix& covariance) noexcept {
 std::expected<CartesianState, Error> propagate(const CartesianState& initial, double mu_m3_s2,
                                                double elapsed_s) noexcept {
     const auto orbit = ellipse(initial, mu_m3_s2);
-    if (!orbit) return std::unexpected(orbit.error());
+    if (!orbit) return error_of(orbit);
     return evaluate(*orbit, elapsed_s);
 }
 
 std::expected<Contact, Error> contact(const Pair& initial, const Window& window) noexcept {
     const auto valid = validate(window);
-    if (!valid) return std::unexpected(valid.error());
+    if (!valid) return error_of(valid);
     const auto a = ellipse(initial[0], window.mu_m3_s2);
     const auto b = ellipse(initial[1], window.mu_m3_s2);
     if (!a || !b) return std::unexpected(!a ? a.error() : b.error());
@@ -314,7 +315,7 @@ std::expected<Contact, Error> contact(const Pair& initial, const Window& window)
         if (std::min(norm(node.left), norm(node.right)) + guard <= window.radius_m)
             return Contact{true, used};
         const auto distance = chord(node.left, node.right);
-        if (!distance) return std::unexpected(distance.error());
+        if (!distance) return error_of(distance);
         // In exact arithmetic the maximum linear-interpolation error for a
         // twice differentiable vector is sup(norm(r'')) times width² / 8.
         const double width = node.end - node.begin;
@@ -327,7 +328,7 @@ std::expected<Contact, Error> contact(const Pair& initial, const Window& window)
         if (middle == node.begin || middle == node.end || pending + 2 > stack.size())
             return std::unexpected(Error::unresolved_contact);
         const auto mid = separation(*a, *b, middle);
-        if (!mid) return std::unexpected(mid.error());
+        if (!mid) return error_of(mid);
         if (norm(*mid) + guard <= window.radius_m) return Contact{true, used};
         stack[pending++] = {middle, node.end, *mid, node.right};
         stack[pending++] = {node.begin, middle, node.left, *mid};
@@ -337,7 +338,7 @@ std::expected<Contact, Error> contact(const Pair& initial, const Window& window)
 
 std::expected<Pair, Error> draw(const Study& study, std::uint64_t trial) noexcept {
     const auto valid = validate(study);
-    if (!valid) return std::unexpected(valid.error());
+    if (!valid) return error_of(valid);
     if (trial >= study.trials) return std::unexpected(Error::invalid_input);
     return perturb(study, trial);
 }

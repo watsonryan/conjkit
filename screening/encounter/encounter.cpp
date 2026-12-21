@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/encounter.hpp>
+#include <conjkit/errors.hpp>
 #include "encounter_density.hpp"
 #include "core/numerics/frozen_rotation.hpp"
 #include "core/numerics/vec3.hpp"
@@ -120,13 +121,13 @@ std::expected<Matrix<3>, Error> inertial(const Object& body, bool semidefinite =
     if (!finite(r) || !finite(v)) return std::unexpected(Error::invalid_state);
     const auto& c = body.covariance_m2;
     const auto valid = check_covariance(c, Error::bad_covariance, semidefinite);
-    if (!valid) return std::unexpected(valid.error());
+    if (!valid) return error_of(valid);
     Matrix<3> block{expand(c[0]), expand(c[1]), expand(c[2])};
     if (body.basis == Basis::inertial) return block;
     if (body.basis != Basis::rtn) return std::unexpected(Error::bad_covariance);
 
     const auto rotation = rtn_rotation(body.state);
-    if (!rotation) return std::unexpected(rotation.error());
+    if (!rotation) return error_of(rotation);
     const auto out = frozen_covariance<Wide>(c, *rotation);
     if (!out) return std::unexpected(Error::numerical_range);
     return *out;
@@ -258,7 +259,7 @@ bool align(Row<3>& x, Row<3>& y, Row<6>& first, Row<6>& second) noexcept {
 std::expected<Covariance3, Error> inertial_covariance(const Object& body,
                                                       bool allow_semidefinite) noexcept {
     const auto block = inertial(body, allow_semidefinite);
-    if (!block) return std::unexpected(block.error());
+    if (!block) return error_of(block);
     Covariance3 result{};
     for (unsigned i = 0; i < 3; ++i)
         result[i] = narrow((*block)[i]);
@@ -283,10 +284,10 @@ std::expected<Prepared, Error> prepare_joint(const Object& a, const Object& b,
     if (a.epoch != b.epoch) return std::unexpected(Error::epoch_mismatch);
     const auto ca = inertial(a, limits.allow_semidefinite),
                cb = inertial(b, limits.allow_semidefinite);
-    if (!ca) return std::unexpected(ca.error());
-    if (!cb) return std::unexpected(cb.error());
+    if (!ca) return error_of(ca);
+    if (!cb) return error_of(cb);
     const auto c = factor(*ca, *cb, paired, limits.allow_semidefinite);
-    if (!c) return std::unexpected(c.error());
+    if (!c) return error_of(c);
     const auto r = difference(b.state.position_m, a.state.position_m);
     const auto v = difference(b.state.velocity_mps, a.state.velocity_mps);
     const double speed = norm(v);
@@ -343,7 +344,7 @@ std::expected<Row<3>, Error> displacement(const CartesianState& state, Response 
     auto value = expand(response.sensitivity_m);
     if (basis == Basis::rtn) {
         const auto rotation = rtn_rotation(state);
-        if (!rotation) return std::unexpected(rotation.error());
+        if (!rotation) return error_of(rotation);
         const auto original = value;
         for (unsigned i = 0; i < 3; ++i)
             value[i] = inner((*rotation)[i], original);

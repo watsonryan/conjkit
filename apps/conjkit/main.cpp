@@ -62,7 +62,7 @@ int dispatch(std::span<char*> arguments) noexcept {
         return status;
     } catch (const Diagnostic& e) {
         json::Object error{{"code", std::to_string(e.code)}, {"error", json::q(e.message)}};
-        if (explain) error["advice"] = json::q(pair::advice(e.message));
+        if (explain) error["advice"] = json::q(pair::advice(e));
         std::cerr << json::obj(error) << '\n';
         return e.code;
     } catch (const std::exception& e) {

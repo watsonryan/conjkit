@@ -169,9 +169,9 @@ Catalog directory(Arguments& args, bool compare) {
     }
     if (auto node = args.flags.extract("--radii"); node) {
         if (args.flags.contains("--secondary-radius-m"))
-            fail(2, "choose --radii or --secondary-radius-m");
+            fail(2, "choose --radii or --secondary-radius-m", Remedy::radii);
         targets.radii = read_radii(node.mapped());
-        if (targets.radii->empty()) fail(2, "empty secondary radius catalog");
+        if (targets.radii->empty()) fail(2, "empty secondary radius catalog", Remedy::radii);
     }
     if (auto node = args.flags.extract("--jobs"); node)
         targets.jobs = count(node.key(), node.mapped(), 1, 256);
@@ -231,7 +231,7 @@ void direct(Options& o, const Arguments& args, std::string_view command, bool ba
             fail(2, "unknown option " + key + " for " + std::string(command));
     }
     if (!args.flags.contains("--screen-radius-m")) {
-        if (command == "screen") fail(2, "missing --screen-radius-m");
+        if (command == "screen") fail(2, "missing --screen-radius-m", Remedy::radii);
         o.request.sphere.radius_m = 1000.;
     }
     policy(o, compute, selected);
