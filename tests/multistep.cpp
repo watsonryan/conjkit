@@ -11,6 +11,7 @@
 #include <limits>
 #include <numbers>
 #include <string>
+#include <utility>
 
 namespace {
 using namespace conjkit;
@@ -108,6 +109,110 @@ void velocity_quality() {
           !cdm->velocity_quality[0].zero_diagonal);
     (*a.covariance_si)[3][0] = (*a.covariance_si)[0][3] = .01;
     CHECK(!run(message, table, encounter::Independent{}));
+}
+
+/// @brief Compare the selection evidence that two entry points derived for one encounter.
+/// @param a Result from the first entry point.
+/// @param b Result from the second entry point.
+/// @return True when every compared flag and binary64 value is identical.
+bool same(const multistep::Result& a, const multistep::Result& b) {
+    const auto& [t, u] = std::pair{a.trace, b.trace};
+    bool equal = t.adopted == u.adopted && t.review == u.review && t.pc == u.pc &&
+                 t.first == u.first && a.quality_stop == b.quality_stop;
+    for (unsigned i = 0; i < 2; ++i)
+        equal &= a.velocity_quality[i].zero_diagonal == b.velocity_quality[i].zero_diagonal &&
+                 a.velocity_quality[i].zero_cross == b.velocity_quality[i].zero_cross;
+    equal &= a.geometry.has_value() == b.geometry.has_value() &&
+             a.covariance.has_value() == b.covariance.has_value() &&
+             a.assessment.has_value() == b.assessment.has_value() &&
+             a.reduction.has_value() == b.reduction.has_value();
+    if (!equal) return false;
+    if (a.geometry) {
+        const auto& [g, h] = std::pair{*a.geometry, *b.geometry};
+        equal &= g.plane.mean_m == h.plane.mean_m && g.plane.xx_m2 == h.plane.xx_m2 &&
+                 g.plane.xy_m2 == h.plane.xy_m2 && g.plane.yy_m2 == h.plane.yy_m2 &&
+                 g.offset_s == h.offset_s && g.speed_mps == h.speed_mps && g.miss_m == h.miss_m;
+    }
+    if (a.covariance)
+        equal &= a.covariance->original_variances_m2 == b.covariance->original_variances_m2 &&
+                 a.covariance->adjusted_variances_m2 == b.covariance->adjusted_variances_m2;
+    if (a.assessment)
+        equal &= a.assessment->extended == b.assessment->extended &&
+                 a.assessment->offset == b.assessment->offset &&
+                 a.assessment->inaccurate == b.assessment->inaccurate &&
+                 a.assessment->log_correction == b.assessment->log_correction;
+    if (a.reduction && *a.reduction && *b.reduction)
+        equal &= (**a.reduction).evidence.nc == (**b.reduction).evidence.nc;
+    return equal;
+}
+
+/// @brief Give a native study the same source-axis covariance evidence as a decoded message.
+void source_axes() {
+    using namespace std::chrono;
+    const std::array offsets{io::Offset{2017y / January / 1, 37s}};
+    const io::OffsetTable table{offsets, 2018y / January / 1};
+    io::Cdm message{{}, {}, {}, *MissMeters::decimal(0, 0), {}, {}, {}, {}, {}, {}, {}, {}, {}};
+    message.tca = {2017y / January / 2, 0ns};
+    message.hbr_m = 5.;
+    auto& a = message.objects[0];
+    auto& b = message.objects[1];
+    a.frame = b.frame = io::Frame::eme2000;
+    // Radial (2,3,6)/7 and transverse (3,-6,2)/7 are unit vectors away from every inertial
+    // axis, so rotating a singular RTN covariance leaves no exact zero entries.
+    const double v = std::sqrt(3.986004418e14 / 7e6) / 7.;
+    a.state = {{2e6, 3e6, 6e6}, {3 * v, -6 * v, 2 * v}};
+    b.state = {{2e6, 3e6, 6e6}, {-3 * v, 6 * v, -2 * v}};
+    Study s{};
+    s.epoch = *io::resolve(message.tca, table);
+    s.encounter.primary = {a.state.position_m, a.state.velocity_m_s};
+    s.encounter.secondary = {b.state.position_m, b.state.velocity_m_s};
+    s.encounter.radius_m = *message.hbr_m;
+    s.covariance_basis = encounter::Basis::rtn;
+    hall::Matrix6 full{};
+    const std::array variances{50., 200., 30., 1e-5, 2e-5, 3e-5};
+    for (unsigned i = 0; i < 6; ++i)
+        full[i][i] = variances[i];
+    auto singular = full;
+    singular[3][3] = 0.;
+    full[0][4] = full[4][0] = -1e-3;
+    const auto bind = [&](const hall::Matrix6& rtn) {
+        a.covariance_si = b.covariance_si = rtn;
+        s.encounter.primary_covariance = s.encounter.secondary_covariance = rtn;
+    };
+
+    // A full-rank distribution reaches the orbital stages through either entry point.
+    bind(full);
+    const auto message_full = run(message, table, encounter::Independent{});
+    const auto native_full = run(s);
+    CHECK(message_full && !message_full->quality_stop && message_full->assessment);
+    CHECK(message_full && native_full && same(*message_full, *native_full));
+
+    // The cross block stays in the common inertial axes for both entry points.
+    hall::Matrix6 cross{};
+    cross[0][0] = cross[1][1] = cross[2][2] = 5.;
+    s.encounter.cross_covariance = cross;
+    const auto message_cross = run(message, table, cross);
+    const auto native_cross = run(s);
+    CHECK(message_cross && native_cross && same(*message_cross, *native_cross));
+    CHECK(message_cross && message_full && message_cross->trace.pc != message_full->trace.pc);
+    s.encounter.cross_covariance = {};
+
+    // One zero RTN velocity row stops the orbital stages and keeps a reviewed plane result.
+    bind(singular);
+    const auto message_singular = run(message, table, encounter::Independent{});
+    const auto native_singular = run(s);
+    CHECK(message_singular && message_singular->quality_stop && message_singular->trace.pc &&
+          message_singular->trace.review);
+    CHECK(message_singular && native_singular && same(*message_singular, *native_singular));
+
+    // Both entry points reject a covariance attached to a deterministic velocity component.
+    singular[3][0] = singular[0][3] = .01;
+    bind(singular);
+    CHECK(run(message, table, encounter::Independent{}) == std::unexpected(Error::invalid_study));
+    CHECK(run(s) == std::unexpected(Error::invalid_study));
+    bind(full);
+    s.covariance_basis = encounter::Basis::unspecified;
+    CHECK(run(s) == std::unexpected(Error::invalid_study));
 }
 
 /// @brief Check strict covariance validation, priors and derived applicability.
@@ -437,6 +542,7 @@ void trials() {
 /// @return Nonzero on any failure.
 int main() {
     velocity_quality();
+    source_axes();
     planes();
     shared_mode();
     message_density();

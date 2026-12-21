@@ -16,11 +16,17 @@
 /// @brief End-to-end selection with derived applicability and retained stage evidence.
 namespace conjkit::multistep {
 /// @brief The same physical event for every stage. An all-zero cross block declares independence.
+/// @details Supply each object's covariance once, in the axes of its source. For RTN axes,
+/// run() checks the zero patterns and projects the plane in those axes and derives the inertial
+/// blocks itself. A covariance rotated from RTN beforehand can lose an exact null velocity mode
+/// to rounding.
 struct Study {
-    hall::Encounter
-        encounter{}; ///< Inertial orbital means, SI covariance blocks, radius and gravity.
+    hall::Encounter encounter{}; ///< Inertial states, both object covariances in covariance_basis,
+                                 ///< the inertial cross block, radius and gravity, all in SI.
     Instant epoch{}; ///< Common event epoch, also required to match any external product TCA.
     encounter::Frame frame{encounter::Frame::eme2000}; ///< Inertial axes shared by both states.
+    encounter::Basis covariance_basis{
+        encounter::Basis::inertial}; ///< Common inertial axes or each object's own RTN axes.
 };
 /// @brief Perturbed trajectories and numerical error controls for brute-force Monte Carlo.
 struct Numerical {
@@ -95,7 +101,8 @@ struct Options {
 };
 /// @brief Invalid common input or violated stage contract.
 enum class Error {
-    invalid_study,   ///< Nonfinite input or invalid frame, gravity or radius.
+    invalid_study,   ///< Nonfinite input, invalid frame, gravity, radius or covariance basis,
+                     ///< or an RTN covariance that cannot be rotated.
     covariance,      ///< Joint covariance factorization failed.
     invalid_options, ///< Ambiguous stage controls, invalid plan or missing sampling policy.
     external_scope,  ///< Missing event identity or inconsistent external study scope.

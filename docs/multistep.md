@@ -25,12 +25,28 @@ build/examples/bin/orbital_study --svg > build/crossings.svg
 ```
 
 Supply a `Study` with a common TAI epoch, inertial frame and
-[Hall encounter](hall.md). For an existing CDM use the overload taking the
-parsed message, a covering UTC offset table, and explicit independence or
-a full inertial cross covariance. The CDM needs a combined HBR and both
-6×6 RTN covariances. The projection uses the original position blocks.
-The orbital stages transform all six coordinates. Provider scale factors
-and density comments remain unapplied unless the caller opts in.
+[Hall encounter](hall.md). Give each object's 6×6 covariance once, in the
+axes of its source, and declare those axes in `Study::covariance_basis`.
+The cross block always uses the common inertial axes.
+
+| `covariance_basis` | Zero-pattern checks and plane | Orbital stages |
+| --- | --- | --- |
+| `encounter::Basis::inertial` (default) | Supplied inertial blocks | Supplied inertial blocks |
+| `encounter::Basis::rtn` | Supplied blocks in each object's RTN axes | Inertial blocks derived by `run` |
+
+With RTN inputs `run` checks each matrix before rotating it, so one or more
+explicit zero velocity rows remain valid. Keep a covariance in RTN when that
+is how it was produced. Rotating a singular matrix yourself can turn an
+exact null velocity mode into a rounding-level negative eigenvalue. `run`
+then returns `Error::covariance` where the RTN input gives a reviewed plane
+result.
+
+For an existing CDM use the overload taking the parsed message, a covering
+UTC offset table, and explicit independence or a full inertial cross
+covariance. The CDM needs a combined HBR and both 6×6 RTN covariances. This
+overload builds the RTN study above, so both entry points return identical
+results for the same encounter. Provider scale factors and density comments
+remain unapplied unless the caller opts in.
 
 Set `Options::covariance_policy` once for the [PcCircle plane](pc.md#fixed-order-and-covariance-policy),
 Hall stages and Kepler sampling. It defaults to `pc::CovariancePolicy::cara`
@@ -104,6 +120,7 @@ default to inertial axes for compatibility. Use `basis = encounter::Basis::rtn`
 only for unrotated inputs.
 
 The trailing `basis` field changes the layout of `Density` and `Options`.
+The trailing `covariance_basis` field changes the layout of `Study`.
 Rebuild consumers compiled against older headers when updating the library.
 
 ## Selection and evidence
