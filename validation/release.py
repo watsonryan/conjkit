@@ -7,7 +7,6 @@
 import argparse
 import csv
 from decimal import Decimal
-import io
 import json
 import math
 from pathlib import Path
@@ -51,45 +50,14 @@ def save(path, value):
                     encoding="utf-8")
 
 
-## @brief Read the exact shared-string and numeric cells from the pinned workbook subset.
+## @brief Check the pinned workbook's identities, radii and probabilities against the replay.
 # @param data Already hash-verified original XLSX bytes.
 # @param cases Verified worksheet numbers, message IDs and decoded SI vectors.
 # @param references Adjusted and raw tables indexed by target and message ID.
 # @return Validated row identities and radii for the audit trail.
 def workbook(data, cases, references):
-    with zipfile.ZipFile(io.BytesIO(data)) as book:
-        if len(book.namelist()) != len(set(book.namelist())):
-            raise ValueError("duplicate workbook part")
-        strings = ElementTree.fromstring(book.read("xl/sharedStrings.xml"))
-        shared = ["".join(n.text or "" for n in item.iterfind(".//{*}t"))
-                  for item in strings.findall("{*}si")]
-        sheet = ElementTree.fromstring(book.read("xl/worksheets/sheet1.xml"))
-    rows = sheet.findall("{*}sheetData/{*}row")
-    if [row.get("r") for row in rows] != [str(n) for n in range(1, 55)]:
-        raise ValueError("expected worksheet rows 1 through 54 in order")
     records = []
-    for n, row in enumerate(rows, 1):
-        values = {}
-        for cell in row.findall("{*}c"):
-            label = cell.get("r", "")
-            if not re.fullmatch(r"[AEIJ][0-9]+", label):
-                continue
-            column = label[0]
-            if (label != f"{column}{n}" or column in values or cell.find("{*}f") is not None
-                    or len(cell.findall("{*}v")) != 1):
-                raise ValueError(f"invalid or duplicate workbook cell {label}")
-            text = cell.findtext("{*}v", "")
-            if n == 1 or column == "A":
-                if cell.get("t") != "s" or not text.isdecimal() or int(text) >= len(shared):
-                    raise ValueError(f"invalid string index at {label}")
-                text = shared[int(text)]
-            elif cell.get("t", "n") != "n":
-                raise ValueError(f"expected numeric workbook cell {label}")
-            values[column] = text
-        if n == 1:
-            if values != dict(A="Conjunction_ID", E="HBR_m", I="Pc2D_NoAdj", J="Pc2D"):
-                raise ValueError("wrong workbook identity or probability columns")
-            continue
+    for n, values in enumerate(generate.cells(data)[1:], 2):
         key, inputs = cases[n]
         if values["A"] != key or float(values["E"]) != inputs[0]:
             raise ValueError(f"workbook ID or hard-body radius mismatch at row {n}")

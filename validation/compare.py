@@ -29,6 +29,14 @@ MANIFEST_SHA256 = "850e8f783de457a6892220fbf6c3352094883713e8bc7664f73aa0b0da283
 THRESHOLDS = (1e-8, 1e-7, 1e-6, 1e-4)
 ## @brief Maximum accepted relative error on each adjusted case.
 RTOL = 1e-12
+## @brief Relative tolerance at which two plane probabilities agree.
+#
+# The pinned CARA plane routine requests this accuracy from its own adaptive integral in
+# `PcCircle.m`, with the absolute floor below. Both values are fixed by that source. Neither was
+# chosen from the measured differences.
+AGREEMENT_RTOL = 1e-6
+## @brief Absolute floor of the agreement tolerance, from the same integral.
+AGREEMENT_ATOL = 1e-300
 ## @brief Process exit status corresponding to each report outcome.
 EXIT = {"pass": 0, "fail": 1, "invalid": 2, "reference_unavailable": 3, "driver_failed": 4}
 
@@ -97,6 +105,26 @@ def probability(token):
     if exact and rounded == 0:
         raise ValueError("probability underflow")
     return rounded
+
+
+## @brief Decide whether a candidate agrees with a reference at the integration tolerance.
+# @param expected Reference probability.
+# @param observed Candidate probability.
+# @return True when the difference is within the larger of the relative and absolute terms.
+def agrees(expected, observed):
+    return abs(observed - expected) <= max(AGREEMENT_ATOL, AGREEMENT_RTOL * abs(expected))
+
+
+## @brief List the worksheet rows whose inclusive threshold decisions differ.
+# @param pairs Worksheet row, reference probability and candidate probability of each case.
+# @return Rows with a changed decision, keyed by threshold.
+def flips(pairs):
+    rows = {f"{threshold:.0e}": [] for threshold in THRESHOLDS}
+    for index, expected, observed in pairs:
+        for threshold in THRESHOLDS:
+            if (expected >= threshold) != (observed >= threshold):
+                rows[f"{threshold:.0e}"].append(index)
+    return rows
 
 
 ## @brief Index selected Pc2D rows by ID and check completeness and uniqueness.
@@ -169,13 +197,15 @@ def pc2d(args):
 ## @brief Score the same 53 verified case pairs against a workbook or captured engine.
 # @param reference Message IDs mapped to worksheet rows and positive reference probabilities.
 # @param candidate The same message IDs mapped to rows and candidate probabilities.
+#
+# The status is the strict reproduction of the reference at RTOL. The agreement record scores
+# the same rows at the integration tolerance, so a reader sees both.
 # @return Relative, absolute, bit and threshold comparisons for the complete set.
 def score_probabilities(reference, candidate):
     if (len(reference) != 53 or candidate.keys() != reference.keys() or
             {i for i, p in reference.values() if p > 0} != set(range(2, 55))):
         raise ValueError("incomplete reference or candidate values")
     metrics = []
-    flips = {f"{threshold:.0e}": [] for threshold in THRESHOLDS}
     for key in sorted(reference, key=reference.get):
         index, expected = reference[key]
         row, observed = candidate[key]
@@ -186,15 +216,18 @@ def score_probabilities(reference, candidate):
                             reference_hex=a, candidate_hex=b, **bit_metrics(a, b)))
         if metrics[-1]["relative_error"] is None:
             raise ValueError(f"unresolved relative error for {key}")
-        for threshold in THRESHOLDS:
-            if (expected >= threshold) != (observed >= threshold):
-                flips[f"{threshold:.0e}"].append(index)
+    changed = flips((m["sheet_row"], m["reference"], m["disk"]) for m in metrics)
     outside = [m["sheet_row"] for m in metrics if m["relative_error"] > RTOL]
+    apart = [m["sheet_row"] for m in metrics if not agrees(m["reference"], m["disk"])]
     differences = [m for m in metrics if m["reference_hex"] != m["candidate_hex"]]
-    return dict(status="fail" if outside or any(flips.values()) else "pass", count=len(metrics),
+    agreement = dict(status="fail" if apart or any(changed.values()) else "pass",
+                     relative_tolerance=AGREEMENT_RTOL, absolute_tolerance=AGREEMENT_ATOL,
+                     within_tolerance=len(metrics) - len(apart), outside_rows=apart)
+    return dict(status="fail" if outside or any(changed.values()) else "pass", count=len(metrics),
                 identical=len(metrics) - len(differences), relative_tolerance=RTOL,
                 within_tolerance=len(metrics) - len(outside), outside_tolerance=len(outside),
-                outside_rows=outside, flip_rows=flips, differences=differences,
+                outside_rows=outside, flip_rows=changed, agreement=agreement,
+                differences=differences,
                 worst_relative=max(metrics, key=lambda m: m["relative_error"]),
                 worst_absolute=max(metrics, key=lambda m: m["absolute_error"]))
 

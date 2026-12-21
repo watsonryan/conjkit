@@ -154,6 +154,25 @@ class WorkbookTest(Run):
         self.assertEqual(out["worst_relative"]["sheet_row"], 2)
         self.assertEqual(out["worst_absolute"]["sheet_row"], 6)
 
+    ## @brief Report agreement at the reference integration tolerance beside the strict score.
+    def test_agreement_is_scored_beside_reproduction(self):
+        self.rows[0][4] = repr(1e-8 * (1 + 1e-8))
+        rc, out = self.run_csv()
+        self.assertEqual((rc, out["status"], out["outside_rows"]), (1, "fail", [2]))
+        self.assertEqual(out["agreement"], dict(
+            status="pass", relative_tolerance=1e-6, absolute_tolerance=1e-300,
+            within_tolerance=53, outside_rows=[]))
+        self.rows[1][4] = repr(1e-7 * (1 + 1e-5))
+        agreement = self.run_csv()[1]["agreement"]
+        self.assertEqual((agreement["status"], agreement["within_tolerance"],
+                          agreement["outside_rows"]), ("fail", 52, [3]))
+
+    ## @brief A changed threshold decision is a disagreement at any tolerance.
+    def test_agreement_requires_the_same_decisions(self):
+        self.rows[0][4] = repr(math.nextafter(1e-8, 0))
+        agreement = self.run_csv()[1]["agreement"]
+        self.assertEqual((agreement["status"], agreement["within_tolerance"]), ("fail", 53))
+
     def test_reject_bad_values_and_identity(self):
         """Reject incorrect IDs, wrong rows, invalid status and malformed numbers."""
         for index, replacements in [
@@ -334,6 +353,35 @@ class TraceTest(Run):
                      [RETURNED, self.number(0., 0)]]:
             with self.subTest(rows=rows):
                 self.assertEqual(self.compare_traces([RETURNED, BRANCH_FLAG], rows)[0], 2)
+
+
+## @brief Check the tolerance at which two plane integrations agree.
+class Agreement(unittest.TestCase):
+    ## @brief Accept a difference inside the relative bound and reject one outside it.
+    def test_relative_bound(self):
+        self.assertTrue(compare.agrees(.25, .25))
+        self.assertTrue(compare.agrees(1e-8, 1e-8 * (1 + 9e-7)))
+        self.assertTrue(compare.agrees(1e-8, 1e-8 * (1 - 9e-7)))
+        self.assertFalse(compare.agrees(1e-8, 1e-8 * (1 + 2e-6)))
+
+    ## @brief Compare a small probability in relative terms at every magnitude.
+    def test_small_values_are_not_excused(self):
+        self.assertFalse(compare.agrees(4.45e-23, 0.))
+        self.assertFalse(compare.agrees(4.45e-23, 4.45e-20))
+        self.assertTrue(compare.agrees(6.47e-168, 6.47e-168 * (1 + 4e-9)))
+        self.assertFalse(compare.agrees(6.47e-168, 6.47e-168 * (1 + 4e-6)))
+
+    ## @brief Treat only values below the absolute floor as indistinguishable from zero.
+    def test_absolute_floor(self):
+        self.assertTrue(compare.agrees(5e-301, 0.))
+        self.assertTrue(compare.agrees(0., 5e-301))
+        self.assertFalse(compare.agrees(2e-300, 0.))
+
+    ## @brief List the worksheet rows whose inclusive decision changes at each cut.
+    def test_flips_by_threshold(self):
+        pairs = [(2, 1e-8, math.nextafter(1e-8, 0)), (3, 1e-6, 1e-6), (4, 2e-4, 5e-5)]
+        self.assertEqual(compare.flips(pairs),
+                         {"1e-08": [2], "1e-07": [], "1e-06": [], "1e-04": [4]})
 
 
 if __name__ == "__main__":

@@ -204,6 +204,32 @@ def score(actual, ref):
     return result
 
 
+## @brief Count plane values that agree with the workbook at the reference integration tolerance.
+#
+# The strict scores keep the 1e-12 plane tolerance. This record applies compare.agrees() to the
+# forced plane values and to the selections for which the workbook adopts the plane. A selected
+# Hall count keeps its own tolerance.
+# @param rows Scored worksheet rows.
+# @return Agreeing forced and selected values, the plane selections and their largest difference.
+def agreement(rows):
+    plane = selected = chosen = 0
+    largest = 0.
+    for row in rows:
+        ref, actual, passed = row["reference"], row["actual"], row["passed"]
+        expected, forced = ref["stages"][0], actual["stages"][0]
+        plane += forced is not None and compare.agrees(expected, forced)
+        if ref["flags"][0]:
+            selected += passed["selected"]
+            continue
+        chosen += 1
+        if passed["route"] and actual["adopted"] is not None:
+            selected += compare.agrees(expected, actual["adopted"])
+            largest = max(largest, abs(actual["adopted"] - expected) / expected)
+    return dict(relative_tolerance=compare.AGREEMENT_RTOL,
+                absolute_tolerance=compare.AGREEMENT_ATOL, plane=plane, selected=selected,
+                plane_selections=chosen, largest_plane_selection_difference=largest)
+
+
 ## @brief Design a fixed cohort before running any trials, aiming for 2,000 expected hits.
 # @param records Pinned workbook records by sheet row.
 # @param cap Largest affordable trial count for one case.
@@ -288,7 +314,8 @@ def audit(args):
               if all(k in row["passed"] for row in rows)}
     trials = "focus" if args.focus else 524288 if args.confirm else args.trials
     return dict(total=len(rows), coordinates="equinoctial", confidence=.9999, tolerances=TOL, cuts=CUTS,
-                trials=sizes or trials, deferred=deferred, summary=totals, rows=rows)
+                trials=sizes or trials, deferred=deferred, summary=totals,
+                agreement=agreement(rows), rows=rows)
 
 
 ## @brief Save every comparison and return failure for any deterministic discrepancy.

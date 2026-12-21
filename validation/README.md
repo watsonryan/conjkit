@@ -5,9 +5,11 @@
 # Numerical comparison
 
 The native adjusted disk probability agreed with an independent calculation
-on [53/53 CDMs](release.md#observed-results) and with the workbook on 3/53
-at the same 10⁻¹² relative tolerance. All 212 threshold decisions agreed in
-both comparisons. The C++ estimator receives only the numerical inputs.
+on [53/53 CDMs](release.md#observed-results) at 10⁻¹² relative tolerance.
+All 53 values agree with the workbook at 10⁻⁶ relative, the [tolerance of
+CARA's own plane integral](../docs/coverage.md#agreement-with-the-cara-workbook).
+The largest relative difference is 1.54 × 10⁻⁸. All 212 threshold decisions
+agreed in both comparisons. The C++ estimator receives only the numerical inputs.
 The validation tools compare its output with each reference separately.
 
 | Calculation or comparison | Procedure and evidence |
@@ -49,10 +51,10 @@ It needs Git and network access. The reference bundle is not public.
 | You have | You can rerun |
 | --- | --- |
 | A clone | The offline tool tests above and the [portable numerical report](#portable-numerical-report) |
-| The public messages, `fetch_cara.py --out build/cara` (2 MB) | The [CLI replay](#replay-the-public-cara-files) of 53 messages against the independent Decimal integral |
+| The public messages, `fetch_cara.py --out build/cara` (2 MB) | The [CLI replay](#replay-the-public-cara-files) of 53 messages against the independent Decimal integral and the published workbook |
 | A complete public checkout, `fetch_cara.py --out build/cara --full` (900 MB) | The comparisons under [orbital and region studies](#orbital-and-region-studies) that take only `"$CARA"`, such as the uncertainty, Alfano plane, independent geometry and Kepler references |
 | GNU Octave as well | The [Octave workflow](engine.md#gnu-octave-comparison) and the `--octave` probes |
-| The reference bundle, `HANDOFF` | The workbook, selector, precision, trace and long Monte Carlo comparisons |
+| The reference bundle, `HANDOFF` | The forced workbook comparison on all 53 rows and the selector, precision, trace and long Monte Carlo comparisons |
 | MATLAB | The [strict check](release.md) |
 
 With `--full`, set `CARA` to the output directory itself.
@@ -81,6 +83,19 @@ All 52 met the 10⁻¹² limit. Of these, 49 were within half a printed unit
 of the provider's Pc. The CSV retains the three discrepancies and the
 excluded encounter. The provider comparison uses the printed precision
 and has no effect on the independent tolerance check.
+
+The replay also reads each message's published `Pc2D` from the verified
+workbook. An estimate agrees when it is within 10⁻⁶ relative or 10⁻³⁰⁰
+absolute, the [tolerance of CARA's own plane integral](../docs/coverage.md#agreement-with-the-cara-workbook).
+All 52 agreed and no decision at 10⁻⁸, 10⁻⁷, 10⁻⁶ or 10⁻⁴ changed. The
+largest relative difference was 1.54 × 10⁻⁸ on worksheet row 46 and the
+median was 2.49 × 10⁻¹¹.
+
+The summary on standard error reports these counts under `workbook`.
+The CSV adds `sheet_row`, `workbook_pc`, `workbook_relative_difference`,
+`workbook_within_1e_12` and `workbook_agrees`. The replay exits with
+status 1 if an eligible estimate fails the independent check, falls
+outside the workbook tolerance or changes a threshold decision.
 
 ## Portable numerical report
 
@@ -261,8 +276,12 @@ audit cannot validate the CDM interpretation or the physical model.
 ## Adjusted Pc2D
 
 Compare a fresh [native candidate CSV](candidate.md) with the external
-workbook. On the recorded inputs, this command exits with status 1 because
-50 of the 53 adjusted probabilities differ beyond the tolerance.
+workbook. The status and exit code score strict reproduction at 10⁻¹²
+relative. On the recorded inputs, this command exits with status 1 because
+50 of the 53 adjusted probabilities differ beyond that tolerance. The
+`agreement` record of the same report scores the rows at the [tolerance
+of CARA's own plane integral](../docs/coverage.md#agreement-with-the-cara-workbook).
+All 53 agree.
 
 ```sh
 python3 -B validation/compare.py pc2d --handoff "$HANDOFF" \
@@ -286,7 +305,9 @@ The comparator ignores any candidate-supplied reference values and error
 columns. It requires all 53 adjusted results within 10⁻¹² relative error
 and no changes to the binary64 `>=` comparisons at 10⁻⁸, 10⁻⁷, 10⁻⁶ and
 10⁻⁴. The report separates bit identity, relative tolerance and threshold
-crossings. An external capture can also contain one `Pc2D_NoAdj` row per
+crossings. Its `agreement` record counts the rows within 10⁻⁶ relative or
+10⁻³⁰⁰ absolute. That record passes when all 53 agree and no decision
+changes. It does not alter the status or exit code. An external capture can also contain one `Pc2D_NoAdj` row per
 case. Only the separate `pc2d-raw` diagnostic scores these unadjusted rows.
 The native driver produces adjusted results only.
 

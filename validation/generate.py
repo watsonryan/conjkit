@@ -14,6 +14,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from xml.etree import ElementTree
+import zipfile
 
 if __package__:
     from . import compare
@@ -91,6 +93,45 @@ def decode(key, data):
         values.extend(quantity(obj, a + "_DOT", "km/s", 1000) for a in axes)
         values.extend(quantity(obj, field, "m**2") for field in covariance)
     return values
+
+
+## @brief Read the identity, radius and plane probability cells of the pinned workbook.
+# @param data Already hash-verified original XLSX bytes.
+# @return Cell text keyed by column letter for worksheet rows 1 through 54, header first.
+def cells(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as book:
+        if len(book.namelist()) != len(set(book.namelist())):
+            raise ValueError("duplicate workbook part")
+        strings = ElementTree.fromstring(book.read("xl/sharedStrings.xml"))
+        shared = ["".join(n.text or "" for n in item.iterfind(".//{*}t"))
+                  for item in strings.findall("{*}si")]
+        sheet = ElementTree.fromstring(book.read("xl/worksheets/sheet1.xml"))
+    rows = sheet.findall("{*}sheetData/{*}row")
+    if [row.get("r") for row in rows] != [str(n) for n in range(1, 55)]:
+        raise ValueError("expected worksheet rows 1 through 54 in order")
+    table = []
+    for n, row in enumerate(rows, 1):
+        values = {}
+        for cell in row.findall("{*}c"):
+            label = cell.get("r", "")
+            if not re.fullmatch(r"[AEIJ][0-9]+", label):
+                continue
+            column = label[0]
+            if (label != f"{column}{n}" or column in values or cell.find("{*}f") is not None
+                    or len(cell.findall("{*}v")) != 1):
+                raise ValueError(f"invalid or duplicate workbook cell {label}")
+            text = cell.findtext("{*}v", "")
+            if n == 1 or column == "A":
+                if cell.get("t") != "s" or not text.isdecimal() or int(text) >= len(shared):
+                    raise ValueError(f"invalid string index at {label}")
+                text = shared[int(text)]
+            elif cell.get("t", "n") != "n":
+                raise ValueError(f"expected numeric workbook cell {label}")
+            values[column] = text
+        if n == 1 and values != dict(A="Conjunction_ID", E="HBR_m", I="Pc2D_NoAdj", J="Pc2D"):
+            raise ValueError("wrong workbook identity or probability columns")
+        table.append(values)
+    return table
 
 
 ## @brief Verify the exact bytes used for decoding and map IDs to worksheet rows.
