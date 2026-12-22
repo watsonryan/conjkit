@@ -244,13 +244,17 @@ std::expected<Study, BoundedFailure> screen_plan(const Plan& plan, digest::Hash 
                 std::visit([](auto e) -> BoundedFailure { return e; }, study.error()));
         return std::move(*study);
     }
+    // A worker stops for the reason a direct screen would, so its failure passes through.
+    const auto forward = [](const shards::BoundedFailure& failure) {
+        return std::unexpected(std::visit([](auto e) -> BoundedFailure { return e; }, failure));
+    };
     const auto jobs = shards::Inventory::freeze(plan, context, width);
-    if (!jobs) return std::unexpected(BoundedError::worker_failure);
+    if (!jobs) return forward(jobs.error());
     std::vector<shards::BoundedPacket> packets;
     packets.reserve(jobs->size());
     for (std::size_t i = 0; i < jobs->size(); ++i) {
         auto packet = jobs->execute(*jobs->task(i));
-        if (!packet) return std::unexpected(BoundedError::worker_failure);
+        if (!packet) return forward(packet.error());
         packets.push_back(std::move(*packet));
     }
     auto report = jobs->join(packets);

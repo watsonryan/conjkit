@@ -142,7 +142,8 @@ enum class BoundedError {
 }
 
 /// @brief Errors that stop execution. A completed campaign may still have unresolved geometry.
-using BoundedFailure = std::variant<BoundedError, fleet::Error, schedule::Error, manifest::Error>;
+using BoundedFailure =
+    std::variant<BoundedError, fleet::Error, schedule::Error, manifest::Error, shards::Error>;
 
 /// @brief Compare all independently propagated alternatives with the original full screen.
 /// @param plan Normalized nominal fleet with one protected ID.

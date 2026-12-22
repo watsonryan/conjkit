@@ -273,7 +273,7 @@ Reason gap(const orbital_fleet::Record& row) {
 }
 } // namespace
 
-std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger, const Request& request) {
+std::expected<Result, Failure> evaluate(const trajectory::Ledger& ledger, const Request& request) {
     const auto grid = ledger.edges();
     const auto positive = [](double x) { return std::isfinite(x) && x > 0.; };
     if (ledger.tracks().size() != 2 || grid.size() < 2 ||
@@ -305,8 +305,13 @@ std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger, const Re
         return orbital_fleet::scan({ledger, shapes, digest::sha256("conjkit.pair.sphere.v1"),
                                     request.refinement, ledger.tracks().front().id});
     };
+    // A screen that cannot run is not a fault of the pair. Its failure passes through.
+    const auto forward = [](const orbital_fleet::Failure& failure) {
+        return std::unexpected(std::visit([](auto e) -> Failure { return e; }, failure));
+    };
     const auto screen = scan(request.sphere);
-    if (!screen || screen->pairs.size() != 1) return std::unexpected(Error::screening_failure);
+    if (!screen) return forward(screen.error());
+    if (screen->pairs.size() != 1) return std::unexpected(Error::screening_failure);
     result.decision = decision(*screen);
     result.complete = screen->classified();
     result.coverage = screen->coverage;
@@ -326,7 +331,7 @@ std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger, const Re
             result.contact = result.decision;
         else {
             const auto physical = scan(screen::Sphere{result.combined->meters});
-            if (!physical) return std::unexpected(Error::screening_failure);
+            if (!physical) return forward(physical.error());
             result.contact = decision(*physical);
         }
     }

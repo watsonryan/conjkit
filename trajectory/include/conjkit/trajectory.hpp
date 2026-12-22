@@ -127,6 +127,9 @@ struct Issue {
     [[nodiscard]] friend constexpr bool operator==(const Issue& issue, Error error) noexcept {
         return issue.reason == error;
     }
+    /// @brief Compare every field of two issues.
+    /// @return True if both describe the same rejected input.
+    [[nodiscard]] friend bool operator==(const Issue&, const Issue&) = default;
 };
 
 /// @brief Borrow a product together with its archive identity and physical error contract.

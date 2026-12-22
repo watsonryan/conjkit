@@ -7,6 +7,7 @@
 #include "reporting/check.hpp"
 #include <conjkit/pair_screen.hpp>
 #include <conjkit/trajectory_mc.hpp>
+#include <cfenv>
 #include <cmath>
 #include <numeric>
 
@@ -90,7 +91,7 @@ void compare(const tr::Ledger& ledger, ps::Request request) {
     request.methods = {foster, disk, principal_circle, elrod};
     const auto invalid = [&] {
         const auto result = ps::evaluate(ledger, request);
-        CHECK(!result && result.error() == ps::Error::invalid_input);
+        CHECK(!result && result.error() == ps::Failure{ps::Error::invalid_input});
     };
     invalid(); // Both selectors were supplied.
     request.method.reset();
@@ -290,6 +291,17 @@ int main() {
     CHECK(!unknown.combined && !unknown.contact && !unknown.visits.at(0).clearance_m);
     request.secondary = HardBodyRadius{79.};
     const auto rejection = ps::evaluate(central, request);
-    CHECK(!rejection && rejection.error() == ps::Error::invalid_radius);
+    CHECK(!rejection && rejection.error() == ps::Failure{ps::Error::invalid_radius});
+    // A screen that cannot run says why. Directed rounding is a fault of the environment,
+    // which the failure of the scheduler names, and not of the pair or its radii.
+    request.secondary = HardBodyRadius{3.};
+    const auto rounding = std::fegetround();
+    if (std::fesetround(FE_DOWNWARD) == 0) {
+        const auto unsupported = ps::evaluate(central, request);
+        CHECK(std::fesetround(rounding) == 0);
+        CHECK(!unsupported &&
+              unsupported.error() == ps::Failure{schedule::Error::unsupported_environment});
+    }
+    CHECK(ps::evaluate(central, request).has_value());
     return finish();
 }

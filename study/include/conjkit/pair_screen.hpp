@@ -14,6 +14,7 @@
 #include <expected>
 #include <optional>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 /// @brief Nominal pair geometry and optional local collision probability.
@@ -71,7 +72,7 @@ enum class Decision {
 enum class Error {
     invalid_input,    ///< Invalid ledger, method or work limits.
     invalid_radius,   ///< Invalid physical or screening radius.
-    screening_failure ///< No complete screening result could be assembled.
+    screening_failure ///< The screen ran and did not return exactly one pair.
 };
 
 /// @brief Name a pair screen failure for a diagnostic or a saved record.
@@ -88,6 +89,11 @@ enum class Error {
     }
     return "unknown";
 }
+
+/// @brief A failure of the pair evaluation or of the screen it runs.
+/// @details A screen that cannot run reports its own error, so a fault of the scheduler or of
+/// the floating-point environment is not reported as a fault of the pair.
+using Failure = std::variant<Error, fleet::Error, schedule::Error>;
 
 /// @brief Parameters for one screening sphere and two spherical objects.
 struct Request {
@@ -194,7 +200,8 @@ enum class Change {
 /// @param ledger Two tracks with explicit motion bounds on one common time grid.
 /// @param request Leave both selectors empty and prepare_plane false for geometry alone. A
 /// comparison shares one encounter plane for all methods at each visit.
-/// @return A geometric result even when optional statistical evidence is unavailable.
-[[nodiscard]] std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger,
-                                                    const Request& request);
+/// @return A geometric result even when optional statistical evidence is unavailable, or
+/// the rejected input, or the failure of the screen.
+[[nodiscard]] std::expected<Result, Failure> evaluate(const trajectory::Ledger& ledger,
+                                                      const Request& request);
 } // namespace conjkit::pair_screen

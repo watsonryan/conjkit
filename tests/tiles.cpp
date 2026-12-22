@@ -8,6 +8,7 @@
 #include "orbital_controls.hpp"
 #include <algorithm>
 #include <bit>
+#include <cfenv>
 #include <chrono>
 #include <iostream>
 #include <map>
@@ -457,10 +458,32 @@ void shards() {
     const std::array edges{at(0s), at(1s), at(2s), at(3s), at(4s), at(5s), at(6s)};
     const std::vector<std::optional<schedule::Sweep>> shapes(6, unit);
     Plan plan{sources, table, request, edges, shapes, volume_id, options, 1};
+    // A source that the trajectory index rejects is named, with the reason it gave.
+    auto empty = c;
+    empty.segments.clear();
+    const std::array damaged{sources[0], sources[1],
+                             trajectory::Source{empty, 7, 1, {}, exact, bounds_id}};
+    auto unusable = plan;
+    unusable.sources = damaged;
+    const auto refused = prepare(unusable);
+    const auto* source = refused ? nullptr : std::get_if<trajectory::Issue>(&refused.error());
+    CHECK(source && *source == trajectory::Error::invalid_product && source->object == 7);
     auto tasks = prepare(plan).value();
     const auto serial = tasks.scan().value();
     CHECK(tasks.size() == 6 && serial.coverage.total == 18 && serial.visits.size() == 3);
-    CHECK(tasks.run(6).error() == Error::invalid_tile);
+    CHECK(tasks.run(6).error() == Failure{Error::invalid_tile});
+    // Directed rounding stops the scheduler. The tile reports that fault and not a bad plan.
+    const auto rounding = std::fegetround();
+    if (std::fesetround(FE_DOWNWARD) == 0) {
+        const auto unsupported = tasks.run(0);
+        const auto whole = tasks.scan();
+        const auto planned = prepare(plan);
+        CHECK(std::fesetround(rounding) == 0);
+        CHECK(!planned && planned.error() == Failure{schedule::Error::unsupported_environment});
+        CHECK(!unsupported &&
+              unsupported.error() == Failure{schedule::Error::unsupported_environment});
+        CHECK(!whole && whole.error() == Failure{schedule::Error::unsupported_environment});
+    }
     std::vector<Packet> packets;
     for (std::size_t i = tasks.size(); i-- > 0;)
         packets.push_back(tasks.run(i).value());
@@ -471,26 +494,27 @@ void shards() {
     packets.push_back(duplicate);
     CHECK(tasks.join(packets).value().identity == serial.identity);
     packets.back().proof.hulls.front().low[0] += 1.;
-    CHECK(tasks.join(packets).error() == Error::conflict);
+    CHECK(tasks.join(packets).error() == Failure{Error::conflict});
     packets.pop_back();
     auto altered = packets;
     altered[1].records.clear();
-    CHECK(tasks.join(altered).error() == Error::conflict);
+    CHECK(tasks.join(altered).error() == Failure{Error::conflict});
     auto missing = packets;
     missing.erase(missing.begin() + 2);
-    CHECK(tasks.join(missing).error() == Error::missing);
+    CHECK(tasks.join(missing).error() == Failure{Error::missing});
     const std::array overlay{trajectory::Source{moved, 2, 2, {}, exact, bounds_id}};
     const auto revised = tasks.overlay(overlay).value();
     CHECK(!revised.overlay(overlay) && revised.identity() != tasks.identity());
     CHECK(revised.scan().value().visits.size() == 1);
     altered = packets;
     altered[0] = revised.run(packets[0].ordinal).value();
-    CHECK(tasks.join(altered).error() == Error::stale);
+    CHECK(tasks.join(altered).error() == Failure{Error::stale});
     unsigned replayed = 0;
-    CHECK(tasks.join(packets, [&] { return replayed++ == 2; }).error() == Error::interrupted);
+    CHECK(tasks.join(packets, [&] { return replayed++ == 2; }).error() ==
+          Failure{Error::interrupted});
     CHECK(tasks.join(packets).value().identity == serial.identity);
     plan.max_pair_tiles = 1;
-    CHECK(prepare(plan).value().scan().error() == Error::budget);
+    CHECK(prepare(plan).value().scan().error() == Failure{Error::budget});
     plan.request.max_intervals = 0;
     CHECK(!prepare(plan));
     std::cout << "jobs=6 retry_jobs=1 interrupted_after=2 replay_jobs=6 identity="

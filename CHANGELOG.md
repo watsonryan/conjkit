@@ -105,6 +105,17 @@ Commits before the tag carried the same version number. Compared with those:
   `Request::issue` pointer used to receive. `cause_name()` names the cause.
   A failure converts from a `ground::Error` and compares equal to one when
   that error is its reason.
+- `pair_screen::evaluate` returns `std::expected<Result, pair_screen::Failure>`
+  and the tile functions return `std::expected<T, tiles::Failure>`. Each
+  failure is a variant of the component's own error and the error of the
+  screen or scheduler it runs, and for the tiles the `trajectory::Issue`
+  of a rejected source. An unsupported floating-point environment is
+  reported as `schedule::Error::unsupported_environment` and no longer as
+  `screening_failure` or `invalid_plan`. A source whose samples exceed the
+  interval limit is reported as its issue and no longer as `budget`.
+- `rescreen::BoundedFailure` gained `shards::Error`. A bounded rescreen with
+  local workers returns the failure of a worker in place of
+  `worker_failure`.
 - `--explain` chooses its advice from the kind of failure, set where the
   failure is raised, and no longer from words in the message. An invalid
   option value gets usage advice.

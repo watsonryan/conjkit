@@ -6,6 +6,7 @@
 #include "reporting/subcase.hpp"
 #include <conjkit/orbital_rescreen.hpp>
 #include "orbital_controls.hpp"
+#include <cfenv>
 
 namespace {
 using namespace orbital_test;
@@ -201,6 +202,17 @@ void revision() {
     const auto workers =
         bounded(plan, {original.identity(), others, reordered_duties}, reordered, run, 1).value();
     CHECK(workers.complete() && workers.identity == result.identity);
+    // Directed rounding stops the scheduler. Local workers report that fault as a direct
+    // screen does, and not a failure of the workers.
+    const auto rounding = std::fegetround();
+    if (std::fesetround(FE_DOWNWARD) == 0) {
+        const auto direct = bounded(plan, required, variants, run);
+        const auto shared = bounded(plan, required, variants, run, 1);
+        CHECK(std::fesetround(rounding) == 0);
+        CHECK(!direct &&
+              direct.error() == BoundedFailure{schedule::Error::unsupported_environment});
+        CHECK(!shared && shared.error() == direct.error());
+    }
     auto corrupted = workers;
     corrupted.scenarios.erase(corrupted.scenarios.begin() + 1);
     CHECK(!corrupted.complete() && !current(corrupted, run, run, at(1s)));
