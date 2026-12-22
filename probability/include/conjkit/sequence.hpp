@@ -346,6 +346,19 @@ enum class Error {
     invalid_plan,  ///< Conflicting controls or invalid inputs.
     invalid_result ///< Provider returned a malformed estimate.
 };
+
+/// @brief Name a sequence failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_plan:
+        return "invalid_plan";
+    case Error::invalid_result:
+        return "invalid_result";
+    }
+    return "unknown";
+}
 /// @brief Execute a versioned sequence without treating an expected count as a probability.
 /// @param plan Options and plane diagnostics.
 /// @param engines Lazy methods sharing one encounter and provenance record.

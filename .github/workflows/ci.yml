@@ -1,5 +1,5 @@
 ## @file ci.yml
-# @brief Verify host, sanitized and flight configurations on Linux and macOS.
+# @brief Verify host, sanitized and flight builds, static checks, fuzzing and coverage.
 # @author Watson
 name: C++23
 
@@ -22,6 +22,86 @@ jobs:
           doxygen --version
           mkdir -p build
           doxygen Doxyfile
+  static:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements/lint.lock
+      - name: Install the pinned linters
+        run: |
+          python -m venv build/lint
+          build/lint/bin/python -m pip install --only-binary=:all: --no-deps -r requirements/lint.lock
+          echo "$PWD/build/lint/bin" >> "$GITHUB_PATH"
+      - name: Lint the Python tools, tests and validation scripts
+        run: ruff check .
+      - name: Check the library sources with clang-tidy
+        run: |
+          clang-tidy --version
+          cmake --preset tidy
+          cmake --build --preset tidy
+  fuzz:
+    runs-on: ubuntu-24.04
+    env:
+      CXX: clang++-18
+      CXXFLAGS: -stdlib=libc++
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clang with libc++ and the fuzzing runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 libc++-18-dev libc++abi-18-dev libclang-rt-18-dev
+      - name: Build one fuzz target per decoder
+        run: |
+          cmake --preset fuzz -DCONJKIT_FUZZ_SECONDS=60
+          cmake --build --preset fuzz
+      - name: Fuzz each decoder for one minute
+        run: ctest --preset fuzz
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-inputs
+          path: build/presets/fuzz/fuzz/*/artifacts
+          if-no-files-found: ignore
+  coverage:
+    runs-on: ubuntu-24.04
+    env:
+      CXX: clang++-18
+      CXXFLAGS: -stdlib=libc++
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements/*.lock
+      - name: Install the locked Python environment
+        run: |
+          python -m venv build/checks
+          build/checks/bin/python -m pip install --only-binary=:all: --no-deps \
+            -r requirements/visualization.lock
+          echo "$PWD/build/checks/bin" >> "$GITHUB_PATH"
+          echo "VIRTUAL_ENV=$PWD/build/checks" >> "$GITHUB_ENV"
+      - name: Install Clang with libc++ and its coverage tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 llvm-18 libc++-18-dev libc++abi-18-dev libclang-rt-18-dev
+      - name: Build with coverage instrumentation
+        run: |
+          cmake --preset coverage -DCONJKIT_DEPENDENCIES=FETCH
+          cmake --build --preset coverage
+      - name: Run the tests and report line coverage by directory
+        run: |
+          python3 -B tools/coverage.py build/presets/coverage
+          cat build/presets/coverage/coverage/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: build/presets/coverage/coverage/report.md
+          if-no-files-found: error
   build:
     strategy:
       fail-fast: false
@@ -132,7 +212,7 @@ jobs:
         run: |
           # Copy the application, its host adapters and its tests without any library source.
           mkdir "$RUNNER_TEMP/cli-only"
-          git archive HEAD apps cmake docs examples io/case_io schemas tests tools |
+          git archive HEAD apps cmake docs examples schemas tests tools |
             tar -x -C "$RUNNER_TEMP/cli-only"
           options=(-DCONJKIT_DEPENDENCIES=FETCH)
           prefix="$PWD/stage"

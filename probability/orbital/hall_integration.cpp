@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "hall_overlap.hpp"
+#include <conjkit/errors.hpp>
 #include "hall_surface.hpp"
 
 #include <algorithm>
@@ -38,18 +39,18 @@ std::expected<rates::Window, Error> limits(const Pair& p) noexcept {
     for (int direction : {-1, 1}) {
         const double dt = direction * p.period / 128.;
         const auto start = slope(p, 0.);
-        if (!start) return std::unexpected(start.error());
+        if (!start) return error_of(start);
         double previous = direction * (*start);
         for (int i = 1; i <= 144; ++i) {
             const auto next = slope(p, i * dt);
-            if (!next) return std::unexpected(next.error());
+            if (!next) return error_of(next);
             if (previous > 0 && direction * (*next) <= 0 &&
                 i * dt * direction > direction * p.linear_time) {
                 double left = (i - 1) * dt, right = i * dt;
                 for (int k = 0; k < 40; ++k) {
                     const double mid = std::midpoint(left, right);
                     const auto value = slope(p, mid);
-                    if (!value) return std::unexpected(value.error());
+                    if (!value) return error_of(value);
                     if (direction * (*value) > 0)
                         left = mid;
                     else
@@ -89,7 +90,7 @@ std::expected<Grid, Error> survey(const Pair& p, rates::Window domain, const Opt
     const auto epoch = [&](int i) { return i == n ? b : a + i * dt; };
     for (int i = 0; i <= n; ++i) {
         const auto value = local(p, epoch(i), o.max_iterations, true);
-        if (!value) return std::unexpected(value.error());
+        if (!value) return error_of(value);
         q[i] = value->q;
     }
     std::vector<double> knots;
@@ -187,7 +188,7 @@ struct Integrator {
         if (work.samples >= o.max_samples) return std::unexpected(Error::work_limit);
         ++work.samples;
         const auto nominal = local(p, t, o.max_iterations, true);
-        if (!nominal) return std::unexpected(nominal.error());
+        if (!nominal) return error_of(nominal);
         const auto remote = [&](const Local& state, double limit) {
             const auto& g = state.value.state;
             const double d = norm(map(state.weight.precision, g.mean.position_m));
@@ -201,7 +202,7 @@ struct Integrator {
             return 0.;
         }
         const auto sample = local(p, t, o.max_iterations);
-        if (!sample) return std::unexpected(sample.error());
+        if (!sample) return error_of(sample);
         result.overlap_iterations = std::max(result.overlap_iterations, sample->value.iterations);
         if (remote(*sample, 1390.)) {
             work.underflow = cache[t].underflow = true;
@@ -242,7 +243,7 @@ std::expected<Panel, Error> integrate_panel(Integrator& run, double a, double b,
         const double t = offsets[i];
         if (i && t <= offsets[i - 1]) return std::unexpected(Error::numerical_range);
         const auto rate = run.evaluate(t);
-        if (!rate) return std::unexpected(rate.error());
+        if (!rate) return error_of(rate);
         const double mass = *rate * ((b - a) / 12.);
         if (i % 2 == 0) coarse += (i == 2 ? 8. : 2.) * mass;
         const double w = mass * weights[i];
@@ -266,7 +267,7 @@ std::expected<void, Error> integrate(Integrator& run, const Grid& grid) {
     std::vector<Panel> panels;
     for (std::size_t i = 1; i < grid.knots.size(); ++i) {
         const auto p = integrate_panel(run, grid.knots[i - 1], grid.knots[i], origin);
-        if (!p) return std::unexpected(p.error());
+        if (!p) return error_of(p);
         panels.push_back(*p);
     }
     for (unsigned level = 0; level <= o.max_refinements; ++level) {
@@ -306,9 +307,9 @@ std::expected<void, Error> integrate(Integrator& run, const Grid& grid) {
             }
             const double c = std::midpoint(p.a, p.b);
             const auto left = integrate_panel(run, p.a, c, origin);
-            if (!left) return std::unexpected(left.error());
+            if (!left) return error_of(left);
             const auto right = integrate_panel(run, c, p.b, origin);
-            if (!right) return std::unexpected(right.error());
+            if (!right) return error_of(right);
             next.push_back(*left);
             next.push_back(*right);
         }
@@ -329,12 +330,12 @@ std::expected<Result, Error> three_dimensional_observed(const Encounter& encount
     work = {};
     if (!valid(o, true)) return std::unexpected(Error::invalid_input);
     const auto p = initialize(encounter, o.conditioning, work.remediation);
-    if (!p) return std::unexpected(p.error());
+    if (!p) return error_of(p);
     const auto segment = limits(*p);
-    if (!segment) return std::unexpected(segment.error());
+    if (!segment) return error_of(segment);
     work.domain = o.window.value_or(*segment);
     const auto grid = survey(*p, *work.domain, o);
-    if (!grid) return std::unexpected(grid.error());
+    if (!grid) return error_of(grid);
     Result r{};
     r.method = o.full_window ? Method::extended : Method::integrated;
     r.window = grid->bounds;
@@ -342,7 +343,7 @@ std::expected<Result, Error> three_dimensional_observed(const Encounter& encount
     work.window = grid->bounds;
     Integrator run{*p, o, r, work.work};
     const auto success = integrate(run, *grid);
-    if (!success) return std::unexpected(success.error());
+    if (!success) return error_of(success);
     const auto it =
         std::max_element(run.cache.begin(), run.cache.end(), [](const auto& a, const auto& b) {
             return a.second.per_s < b.second.per_s;

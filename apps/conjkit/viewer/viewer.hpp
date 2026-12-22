@@ -25,5 +25,5 @@ void open_report(const json::Path& document);
 /// @brief Render a saved result or print the command syntax.
 /// @param args Render command and its options.
 /// @return Zero after publication or a help request.
-int render_command(std::span<const std::string> args);
+Exit render_command(std::span<const std::string> args);
 } // namespace conjkit::case_io

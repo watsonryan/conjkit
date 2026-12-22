@@ -41,8 +41,8 @@ int main() {
         std::string extra;
         if (!fields || fields >> extra) return 2;
         const double sigma = 1.e-4 * radius;
-        const auto r = diagnostics::circle(pair[0], pair[1], Independent{}, {1.e-6, 60.}, radius,
-                                           {64, true, sigma * sigma});
+        const auto r = diagnostics::circle(pair[0], pair[1], Independent{}, {1.e-6, 60.}, {radius},
+                                           {pc::PrincipalMode::fixed(64), true, sigma * sigma});
         std::cout << index;
         if (!r && r.error() == diagnostics::Failure{encounter::Error::bad_covariance}) {
             std::cout << " bad_covariance\n";

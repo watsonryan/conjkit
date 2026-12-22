@@ -76,7 +76,7 @@ vector before the dot products, then restores the exponent difference
 in the quotient. This preserves exact perpendicularity in the integer
 regression cases and avoids squaring very large or tiny speeds.
 Form two orthonormal rows B perpendicular to v. The
-[projection](../screening/include/conjkit/encounter.hpp) uses mean Br and covariance BCBᵀ.
+[projection](../encounter/include/conjkit/encounter.hpp) uses mean Br and covariance BCBᵀ.
 
 The implementation factors the joint covariance as LLᵀ, then differences
 the lower and upper sets of three rows of L to obtain D. Since DDᵀ = C,
@@ -87,7 +87,7 @@ much smaller than the other. The residual cross term stays in the plane.
 If the eigenvalue gap is unresolved the initial axes are retained. Axis
 order and signs are local to the result.
 
-The [arithmetic](../core/encounter_arithmetic.hpp) retains a binary64 leading
+The [arithmetic](../core/numerics/compensated.hpp) retains a binary64 leading
 value and a residual through the state differences, RTN rotations,
 factorization, projection and alignment. It relies on round-to-nearest
 and explicit fused product residuals. The exponent range stays binary64.

@@ -6,7 +6,7 @@
 #pragma once
 
 #include <conjkit/encounter.hpp>
-#include "../../core/encounter_arithmetic.hpp"
+#include "core/numerics/compensated.hpp"
 
 namespace conjkit::encounter::detail {
 /// @brief Position response before scaling by the fractional density uncertainty.
@@ -18,7 +18,7 @@ struct Response {
 /// @brief Construct the instantaneous RTN-to-inertial rotation with residuals.
 /// @param state Nominal inertial state in SI units.
 /// @return Inertial rows and RTN columns, or a degenerate-frame error.
-std::expected<Matrix<3>, Error> rtn_rotation(const CartesianState& state) noexcept;
+std::expected<numerics::Matrix<3>, Error> rtn_rotation(const CartesianState& state) noexcept;
 
 /// @brief Project a validated rank-one model without rounding an intermediate cross block.
 /// @param a Primary state and marginal.

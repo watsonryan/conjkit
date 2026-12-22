@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "hall_overlap.hpp"
+#include <conjkit/errors.hpp>
 #include "hall_surface.hpp"
 
 #include <algorithm>
@@ -135,19 +136,19 @@ std::optional<double> alternative(const Local& point, double radius, rates::Cond
                                   std::optional<pc::CovarianceAudit>& audit) noexcept {
     const auto& g = point.value.state;
     const auto r = g.mean.position_m;
-    const auto v =
-        minus(g.mean.velocity_mps, map(g.velocity_position_m2ps, map(point.weight.precision, r)));
+    const auto v = difference(g.mean.velocity_mps,
+                              map(g.velocity_position_m2ps, map(point.weight.precision, r)));
     if (!(norm(v) > 0)) return {};
     const auto z = scale(v, 1. / norm(v));
     const auto tangent = cross(z, std::abs(z[0]) < .8 ? Vec3{1, 0, 0} : Vec3{0, 1, 0});
     const auto x = scale(tangent, 1. / norm(tangent)), y = cross(z, x);
     const auto a = map(g.position_m2, x), b = map(g.position_m2, y);
     const auto conditioned =
-        pc::condition({{dot(x, r), dot(y, r)}, dot(x, a), dot(y, a), dot(y, b)}, radius,
-                      pc::Conditioning::principal, policy);
+        pc::condition({{dot(x, r), dot(y, r)}, dot(x, a), dot(y, a), dot(y, b)},
+                      HardBodyRadius{radius}, pc::Conditioning::principal, policy);
     if (!conditioned) return {};
     audit = conditioned->audit;
-    const auto mass = pc::disk(conditioned->plane, radius);
+    const auto mass = pc::disk(conditioned->plane, HardBodyRadius{radius});
     if (!mass) return {};
     return mass->probability;
 }
@@ -166,9 +167,9 @@ std::expected<Assessment, Error> assess(const Encounter& encounter,
                                         rates::Conditioning conditioning) noexcept {
     rates::Remediation diagnostics{};
     const auto p = initialize(encounter, conditioning, diagnostics);
-    if (!p) return std::unexpected(p.error());
+    if (!p) return error_of(p);
     const auto k = peak(*p, 64);
-    if (!k) return std::unexpected(k.error());
+    if (!k) return error_of(k);
     const auto& g = k->center.value.state;
     const double speed = norm(g.mean.velocity_mps);
     const double correction = std::log(speed / p->speed) + std::log(k->sigma / p->linear_width) +
@@ -202,11 +203,11 @@ std::expected<Result, Error> two_dimensional(const Encounter& encounter, Options
     if (!valid(o, false)) return std::unexpected(Error::invalid_input);
     Result r{};
     const auto p = initialize(encounter, o.conditioning, r.remediation);
-    if (!p) return std::unexpected(p.error());
+    if (!p) return error_of(p);
     const auto rough = peak(*p, o.max_iterations);
-    if (!rough) return std::unexpected(rough.error());
+    if (!rough) return error_of(rough);
     const auto k = refine_peak(*p, *rough, o.max_iterations);
-    if (!k) return std::unexpected(k.error());
+    if (!k) return error_of(k);
     r.plane_alternative = alternative(k->center, p->radius, o.conditioning, r.plane_covariance);
     const auto value = rates::detail::reduce(k->states, k->step, p->radius, o.surface,
                                              o.conditioning, r.remediation);

@@ -13,10 +13,9 @@ most the combined radius. It compares the reported integer micrometer
 values. The producer must establish that each minimum covers the full
 closed window.
 
-Include `<conjkit/bfmc.hpp>` and link `conjkit::bfmc`. It brings in
-`conjkit::sequence`, digest, sampling and rates. Read the original bytes
-in binary mode and pass them to the reader. Retain the bytes and manifest
-in an immutable archive.
+Include `<conjkit/bfmc.hpp>` and link `conjkit::probability`. Read the
+original bytes in binary mode and pass them to the reader. Retain the bytes
+and manifest in an immutable archive.
 
 ## Contract
 

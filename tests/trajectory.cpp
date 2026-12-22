@@ -246,10 +246,17 @@ void identity() {
     CHECK(normalize(one, table, req) == std::unexpected(Error::stale));
     req = request;
     req.splits = {at(11s)};
-    CHECK(normalize(one, table, req) == std::unexpected(Error::invalid_request));
+    const auto outside = normalize(one, table, req);
+    CHECK(outside == std::unexpected(Error::invalid_request));
+    // A fault of the request implicates no source. A fault of a source names it.
+    CHECK(!outside && !outside.error().object && !outside.error().epoch);
     CHECK(normalize({}, table, request) == std::unexpected(Error::invalid_request));
-    CHECK(normalize(std::array{one[0], one[0]}, table, request) ==
-          std::unexpected(Error::invalid_identity));
+    const auto repeated = normalize(std::array{one[0], one[0]}, table, request);
+    CHECK(repeated == std::unexpected(Error::invalid_identity));
+    CHECK(!repeated && repeated.error().object == one[0].id && !repeated.error().epoch &&
+          repeated.error().residual == 0.);
+    static_assert(trajectory::Issue{Error::stale} == Error::stale &&
+                  trajectory::Issue{Error::stale} != Error::invalid_request);
     const auto prior = std::fegetround();
     if (std::fesetround(FE_DOWNWARD) == 0) {
         CHECK(normalize(one, table, request) == std::unexpected(Error::unsupported_environment));

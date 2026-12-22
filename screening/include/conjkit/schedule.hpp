@@ -9,6 +9,7 @@
 #include <conjkit/motion.hpp>
 #include <conjkit/refine.hpp>
 
+#include <string_view>
 #include <vector>
 
 /// @brief Continuous screening of one pair on a shared TAI grid.
@@ -52,6 +53,25 @@ enum class Error {
     arithmetic_range,       ///< Error bounds exceed binary64 range.
     unsupported_environment ///< Floating-point prerequisites are unavailable.
 };
+
+/// @brief Name a schedule failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_grid:
+        return "invalid_grid";
+    case Error::invalid_options:
+        return "invalid_options";
+    case Error::invalid_bounds:
+        return "invalid_bounds";
+    case Error::arithmetic_range:
+        return "arithmetic_range";
+    case Error::unsupported_environment:
+        return "unsupported_environment";
+    }
+    return "unknown";
+}
 
 /**
  * @brief Bound the error of a two-endpoint cubic Hermite position interpolant.

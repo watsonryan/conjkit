@@ -12,6 +12,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /// @brief Ground calculations for one externally justified conditional model.
@@ -122,6 +123,39 @@ enum class Error {
     moments,             ///< Invalid axial offset or within-case variance.
     numerical            ///< Arithmetic range prevents a reliable aggregate.
 };
+
+/// @brief Name a conditional failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::unjustified:
+        return "unjustified";
+    case Error::event:
+        return "event";
+    case Error::invalid_ownership:
+        return "invalid_ownership";
+    case Error::duplicate_ownership:
+        return "duplicate_ownership";
+    case Error::weights:
+        return "weights";
+    case Error::inventory:
+        return "inventory";
+    case Error::wrong_role:
+        return "wrong_role";
+    case Error::lineage:
+        return "lineage";
+    case Error::unavailable:
+        return "unavailable";
+    case Error::probability:
+        return "probability";
+    case Error::moments:
+        return "moments";
+    case Error::numerical:
+        return "numerical";
+    }
+    return "unknown";
+}
 
 /// @brief Combine previously computed conditional probabilities in frozen roster order.
 /// @param design Independent, exhaustive branch law for one event and one plan.

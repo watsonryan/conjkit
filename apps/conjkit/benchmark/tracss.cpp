@@ -13,7 +13,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <locale>
 #include <map>
+#include <sstream>
 #include <tuple>
 #include <unordered_set>
 
@@ -45,7 +47,7 @@ struct Csv {
     /// @brief Reject a record without silently skipping it.
     /// @param message Diagnostic detail for the current line.
     [[noreturn]] void invalid(Text message) const {
-        fail(2, "TraCSS CSV line " + std::to_string(number) + " " + std::string(message));
+        fail(Exit::usage, "TraCSS CSV line " + std::to_string(number) + " " + std::string(message));
     }
 
     /// @brief Split the next nonblank line without assuming fixed column order.
@@ -55,7 +57,7 @@ struct Csv {
         cells.clear();
         do {
             if (!std::getline(input, line)) {
-                if (!input.eof() || input.bad()) fail(3, "cannot read TraCSS CSV");
+                if (!input.eof() || input.bad()) fail(Exit::input, "cannot read TraCSS CSV");
                 return false;
             }
             if (++number == 1 && line.starts_with("\xef\xbb\xbf")) line.erase(0, 3);
@@ -111,12 +113,16 @@ struct Csv {
         const auto text = get(index);
         if (text.empty() || text.find_first_not_of("0123456789.+-eE") != absent)
             invalid("expected decimal in column " + std::to_string(index + 1));
-        // A comma, closing quote, padding, or string terminator follows the field.
-        char* end{};
-        const double value = std::strtod(text.data(), &end) * scale;
+        // Convert under the classic locale. The process locale may write a decimal comma.
+        std::istringstream in{std::string(text)};
+        in.imbue(std::locale::classic());
+        double parsed{};
+        in >> parsed;
+        const bool tiny = parsed != 0. && std::abs(parsed) <= std::numeric_limits<double>::min();
+        const double value = parsed * scale;
         const auto mantissa = text.substr(0, text.find_first_of("eE"));
-        if (end != text.data() + text.size() || !std::isfinite(value) ||
-            (value == 0. && mantissa.find_first_of("123456789") != absent))
+        if (in.bad() || !in.eof() || (in.fail() && !tiny) || !std::isfinite(value) ||
+            (parsed == 0. && mantissa.find_first_of("123456789") != absent))
             invalid("invalid or out-of-range number in column " + std::to_string(index + 1));
         return value;
     }
@@ -144,7 +150,7 @@ struct Columns {
     std::size_t index(Text name, bool required = true) const {
         const auto it = fields.find(name);
         if (it != fields.end()) return it->second;
-        if (required) fail(2, "missing TraCSS column " + std::string(name));
+        if (required) fail(Exit::usage, "missing TraCSS column " + std::string(name));
         return absent;
     }
 
@@ -227,8 +233,7 @@ Event decode(const Csv& csv, const Columns& col, std::optional<double> scale,
     if (!csv.get(col.pc).empty()) {
         result.pc = csv.real(col.pc);
         if (*result.pc < 0 || *result.pc > 1) csv.invalid("probability outside [0,1]");
-    } else
-        result.pc_reason = "missing_reference_pc";
+    }
     for (unsigned n = 0; n < 2; ++n) {
         result.ids[n] = csv.get(col.ids[n]);
         result.files[n] = csv.get(col.files[n]);
@@ -292,7 +297,7 @@ Text source_key(const FileIndex& sources, Text id, Text path, const Csv* csv = n
     const auto group = object->second.find(name);
     if (group != object->second.end() && group->second.contains(path))
         return group->second.size() > 1 ? path : name;
-    if (!csv) fail(3, "fleet event path absent from its alternative files");
+    if (!csv) fail(Exit::input, "fleet event path absent from its alternative files");
     if (group != object->second.end() && group->second.size() > 1)
         csv->invalid("ambiguous ephemeris name, use the exact fleet path");
     return name;
@@ -318,7 +323,7 @@ Detection identify(const Event& event, std::size_t index, const FileIndex& sourc
     Names ids{pair::decimal_id(event.ids[0]), pair::decimal_id(event.ids[1])};
     Names files{event.files[0], event.files[1]};
     if (ids[0] == ids[1] || ids[0].empty() || ids[1].empty())
-        fail(3, "fleet event requires two distinct satellite IDs");
+        fail(Exit::input, "fleet event requires two distinct satellite IDs");
     if (ids[1] < ids[0]) {
         std::swap(ids[0], ids[1]);
         std::swap(files[0], files[1]);
@@ -398,7 +403,8 @@ void align(std::span<const Detection> detections, std::span<const Candidates> re
     }
     // Bound the memory needed for pathological duplicate or over-wide time windows.
     if (requests.size() > 32'000'000 / width)
-        fail(2, "too many overlapping TraCSS candidates for one pair, narrow --match-window-s");
+        fail(Exit::usage,
+             "too many overlapping TraCSS candidates for one pair, narrow --match-window-s");
     std::vector<char> path(width * requests.size());
     std::vector<Score> prefix(width + 1);
     for (std::size_t i = 0; i < requests.size(); ++i) {
@@ -417,7 +423,7 @@ void align(std::span<const Detection> detections, std::span<const Candidates> re
             if (k < ref.begin || k >= ref.end) continue;
             const auto delta = std::uint64_t(std::abs(detections[k].time.tai_ns - ref.time.tai_ns));
             if (delta > std::numeric_limits<std::uint64_t>::max() - match.cost)
-                fail(2, "TraCSS association timing cost overflow");
+                fail(Exit::usage, "TraCSS association timing cost overflow");
             ++match.matches;
             match.cost += delta;
             if (match.better(best)) {
@@ -470,7 +476,7 @@ std::vector<std::size_t> associate(std::istream& input, const Columns& col,
         auto range = candidates(sorted, sources, csv, col, ns, ids.size() - 1);
         if (range.begin != range.end) eligible.push_back(range);
     }
-    if (ids.empty()) fail(2, "TraCSS reference contains no event rows");
+    if (ids.empty()) fail(Exit::usage, "TraCSS reference contains no event rows");
     std::vector<std::size_t> assignment(ids.size(), absent);
     std::ranges::sort(eligible, {},
                       [](const Candidates& c) { return std::tuple{c.begin, c.time, c.reference}; });
@@ -536,22 +542,23 @@ void compare(std::istream& input, std::span<const Event> events,
              std::optional<double> covariance_scale, const std::function<void(const Row&)>& emit) {
     if (!(tolerance_s >= 0 && tolerance_s * 1e9 <= 0x1p53) ||
         std::round(tolerance_s * 1e9) / 1e9 != tolerance_s)
-        fail(2, "--match-window-s must be a nonnegative whole number of nanoseconds up to 2^53 ns");
+        fail(Exit::usage,
+             "--match-window-s must be a nonnegative whole number of nanoseconds up to 2^53 ns");
     if (covariance_scale && *covariance_scale != 1 && *covariance_scale != 1e6)
-        fail(2, "expected a reference covariance scale of 1 or 1e6");
+        fail(Exit::usage, "expected a reference covariance scale of 1 or 1e6");
     Csv csv;
-    if (!csv.read(input)) fail(2, "empty TraCSS reference");
+    if (!csv.read(input)) fail(Exit::usage, "empty TraCSS reference");
     const Columns col(csv);
     auto assignments = associate(input, col, events, alternatives, std::llround(tolerance_s * 1e9));
     input.clear();
     input.seekg(0);
     csv.number = 0;
-    if (!input || !csv.read(input)) fail(3, "cannot rewind TraCSS CSV");
+    if (!input || !csv.read(input)) fail(Exit::input, "cannot rewind TraCSS CSV");
     std::vector<bool> used(events.size());
     std::size_t i{};
     while (csv.read(input)) {
         if (i >= assignments.size() || csv.cells.size() != col.fields.size())
-            fail(3, "TraCSS key changed during comparison");
+            fail(Exit::input, "TraCSS key changed during comparison");
         Row row{};
         row.conj_id = csv.get(col.conjunction);
         const auto reference = decode(csv, col, covariance_scale, row.reference_states);
@@ -573,7 +580,7 @@ void compare(std::istream& input, std::span<const Event> events,
         }
         emit(row);
     }
-    if (i != assignments.size()) fail(3, "TraCSS key shortened during comparison");
+    if (i != assignments.size()) fail(Exit::input, "TraCSS key shortened during comparison");
     for (std::size_t j = 0; j < events.size(); ++j) {
         if (used[j]) continue;
         Row row{};

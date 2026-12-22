@@ -6,6 +6,7 @@
 #pragma once
 #include <conjkit/io/products.hpp>
 #include <span>
+#include <string_view>
 
 namespace conjkit::io {
 /// @brief Effective UTC midnight and subsequent offset.
@@ -32,6 +33,37 @@ enum class TransportError {
     ill_conditioned,    ///< Scaled covariance pivot or RTN separation too small.
     range               ///< Arithmetic overflow or underflow prevented transport.
 };
+
+/// @brief Name a time or frame transport failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(TransportError error) noexcept {
+    switch (error) {
+    case TransportError::invalid_table:
+        return "invalid_table";
+    case TransportError::invalid_utc:
+        return "invalid_utc";
+    case TransportError::wrong_offset:
+        return "wrong_offset";
+    case TransportError::invalid_epoch:
+        return "invalid_epoch";
+    case TransportError::invalid_frame:
+        return "invalid_frame";
+    case TransportError::invalid_rotation:
+        return "invalid_rotation";
+    case TransportError::invalid_eop:
+        return "invalid_eop";
+    case TransportError::invalid_state:
+        return "invalid_state";
+    case TransportError::invalid_covariance:
+        return "invalid_covariance";
+    case TransportError::ill_conditioned:
+        return "ill_conditioned";
+    case TransportError::range:
+        return "range";
+    }
+    return "unknown";
+}
 /// @brief Checked preparation result.
 /// @tparam T Successful result type.
 template <class T> using Prepared = std::expected<T, TransportError>;

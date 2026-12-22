@@ -90,7 +90,7 @@ void compare_domains(bool clipped) {
     options.max_spacing = req.max_spacing;
     options.max_intervals = req.max_intervals;
     options.integration.max_step_s = .25;
-    const auto report = ephemeris_pc::evaluate(*ledger, 1., encounter::Independent{}, options);
+    const auto report = ephemeris_pc::evaluate(*ledger, {1.}, encounter::Independent{}, options);
     const auto count = expected.size() - 1;
     CHECK(geom && report && geom->intervals == count && report->segments.size() == count);
     if (!geom || !report || geom->intervals != count || report->segments.size() != count) return;

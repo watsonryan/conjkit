@@ -10,7 +10,6 @@ from decimal import Decimal, localcontext
 from fractions import Fraction
 import json
 from pathlib import Path
-import sys
 
 if __package__:
     from . import compare, generate, moments, projection

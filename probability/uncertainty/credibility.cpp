@@ -4,6 +4,8 @@
  * @author Watson
  */
 #include <conjkit/credibility.hpp>
+#include <conjkit/errors.hpp>
+#include "core/numerics/vec3.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -71,37 +73,9 @@ std::expected<double, Error> score(double distance) noexcept {
     return uc;
 }
 
-/**
- * @brief Compute a three-dimensional inner product.
- * @param a First vector.
- * @param b Second vector.
- * @return Scalar product.
- */
-double dot(Vec3 a, Vec3 b) noexcept {
-    return std::fma(a[0], b[0], std::fma(a[1], b[1], a[2] * b[2]));
-}
-
-/**
- * @brief Compute the length of a vector.
- * @param x Cartesian components.
- * @return Euclidean norm.
- */
-double length(Vec3 x) noexcept {
-    return std::hypot(x[0], x[1], x[2]);
-}
-
-/**
- * @brief Add a scaled vector to another vector.
- * @param x Starting vector.
- * @param a Scalar multiplier.
- * @param y Increment direction.
- * @return x plus a times y.
- */
-Vec3 shift(Vec3 x, double a, Vec3 y) noexcept {
-    for (int i = 0; i < 3; ++i)
-        x[i] = std::fma(a, y[i], x[i]);
-    return x;
-}
+using numerics::add;
+using numerics::dot;
+using numerics::norm;
 
 /**
  * @brief Project a vector onto the tangent plane.
@@ -110,7 +84,7 @@ Vec3 shift(Vec3 x, double a, Vec3 y) noexcept {
  * @return Tangential component of x.
  */
 Vec3 tangent(Vec3 x, Vec3 n) noexcept {
-    return shift(x, -dot(x, n), n);
+    return add(x, -dot(x, n), n);
 }
 
 /**
@@ -119,9 +93,9 @@ Vec3 tangent(Vec3 x, Vec3 n) noexcept {
  * @return Unit vector along x.
  */
 Vec3 unit(Vec3 x) noexcept {
-    const double norm = length(x);
+    const double magnitude = norm(x);
     for (auto& v : x)
-        v /= norm;
+        v /= magnitude;
     return x;
 }
 
@@ -197,9 +171,9 @@ struct Quadratic {
      */
     void add(double scale, const Quadratic& other) noexcept {
         value = std::fma(scale, other.value, value);
-        gradient = shift(gradient, scale, other.gradient);
+        gradient = numerics::add(gradient, scale, other.gradient);
         for (int i = 0; i < 3; ++i)
-            matrix[i] = shift(matrix[i], scale, other.matrix[i]);
+            matrix[i] = numerics::add(matrix[i], scale, other.matrix[i]);
     }
 
     /**
@@ -209,18 +183,18 @@ struct Quadratic {
      * @return Numerical lower estimate, including a floating-point allowance.
      */
     double lower(Vec3 n, double width) const noexcept {
-        double eigen = infinity, scale = std::abs(value) + length(gradient);
+        double eigen = infinity, scale = std::abs(value) + norm(gradient);
         for (int i = 0; i < 3; ++i) {
             double bound = matrix[i][i];
             for (int j = 0; j < 3; ++j)
                 if (j != i) bound -= std::abs(matrix[i][j]);
             eigen = std::min(eigen, bound);
-            scale += length(matrix[i]);
+            scale += norm(matrix[i]);
         }
         // For unit n and n+d, n.d = -|d|^2/2. Keep the exact radial
         // component and bound the tangential linear term by Cauchy-Schwarz.
         const auto curvature = std::min(0., eigen - .5 * dot(n, gradient));
-        return value - width * length(tangent(gradient, n)) + width * width * curvature -
+        return value - width * norm(tangent(gradient, n)) + width * width * curvature -
                128 * std::numeric_limits<double>::epsilon() * (1 + scale);
     }
 };
@@ -260,17 +234,17 @@ struct Model {
      * @return Position, radial speed and radial variance terms.
      */
     Terms terms(Vec3 n) const noexcept {
-        const auto z = shift(multiply(sphere, n), -1., offset);
-        const auto velocity_at = shift(velocity, 1., multiply(change, n));
+        const auto z = add(multiply(sphere, n), -1., offset);
+        const auto velocity_at = add(velocity, 1., multiply(change, n));
         const auto variance_at = multiply(residual, n);
-        const auto vg = shift(velocity_at, 1., multiply(transpose(change), n));
+        const auto vg = add(velocity_at, 1., multiply(transpose(change), n));
         auto symmetric = change;
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < i; ++j)
                 symmetric[i][j] = symmetric[j][i] = std::midpoint(change[i][j], change[j][i]);
-        return {{dot(z, z), shift({}, 2., multiply(transpose(sphere), z)), position_metric},
+        return {{dot(z, z), add({}, 2., multiply(transpose(sphere), z)), position_metric},
                 {dot(n, velocity_at), vg, symmetric},
-                {dot(n, variance_at), shift({}, 2., variance_at), residual}};
+                {dot(n, variance_at), add({}, 2., variance_at), residual}};
     }
 };
 
@@ -335,9 +309,9 @@ struct Search {
      */
     void insert(Vec3 a, Vec3 b, Vec3 c) {
         ++best.cells;
-        const auto n = unit(shift(shift(a, 1., b), 1., c));
-        const double width = std::max(
-            {length(shift(n, -1., a)), length(shift(n, -1., b)), length(shift(n, -1., c))});
+        const auto n = unit(add(add(a, 1., b), 1., c));
+        const double width =
+            std::max({norm(add(n, -1., a)), norm(add(n, -1., b)), norm(add(n, -1., c))});
         const auto terms = model.terms(n);
         consider(n, terms);
         if (invalid || (model.deterministic && terms.radial.lower(n, width) > 0)) return;
@@ -369,8 +343,8 @@ struct Search {
             const double t =
                 terms.radial.value > 0 ? terms.radial.value / terms.variance.value : 0.;
             const auto g = tangent(terms.minorant(t).gradient, best.normal);
-            if (!(length(g) > 1e-14)) break;
-            const auto trial = unit(shift(best.normal, -step, unit(g)));
+            if (!(norm(g) > 1e-14)) break;
+            const auto trial = unit(add(best.normal, -step, unit(g)));
             const auto before = best.minimum_squared;
             consider(trial, model.terms(trial));
             if (best.minimum_squared >= before) step *= .5;
@@ -406,9 +380,9 @@ std::expected<Spatial, Error> solve(const std::expected<rates::Flow, rates::Erro
     const auto w = whiten(flow.position_m2);
     const auto loading = product(flow.velocity_position_m2ps, transpose(w));
     model.offset = multiply(w, flow.mean.position_m);
-    model.velocity = shift(flow.mean.velocity_mps, -1., multiply(loading, model.offset));
+    model.velocity = add(flow.mean.velocity_mps, -1., multiply(loading, model.offset));
     for (int i = 0; i < 3; ++i)
-        model.sphere[i] = shift({}, radius, w[i]);
+        model.sphere[i] = add({}, radius, w[i]);
     model.change = product(loading, model.sphere);
     model.position_metric = product(transpose(model.sphere), model.sphere);
     Search search{model};
@@ -430,9 +404,9 @@ std::expected<Spatial, Error> solve(const std::expected<rates::Flow, rates::Erro
         if (search.best.cells > options.max_cells - 4)
             return std::unexpected(Error::no_convergence);
         search.pending.pop();
-        const auto ab = unit(shift(next.a, 1., next.b));
-        const auto bc = unit(shift(next.b, 1., next.c));
-        const auto ca = unit(shift(next.c, 1., next.a));
+        const auto ab = unit(add(next.a, 1., next.b));
+        const auto bc = unit(add(next.b, 1., next.c));
+        const auto ca = unit(add(next.c, 1., next.a));
         search.insert(next.a, ab, ca);
         search.insert(next.b, bc, ab);
         search.insert(next.c, ca, bc);
@@ -445,7 +419,7 @@ std::expected<Spatial, Error> solve(const std::expected<rates::Flow, rates::Erro
                           ? 0.
                           : std::max(0., result.minimum_squared - search.pending.top().lower);
     const auto uc = score(result.minimum_squared);
-    if (!uc) return std::unexpected(uc.error());
+    if (!uc) return error_of(uc);
     result.uc = *uc;
     return result;
 }
@@ -474,7 +448,7 @@ std::expected<Series, Error> sequence(std::size_t count, Time time, At at, doubl
     Series series{};
     for (std::size_t i = 0; i < count; ++i) {
         const auto sample = solve(at(i), radius, options);
-        if (!sample) return std::unexpected(sample.error());
+        if (!sample) return error_of(sample);
         series.times_s.push_back(time(i));
         series.samples.push_back(*sample);
         series.cells += sample->cells;
@@ -489,8 +463,9 @@ std::expected<Series, Error> sequence(std::size_t count, Time time, At at, doubl
 } // namespace
 
 /// @brief Solve the radial constraint using monotonicity of the shifted system.
-std::expected<Planar, Error> disk(pc::Plane plane, double radius_m,
+std::expected<Planar, Error> disk(pc::Plane plane, HardBodyRadius radius,
                                   unsigned max_iterations) noexcept {
+    const double radius_m = radius.meters;
     const auto [x, y] = plane.mean_m;
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(radius_m) || radius_m <= 0 ||
         !std::isfinite(plane.xx_m2) || !std::isfinite(plane.xy_m2) || !std::isfinite(plane.yy_m2) ||
@@ -539,20 +514,23 @@ std::expected<Planar, Error> disk(pc::Plane plane, double radius_m,
                    : std::hypot(std::fma(c, v, b * u), std::sqrt(det) * u) / std::sqrt(c);
         const double md = metric * (distance / std::sqrt(scale));
         const auto uc = score(md * md);
-        if (!uc) return std::unexpected(uc.error());
+        if (!uc) return error_of(uc);
         return Planar{*uc, md * md, {p[0] * distance, p[1] * distance}, residual, i};
     }
     return std::unexpected(Error::no_convergence);
 }
 
 /// @brief Validate the supplied joint distribution before searching its sphere.
-std::expected<Spatial, Error> sphere(rates::Gaussian state, double radius_m, Options options) {
+std::expected<Spatial, Error> sphere(rates::Gaussian state, HardBodyRadius radius,
+                                     Options options) {
+    const double radius_m = radius.meters;
     return solve(rates::condition(state), radius_m, options);
 }
 
 /// @brief Evaluate every supplied sample with no skipped failure.
-std::expected<Series, Error> maximum(std::span<const Sample> samples, double radius_m,
+std::expected<Series, Error> maximum(std::span<const Sample> samples, HardBodyRadius radius,
                                      Options options) {
+    const double radius_m = radius.meters;
     return sequence(
         samples.size(), [&](std::size_t i) { return samples[i].time_s; },
         [&](std::size_t i) { return rates::condition(samples[i].state); }, radius_m, options);
@@ -560,14 +538,15 @@ std::expected<Series, Error> maximum(std::span<const Sample> samples, double rad
 
 /// @brief Propagate the arc at every requested sample time.
 std::expected<Series, Error> maximum(const rates::Arc& arc, std::span<const double> times_s,
-                                     double radius_m, Options options) {
+                                     HardBodyRadius radius, Options options) {
+    const double radius_m = radius.meters;
     return sequence(
         times_s.size(), [&](std::size_t i) { return times_s[i]; },
         [&](std::size_t i) { return rates::state_at(arc, times_s[i]); }, radius_m, options);
 }
 
-std::expected<Peak, Error> peak(const Path& path, std::span<const double> times, double radius_m,
-                                PeakOptions options) {
+std::expected<Peak, Error> peak(const Path& path, std::span<const double> times,
+                                HardBodyRadius radius, PeakOptions options) {
     if (!path || times.size() < 2 || !(options.time_tolerance_s > 0) ||
         !std::isfinite(options.time_tolerance_s))
         return std::unexpected(Error::invalid_input);
@@ -583,9 +562,9 @@ std::expected<Peak, Error> peak(const Path& path, std::span<const double> times,
     auto probe = [&](double time) -> std::expected<Spatial, Error> {
         if (result.evaluations >= budget) return std::unexpected(Error::sample_limit);
         const auto state = path(time);
-        if (!state) return std::unexpected(state.error());
-        const auto q = sphere(*state, radius_m, options.spatial);
-        if (!q) return std::unexpected(q.error());
+        if (!state) return error_of(state);
+        const auto q = sphere(*state, radius, options.spatial);
+        if (!q) return error_of(q);
         if (!result.evaluations || q->minimum_squared < result.sample.minimum_squared ||
             (q->minimum_squared == result.sample.minimum_squared && time < result.time_s)) {
             result.sample = *q;
@@ -598,7 +577,7 @@ std::expected<Peak, Error> peak(const Path& path, std::span<const double> times,
     auto& grid = result.grid;
     for (auto t : times) {
         const auto q = probe(t);
-        if (!q) return std::unexpected(q.error());
+        if (!q) return error_of(q);
         if (grid.samples.empty() ||
             q->minimum_squared < grid.samples[grid.peak_index].minimum_squared) {
             grid.peak_index = grid.samples.size();
@@ -619,9 +598,9 @@ std::expected<Peak, Error> peak(const Path& path, std::span<const double> times,
         constexpr double fraction = .3819660112501051518;
         double a = std::lerp(lo, hi, fraction), b = std::lerp(lo, hi, 1. - fraction);
         auto x = probe(a);
-        if (!x) return std::unexpected(x.error());
+        if (!x) return error_of(x);
         auto y = probe(b);
-        if (!y) return std::unexpected(y.error());
+        if (!y) return error_of(y);
         while (hi - lo > options.time_tolerance_s) {
             if (!(lo < a && a < b && b < hi)) return std::unexpected(Error::no_convergence);
             if (x->minimum_squared <= y->minimum_squared) {
@@ -630,14 +609,14 @@ std::expected<Peak, Error> peak(const Path& path, std::span<const double> times,
                 y = x;
                 a = std::lerp(lo, hi, fraction);
                 x = probe(a);
-                if (!x) return std::unexpected(x.error());
+                if (!x) return error_of(x);
             } else {
                 lo = a;
                 a = b;
                 x = y;
                 b = std::lerp(lo, hi, 1. - fraction);
                 y = probe(b);
-                if (!y) return std::unexpected(y.error());
+                if (!y) return error_of(y);
             }
         }
     }

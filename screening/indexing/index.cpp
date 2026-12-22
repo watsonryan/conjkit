@@ -4,13 +4,15 @@
  * @author Watson
  */
 #include <conjkit/index.hpp>
+#include <conjkit/errors.hpp>
 
-#include "../refinement/relative_cubic.hpp"
+#include "screening/refinement/relative_cubic.hpp"
 
 #include <algorithm>
 #include <cfenv>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <utility>
 
 #if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
@@ -138,16 +140,18 @@ void sweep(std::vector<Bounds>& boxes, std::span<const std::size_t> fallback, Vi
 
 /// @brief Classify selected rows with the same two-track kernel as the exhaustive inventory.
 struct Query {
-    const fleet::Plan& plan; ///< Borrowed original catalog and grid.
-    Result result;           ///< Accumulated rows and counts.
+    const fleet::Plan& plan;             ///< Borrowed original catalog and grid.
+    Result result;                       ///< Accumulated rows and counts.
+    std::optional<fleet::Error> fault{}; ///< First failed pair. Later pairs are skipped.
 
     /**
-     * @brief Evaluate one pair in original plan orientation.
+     * @brief Evaluate one pair in original plan orientation, unless an earlier pair failed.
      * @param i Primary offset.
      * @param j Secondary offset.
      * @param slab Original slab offset.
      */
     void test(std::size_t i, std::size_t j, std::size_t slab) {
+        if (fault) return;
         if (!plan.protected_id && j < i) std::swap(i, j);
         std::array tracks{plan.tracks[i], plan.tracks[j]};
         for (auto& t : tracks)
@@ -155,7 +159,10 @@ struct Query {
         fleet::Record row{};
         auto page =
             fleet::scan({plan.edges_s.subspan(slab, 2), tracks, plan.volume, {}}, 0, {&row, 1});
-        if (!page) throw page.error();
+        if (!page) {
+            fault = page.error();
+            return;
+        }
         row.slab = slab;
         auto& c = result.coverage;
         ++c.tested;
@@ -174,7 +181,7 @@ struct Query {
      * @param h Duration in seconds, zero to disable pruning.
      */
     void primary(std::size_t slab, std::size_t focus, const Vec3& axes, double h) {
-        auto a = h ? enclose(focus, plan.tracks[focus].states[slab], h, axes) : std::nullopt;
+        auto a = h != 0. ? enclose(focus, plan.tracks[focus].states[slab], h, axes) : std::nullopt;
         for (std::size_t j = 0; j < plan.tracks.size(); ++j) {
             if (j == focus) continue;
             auto b = a ? enclose(j, plan.tracks[j].states[slab], h, axes) : std::nullopt;
@@ -185,7 +192,7 @@ struct Query {
 } // namespace
 
 // Validate once, then partition each slab into swept and fallback tracks.
-std::expected<Result, fleet::Error> scan(const fleet::Plan& plan) try {
+std::expected<Result, fleet::Error> scan(const fleet::Plan& plan) {
     // Sort only the validation view to avoid the unordered-ID quadratic duplicate check.
     std::vector<fleet::Track> ordered;
     auto validation = plan;
@@ -196,7 +203,7 @@ std::expected<Result, fleet::Error> scan(const fleet::Plan& plan) try {
     }
     fleet::Record probe{};
     auto page = fleet::scan(validation, 0, {&probe, 1});
-    if (!page) return std::unexpected(page.error());
+    if (!page) return error_of(page);
     Query q{plan, {}};
     auto& counts = q.result.coverage;
     counts.total = page->total;
@@ -214,24 +221,24 @@ std::expected<Result, fleet::Error> scan(const fleet::Plan& plan) try {
         if (!safe || h > 0x1p20) h = 0;
         if (plan.protected_id) {
             q.primary(slab, focus, axes, h);
+            if (q.fault) return std::unexpected(*q.fault);
             continue;
         }
         boxes.clear();
         fallback.clear();
         for (std::size_t i = 0; i < plan.tracks.size(); ++i) {
-            auto b = h ? enclose(i, plan.tracks[i].states[slab], h, axes) : std::nullopt;
+            auto b = h != 0. ? enclose(i, plan.tracks[i].states[slab], h, axes) : std::nullopt;
             if (b)
                 boxes.push_back(*b);
             else
                 fallback.push_back(i);
         }
         sweep(boxes, fallback, [&](std::size_t i, std::size_t j) { q.test(i, j, slab); });
+        if (q.fault) return std::unexpected(*q.fault);
     }
     counts.pruned = counts.total - counts.tested;
     counts.outside = counts.total - q.result.candidates.size();
     return std::move(q.result);
-} catch (fleet::Error error) {
-    return std::unexpected(error);
 }
 
 namespace {
@@ -313,9 +320,9 @@ std::expected<std::size_t, BoundedFailure> inventory(const BoundedPlan& plan,
 } // namespace
 
 std::expected<BoundedResult, BoundedFailure> bounded(const BoundedPlan& plan,
-                                                     screen::RefinementOptions options) try {
+                                                     screen::RefinementOptions options) {
     const auto n = inventory(plan, options);
-    if (!n) return std::unexpected(n.error());
+    if (!n) return error_of(n);
     BoundedResult result{};
     auto& counts = result.coverage;
     counts.total = *n;
@@ -328,15 +335,21 @@ std::expected<BoundedResult, BoundedFailure> bounded(const BoundedPlan& plan,
             : 0;
     std::vector<Bounds> boxes;
     std::vector<std::size_t> fallback;
+    // The first failed pair ends the scan. Later pairs of the same sweep are skipped.
+    std::optional<schedule::Error> fault;
     for (std::size_t slab = 0; slab + 1 < plan.edges.size(); ++slab) {
         auto refine = [&](std::size_t i, std::size_t j) {
+            if (fault) return;
             if (!plan.protected_id && i > j) std::swap(i, j);
             const auto& a = plan.tracks[i];
             const auto& b = plan.tracks[j];
             const auto input = detail::relative(a.arcs[slab], b.arcs[slab],
                                                 schedule::Sweep{plan.volume, plan.volume});
             auto detail = schedule::scan(plan.edges.subspan(slab, 2), {&input, 1}, options);
-            if (!detail) throw detail.error();
+            if (!detail) {
+                fault = detail.error();
+                return;
+            }
             const auto status = disposition(*detail);
             ++counts.tested;
             if (status == fleet::Status::outside) return;
@@ -362,11 +375,10 @@ std::expected<BoundedResult, BoundedFailure> bounded(const BoundedPlan& plan,
             }
         }
         if (!plan.protected_id) sweep(boxes, fallback, refine);
+        if (fault) return std::unexpected(*fault);
     }
     counts.pruned = counts.total - counts.tested;
     counts.outside = counts.total - result.candidates.size();
     return result;
-} catch (schedule::Error error) {
-    return std::unexpected(error);
 }
 } // namespace conjkit::index

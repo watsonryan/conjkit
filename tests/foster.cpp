@@ -23,7 +23,7 @@ constexpr Plane unit{{0., 0.}, 1., 0., 1.};
 /// @brief Offset with correlated errors and a nontrivial miss axis.
 constexpr Plane correlated{{3., -1.}, 4., .5, 1.};
 
-static_assert(noexcept(foster(unit, 1.)));
+static_assert(noexcept(foster(unit, {1.})));
 
 /**
  * @brief Compare a successful estimate to a reference and verify method diagnostics.
@@ -35,7 +35,7 @@ static_assert(noexcept(foster(unit, 1.)));
  */
 void check_mass(Plane plane, double radius, FosterOptions options, double expected,
                 double tolerance = 2e-12) {
-    const auto result = foster(plane, radius, options);
+    const auto result = foster(plane, {radius}, options);
     CHECK(result && std::abs(result->probability - expected) <= expected * tolerance);
     CHECK(result && result->region == options.region && result->evaluations > 0 &&
           result->evaluations <= 5 * (16u * (1u << options.max_refinements) + 1) &&
@@ -54,7 +54,7 @@ void analytic() {
             const double w = region == square ? r : r * std::sqrt(std::numbers::pi) / 2;
             const auto p = std::erf(w / std::numbers::sqrt2);
             check_mass(unit, r, {region, ZeroMiss::plane_axes}, p * p);
-            const auto result = foster(unit, r, {region, ZeroMiss::plane_axes});
+            const auto result = foster(unit, {r}, {region, ZeroMiss::plane_axes});
             CHECK(result && std::abs(result->half_width_m - w) <= 1e-15 * w);
         }
     }
@@ -78,20 +78,20 @@ void references() {
     constexpr Plane zero{{0., 0.}, 2., 1., 4.};
     check_mass(zero, 1., {square, ZeroMiss::plane_axes}, .20973190461165782581);
     check_mass(zero, 1., {equal_area_square, ZeroMiss::plane_axes}, .16950004417009173113);
-    const auto centered = foster(zero, 1.);
-    const auto disk_mass = disk(zero, 1.);
+    const auto centered = foster(zero, {1.});
+    const auto disk_mass = disk(zero, {1.});
     CHECK(centered && centered->miss_axis[0] == 1. && centered->miss_axis[1] == 0.);
     CHECK(centered && disk_mass &&
           std::abs(centered->probability - disk_mass->probability) < 1e-13);
     check_mass(correlated, 1.5, {square, ZeroMiss::plane_axes}, .11946001190614038457);
-    const auto result = foster(correlated, 1.5);
+    const auto result = foster(correlated, {1.5});
     CHECK(result && std::abs(result->miss_m - std::sqrt(10.)) < 1e-15);
     CHECK(result && std::abs(result->miss_axis[0] - 3 / std::sqrt(10.)) < 1e-15);
     CHECK(result && std::abs(result->miss_axis[1] + 1 / std::sqrt(10.)) < 1e-15);
     CHECK(result && std::abs(result->sigma_x_m - std::sqrt(3.4)) < 1e-15);
     CHECK(result && std::abs(result->conditional_sigma_m - std::sqrt(3.75 / 3.4)) < 1e-15);
     CHECK(result && std::abs(result->conditional_slope - 1.3 / 3.4) < 1e-15);
-    const auto principal = principal_square(correlated, 1.5);
+    const auto principal = principal_square(correlated, {1.5});
     CHECK(principal && std::abs(principal->probability - .11946001190614038457) > 1e-4);
 }
 
@@ -104,7 +104,7 @@ void compare_disks() {
                                              std::pair{Plane{{137., 0.}, 900., 0., 961.}, 30.},
                                              std::pair{Plane{{182., 0.}, 900., 0., 961.}, 30.},
                                              std::pair{Plane{{1., 0.}, 1., .999999, 1.}, 1.}}) {
-        const auto reference = disk(plane, r);
+        const auto reference = disk(plane, {r});
         CHECK(reference);
         if (reference) check_mass(plane, r, {circle}, reference->probability, 1e-10);
     }
@@ -134,7 +134,7 @@ void invariants() {
  * @param reason Expected error code.
  */
 void reject(Plane plane, double radius, FosterOptions options, FosterError reason) {
-    const auto result = foster(plane, radius, options);
+    const auto result = foster(plane, {radius}, options);
     CHECK(!result && result.error() == reason);
 }
 
@@ -176,10 +176,10 @@ int main() {
     compare_disks();
     invariants();
     errors();
-    auto area = foster(unit, 1., {.relative_tolerance = 1e-13});
+    auto area = foster(unit, {1.}, {.relative_tolerance = 1e-13});
     CHECK(area && area->integral_m2 &&
           std::abs(*area->integral_m2 + 2 * std::numbers::pi * std::expm1(-.5)) < 1e-13);
-    auto clipped = foster({{0, 0}, 1, 1, 1}, 1., {.minimum_variance_m2 = .01});
+    auto clipped = foster({{0, 0}, 1, 1, 1}, {1.}, {.minimum_variance_m2 = .01});
     CHECK(clipped && clipped->remediated && !clipped->positive_definite);
     // A unit longitudinal Gaussian and transverse variance 1e-8 m². The
     // first-order correction to the line mass has a remainder below 1e-15.
@@ -187,14 +187,14 @@ int main() {
                          1.e-8 * std::exp(-.5) / std::sqrt(2. * std::numbers::pi);
     for (const auto& plane :
          {Plane{{}, 1., 0., 0.}, Plane{{}, .5, .5, .5}, Plane{{}, 1., 0., 1.e-12}}) {
-        const auto repair = foster(plane, 1.);
+        const auto repair = foster(plane, {1.});
         CHECK(repair && repair->audit.remediated && repair->audit.floor_m2 == 1.e-8 &&
               repair->audit.adjusted_variances_m2 == std::array{1., 1.e-8} &&
               std::abs(repair->probability - limit) < 1.e-12);
     }
-    CHECK(!foster(unit, 1.,
+    CHECK(!foster(unit, {1.},
                   {.minimum_variance_m2 = .5, .covariance_policy = CovariancePolicy::strict}));
-    CHECK(!foster(unit, 1., {.relative_tolerance = 0.}));
-    CHECK(!foster(unit, 1., {.minimum_variance_m2 = -1.}));
+    CHECK(!foster(unit, {1.}, {.relative_tolerance = 0.}));
+    CHECK(!foster(unit, {1.}, {.minimum_variance_m2 = -1.}));
     return finish();
 }

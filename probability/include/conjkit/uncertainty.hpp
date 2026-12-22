@@ -8,7 +8,9 @@
 #include <conjkit/foster.hpp>
 #include <conjkit/pc.hpp>
 #include <conjkit/rates.hpp>
+#include <conjkit/radius.hpp>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 /// @brief Alternative uncertainty models for explicitly prepared, short encounters.
@@ -39,20 +41,37 @@ enum class Error {
     covariance, ///< Invalid marginal or joint covariance.
     numerical   ///< The requested change is outside the representable range.
 };
+
+/// @brief Name an uncertainty failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid:
+        return "invalid";
+    case Error::residual:
+        return "residual";
+    case Error::covariance:
+        return "covariance";
+    case Error::numerical:
+        return "numerical";
+    }
+    return "unknown";
+}
 /// @brief Preserve the original error domain of the failing stage.
 using Failure = std::variant<Error, encounter::Error, pc::Error, rates::Error, pc::FosterError>;
 /// @brief Form a density-induced cross block and evaluate both error models.
 /// @param a Primary state and full marginal position covariance.
 /// @param b Secondary state and full marginal position covariance.
 /// @param limits Explicit validity limits for the rectilinear approximation.
-/// @param radius_m Combined positive radius in meters.
+/// @param radius Combined positive radius in meters.
 /// @param first Primary density parameters in the state frame.
 /// @param second Secondary density parameters in the state frame.
 /// @param rho Correlation of the two standardized density errors in [-1,1].
 /// @return Both projections with disk outcomes or the invalid model or projection stage.
 [[nodiscard]] std::expected<Correction, Failure>
 correlate(const encounter::Object& a, const encounter::Object& b, encounter::Limits limits,
-          double radius_m, Driver first, Driver second, double rho) noexcept;
+          HardBodyRadius radius, Driver first, Driver second, double rho) noexcept;
 /// @brief Cartesian covariance in SI, with position first and velocity last.
 using conjkit::Matrix6;
 /// @brief Explicit independence or a primary-row secondary-column cross covariance.
@@ -102,15 +121,14 @@ cross_covariance(const Matrix6& primary, const Matrix6& secondary, StateDriver f
 /// @param a Primary inertial distribution.
 /// @param b Secondary inertial distribution.
 /// @param limits Validity limits for the rectilinear projection.
-/// @param radius_m Positive combined hard-body radius in meters.
+/// @param radius Positive combined hard-body radius in meters.
 /// @param first Primary density uncertainty and sensitivity.
 /// @param second Secondary density uncertainty and sensitivity.
 /// @param rho Correlation of the two driver errors in [-1,1].
 /// @return Both full states and disk outcomes, or a typed model or preparation error.
-[[nodiscard]] std::expected<DensityStudy, Failure> dcp(const State& a, const State& b,
-                                                       encounter::Limits limits, double radius_m,
-                                                       StateDriver first, StateDriver second,
-                                                       double rho = 1.) noexcept;
+[[nodiscard]] std::expected<DensityStudy, Failure>
+dcp(const State& a, const State& b, encounter::Limits limits, HardBodyRadius radius,
+    StateDriver first, StateDriver second, double rho = 1.) noexcept;
 /// @brief One symmetric projected covariance in square meters.
 struct Block {
     double xx; ///< First variance.
@@ -139,9 +157,10 @@ struct Replacement {
 };
 /// @brief Test the Frisbee replacement of one covariance along the miss direction.
 /// @param pair Independent marginal position blocks in a common plane.
-/// @param radius_m Combined positive radius in meters.
+/// @param radius Combined positive radius in meters.
 /// @return Numerical disk study or a domain error. No certified maximum is implied.
-[[nodiscard]] std::expected<Replacement, Failure> frisbee(Pair pair, double radius_m) noexcept;
+[[nodiscard]] std::expected<Replacement, Failure> frisbee(Pair pair,
+                                                          HardBodyRadius radius) noexcept;
 /// @brief Prepare independent plane marginals at the rectilinear closest approach.
 /// @param a Primary state with inertial or RTN covariance.
 /// @param b Secondary state in the same inertial frame at the same epoch.
@@ -158,10 +177,10 @@ project(const encounter::Object& a, const encounter::Object& b, encounter::Limit
 project(encounter::Object known, const CartesianState& other, encounter::Limits limits) noexcept;
 /// @brief Estimate a single unknown covariance using the Frisbee miss-direction model.
 /// @param known Mean miss and the available object's projected covariance.
-/// @param radius_m Positive combined hard-body radius in meters.
+/// @param radius Positive combined hard-body radius in meters.
 /// @param missing Primary or secondary, naming the absent marginal.
 /// @return Replacement along the miss, with zero added variance for squared distance at most one.
-[[nodiscard]] std::expected<Replacement, Failure> frisbee(pc::Plane known, double radius_m,
+[[nodiscard]] std::expected<Replacement, Failure> frisbee(pc::Plane known, HardBodyRadius radius,
                                                           Object missing) noexcept;
 /// @brief Frisbee replacement with full miss-aligned Foster integration evidence.
 struct RegionReplacement {
@@ -172,19 +191,19 @@ struct RegionReplacement {
 };
 /// @brief Apply the two-marginal replacement rule to a selected Foster region.
 /// @param pair Independent object covariances in one plane.
-/// @param radius_m Positive combined radius in meters.
+/// @param radius Positive combined radius in meters.
 /// @param options Hard-body region and numerical integration controls.
 /// @return Replacement and integrated probability or a typed failure.
-[[nodiscard]] std::expected<RegionReplacement, Failure> frisbee(Pair pair, double radius_m,
+[[nodiscard]] std::expected<RegionReplacement, Failure> frisbee(Pair pair, HardBodyRadius radius,
                                                                 pc::FosterOptions options) noexcept;
 /// @brief Assign a missing covariance and integrate a selected Foster region.
 /// @param known Mean miss and the available projected marginal.
-/// @param radius_m Positive combined radius in meters.
+/// @param radius Positive combined radius in meters.
 /// @param missing Identity of the missing object.
 /// @param options Hard-body region and numerical integration controls.
 /// @return Replacement and integrated probability or a typed failure.
 [[nodiscard]] std::expected<RegionReplacement, Failure>
-frisbee(pc::Plane known, double radius_m, Object missing, pc::FosterOptions options) noexcept;
+frisbee(pc::Plane known, HardBodyRadius radius, Object missing, pc::FosterOptions options) noexcept;
 /// @brief Which one-dimensional scaling experiments to run.
 enum class Scaling {
     common,    ///< Multiply both standard deviations by the same factor.
@@ -230,10 +249,10 @@ struct Dilution {
 };
 /// @brief Evaluate dilution with zero-scale limits, geometric bracketing and peak refinement.
 /// @param pair Independent projected covariance blocks. At most one may be identically zero.
-/// @param radius_m Positive combined hard-body radius in meters.
+/// @param radius Positive combined hard-body radius in meters.
 /// @param options Scale selection and work controls.
 /// @return Profile diagnostics and resolved dilution result, or a typed input or disk error.
-[[nodiscard]] std::expected<Dilution, Failure> dilution(Pair pair, double radius_m,
+[[nodiscard]] std::expected<Dilution, Failure> dilution(Pair pair, HardBodyRadius radius,
                                                         DilutionOptions options = {});
 /// @brief Bounded log-scale search options.
 struct Search {
@@ -258,8 +277,9 @@ struct Maximum {
 };
 /// @brief Refine a sampled peak over a bounded interval of standard deviation factors.
 /// @param pair Independent marginal position blocks.
-/// @param radius_m Positive combined radius in meters.
+/// @param radius Positive combined radius in meters.
 /// @param options Allowed scale range and numerical work.
 /// @return Full study, including partial results, or a plan or nominal model error.
-[[nodiscard]] std::expected<Maximum, Failure> maximum(Pair pair, double radius_m, Search options);
+[[nodiscard]] std::expected<Maximum, Failure> maximum(Pair pair, HardBodyRadius radius,
+                                                      Search options);
 } // namespace conjkit::uncertainty

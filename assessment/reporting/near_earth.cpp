@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/reporting/bounded.hpp>
+#include <conjkit/errors.hpp>
 
 namespace conjkit::reporting {
 namespace {
@@ -149,7 +150,7 @@ Result<ReportingResult> replay(const ProviderEvent& e, const ReportingProfile& p
             return std::unexpected(Fault::bad_eligibility);
     }
     const auto lead = remaining_time(e);
-    if (!lead) return std::unexpected(lead.error());
+    if (!lead) return error_of(lead);
 
     const auto three_days = lead->within(3 * day_ns);
     const auto near = within_kilometer(e.miss);

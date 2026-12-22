@@ -3,9 +3,10 @@
  * @brief Run a supplied campaign across the TAI epoch with no UTC schedule or serialized product.
  * @author Watson
  */
-#include "../reporting/check.hpp"
+#include "reporting/check.hpp"
 #include <conjkit/study.hpp>
 #include <cmath>
+#include <concepts>
 #include <type_traits>
 
 namespace {
@@ -13,6 +14,18 @@ using namespace conjkit;
 using namespace std::chrono_literals;
 namespace tr = trajectory;
 namespace st = study;
+
+/// @brief True when some field of a product's archive record can be assigned in place.
+/// @tparam P Product type under test.
+template <class P>
+concept EditableRecord = requires(P& p) { p.id = 0; } || requires(P& p) { p->id = 0; } ||
+                         requires(P& p) { p.metadata().revision = 0; };
+// A product keeps the metadata its factory checked. No field can change afterward.
+static_assert(!EditableRecord<st::Product>);
+static_assert(EditableRecord<st::ProductMetadata>);
+static_assert(!std::is_convertible_v<st::Product&, st::ProductMetadata&>);
+static_assert(std::same_as<decltype(std::declval<const st::Product&>().metadata()),
+                           const st::ProductMetadata&>);
 
 /// @brief Two 1 ms intervals with a centered crossing at 7 ns TAI.
 /// @param id The primary follows the y axis. The secondary crosses it at 12 km/s.
@@ -65,36 +78,49 @@ int main() {
     c.refinement = {1.e-7, 40, 8191};
     c.dependence = st::Dependence::independent;
     using M = methods::Method;
-    st::PreparationIssue issue;
     auto prepare = [&] {
         return st::prepare(
-            {c, {{{M::ephemeris_pc_evaluate}, true, {.max_step_s = 5.e-6}}, {{M::disk}}}}, &issue);
+            {c, {{{M::ephemeris_pc_evaluate}, true, {.max_step_s = 5.e-6}}, {{M::disk}}}});
     };
     auto& first = c.catalog.front();
     CHECK(first.object_id() == "A" && std::holds_alternative<tr::NativeProduct>(first.input()));
     auto altered = std::get<tr::NativeProduct>(first.input());
     altered.created = Instant{-3'000'000};
-    CHECK(st::Product::from_native(first, altered) ==
+    CHECK(st::Product::from_native(first.metadata(), altered) ==
           std::unexpected(st::Error::unavailable_revision));
     altered.object_id.clear();
-    CHECK(st::Product::from_native(first, altered, &issue) ==
-          std::unexpected(st::Error::invalid_inventory));
-    CHECK(issue.input == "object_id" && issue.object == first.id && issue.reason &&
-          st::error_name(*issue.reason) == "invalid_inventory");
-    first.created = Instant{-3'000'000};
-    const auto inconsistent = prepare();
+    const auto unnamed = st::Product::from_native(first.metadata(), altered);
+    CHECK(unnamed == std::unexpected(st::Error::invalid_inventory));
+    CHECK(!unnamed && unnamed.error().input == "object_id" && unnamed.error().object == first->id &&
+          !unnamed.error().epoch && st::error_name(unnamed.error().reason) == "invalid_inventory");
+    // An issue equals an error exactly when that error is its reason.
+    static_assert(st::PreparationIssue{st::Error::invalid_lineage, "scenario"} ==
+                  st::Error::invalid_lineage);
+    static_assert(st::PreparationIssue{st::Error::invalid_lineage, "scenario"} !=
+                  st::Error::invalid_input);
+    // An edited record goes back through the factory, which rejects a creation time that
+    // contradicts the trajectory. The product in the catalog is unchanged.
+    const auto original = first.metadata();
+    auto edited = original;
+    edited.created = Instant{-3'000'000};
+    const auto inconsistent = first.rebind(edited);
     CHECK(inconsistent == std::unexpected(st::Error::unavailable_revision));
-    CHECK(!inconsistent && issue.reason == inconsistent.error() && issue.object == first.id &&
-          issue.epoch == Instant{-2'000'000} && issue.input == "native.created");
-    first.created = first.received;
-    first.received = Instant{c.cutoff.tai_ns + 1};
-    CHECK(prepare() == std::unexpected(st::Error::unavailable_revision));
-    CHECK(issue.reason == st::Error::unavailable_revision && issue.object == first.id &&
-          issue.epoch == first.received && issue.input == "received");
-    first.received = first.created;
+    CHECK(!inconsistent && inconsistent.error().object == first->id &&
+          inconsistent.error().epoch == Instant{-2'000'000} &&
+          inconsistent.error().input == "native.created");
+    CHECK(first->created == original.created);
+    // The factory has no campaign. Preparation still checks receipt against the cutoff.
+    edited = original;
+    edited.received = Instant{c.cutoff.tai_ns + 1};
+    first = first.rebind(edited).value();
+    CHECK(first->received == edited.received && first->revision == original.revision);
+    const auto late = prepare();
+    CHECK(late == std::unexpected(st::Error::unavailable_revision));
+    CHECK(!late && late.error().object == first->id && late.error().epoch == first->received &&
+          late.error().input == "received");
+    first = first.rebind(original).value();
     const auto frozen = prepare();
     CHECK(frozen && frozen->duties().size() == 1);
-    CHECK(!issue.reason && issue.input.empty() && !issue.object && !issue.epoch);
     c.catalog.clear();
     if (!frozen) return finish();
     st::Workspace w;
@@ -113,7 +139,8 @@ int main() {
     auto partial = std::get<tr::NativeProduct>(c.catalog.front().input());
     for (auto& knot : partial.segments.front().covariances)
         knot.matrix_si = position_block(knot.matrix_si);
-    c.catalog.front() = st::Product::from_native(c.catalog.front(), std::move(partial)).value();
+    c.catalog.front() =
+        st::Product::from_native(c.catalog.front().metadata(), std::move(partial)).value();
     const auto mixed = prepare();
     CHECK(mixed);
     if (!mixed) return finish();

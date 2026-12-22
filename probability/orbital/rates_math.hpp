@@ -6,6 +6,7 @@
 #pragma once
 
 #include <conjkit/rates.hpp>
+#include "core/numerics/vec3.hpp"
 
 #include <cmath>
 #include <numbers>
@@ -14,36 +15,15 @@
 namespace conjkit::rates::detail {
 /// @brief Circular constant in binary64.
 inline constexpr double pi = std::numbers::pi;
-/// @brief Natural log of two pi.
-inline const double log_tau = std::log(2 * pi);
+/// @brief Natural log of the binary64 value of two pi, rounded to binary64.
+/// @details Written out, so the value is fixed at compile time on every platform and does
+/// not depend on the rounding of a library logarithm.
+inline constexpr double log_tau = 0x1.d67f1c864beb4p+0;
 
-/**
- * @brief Compute a Cartesian inner product.
- * @param x First vector.
- * @param y Second vector.
- * @return Scalar product.
- */
-inline double dot(Vec3 x, Vec3 y) noexcept {
-    return std::fma(x[0], y[0], std::fma(x[1], y[1], x[2] * y[2]));
-}
-
-/**
- * @brief Measure a vector without explicit squaring.
- * @param x Three components.
- * @return Euclidean length.
- */
-inline double norm(Vec3 x) noexcept {
-    return std::hypot(x[0], x[1], x[2]);
-}
-
-/**
- * @brief Check three components.
- * @param x Vector or matrix row.
- * @return True for finite values.
- */
-inline bool finite(Vec3 x) noexcept {
-    return std::isfinite(x[0]) && std::isfinite(x[1]) && std::isfinite(x[2]);
-}
+using numerics::add;
+using numerics::dot;
+using numerics::finite;
+using numerics::norm;
 
 /**
  * @brief Check a full matrix.
@@ -52,19 +32,6 @@ inline bool finite(Vec3 x) noexcept {
  */
 inline bool finite(const Covariance3& a) noexcept {
     return finite(a[0]) && finite(a[1]) && finite(a[2]);
-}
-
-/**
- * @brief Compute x plus a scaled y.
- * @param x Constant vector.
- * @param scale Multiplier.
- * @param y Direction vector.
- * @return Linear combination.
- */
-inline Vec3 add(Vec3 x, double scale, Vec3 y) noexcept {
-    for (int i = 0; i < 3; ++i)
-        x[i] = std::fma(scale, y[i], x[i]);
-    return x;
 }
 
 /**
@@ -108,7 +75,7 @@ inline Covariance3 product(Covariance3 a, const Covariance3& b) noexcept {
  * @return Frobenius norm.
  */
 inline double magnitude(const Covariance3& a) noexcept {
-    return std::hypot(norm(a[0]), norm(a[1]), norm(a[2]));
+    return norm({norm(a[0]), norm(a[1]), norm(a[2])});
 }
 
 /// @brief Compensated scalar accumulation.

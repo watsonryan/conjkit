@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include "transition_checks.hpp"
-#include "../core/interval_bounds.hpp"
+#include "core/numerics/interval_bounds.hpp"
 #include <bit>
 #include <algorithm>
 #include <cmath>
@@ -144,7 +144,7 @@ class Minor {
     /// @param x Signed finite multiplication factor.
     /// @param other Exact minor of the preceding order.
     void add(double x, const Minor& other) noexcept {
-        if (!other.end || !x) return;
+        if (!other.end || x == 0.) return;
         const auto word = std::bit_cast<std::uint64_t>(x);
         const int exponent = (word >> 52) & 2047;
         constexpr auto leading = std::uint64_t{1} << 52;
@@ -209,7 +209,7 @@ void determinant(const std::array<std::array<double, N>, N>& p, unsigned rows, u
         const auto j = std::countr_zero(left);
         const auto coefficient = negative ? -p[i][j] : p[i][j];
         negative = !negative;
-        if (!coefficient) continue;
+        if (coefficient == 0.) continue;
         Minor child(!tail);
         if (tail) determinant(p, tail, columns ^ (1u << j), child);
         out.add(coefficient, child);
@@ -226,7 +226,7 @@ bool exact_positive(const std::array<std::array<double, N>, N>& p) noexcept {
     static_assert(N <= 9);
     unsigned basis = 0;
     for (unsigned i = 0; i < N; ++i) {
-        if (!p[i][i]) continue; // Pairwise tests already require this entire row to vanish.
+        if (p[i][i] == 0.) continue; // Pairwise tests already require this entire row to vanish.
         const auto rows = basis | (1u << i);
         Minor diag;
         determinant(p, rows, rows, diag);
@@ -238,7 +238,7 @@ bool exact_positive(const std::array<std::array<double, N>, N>& p) noexcept {
         // At zero residual variance every remaining cross covariance must vanish.
         // The denominator is the strictly positive determinant of the basis.
         for (unsigned j = i + 1; j < N; ++j) {
-            if (!p[j][j]) continue;
+            if (p[j][j] == 0.) continue;
             Minor cross;
             determinant(p, rows, basis | (1u << j), cross);
             if (cross.sign()) return false;
@@ -257,13 +257,13 @@ template <std::size_t N> bool positive(const std::array<std::array<double, N>, N
         if (!std::isfinite(p[i][i]) || p[i][i] < 0.) return false;
         for (std::size_t j = 0; j < i; ++j) {
             if (!std::isfinite(p[i][j]) || p[i][j] != p[j][i]) return false;
-            if (p[i][j] && !feasible(p[i][j], p[i][i], p[j][j])) return false;
+            if (p[i][j] != 0. && !feasible(p[i][j], p[i][i], p[j][j])) return false;
             work[i][j] = p[i][j];
         }
         work[i][i] = p[i][i];
     }
     for (std::size_t i = 0; i < N; ++i) {
-        if (!p[i][i]) continue;
+        if (p[i][i] == 0.) continue;
         const auto pivot = work[i][i];
         if (!pivot.finite() || pivot.lo <= 0.) return exact_positive(p);
         for (auto j = i + 1; j < N; ++j) {
@@ -309,7 +309,7 @@ bool predict(const Covariance6& left, const Jump& model, const Covariance6& righ
             ExactSum difference;
             difference.add(-right[i][j]);
             for (unsigned k = 0; k < 9; ++k) {
-                if (!map[i][k]) continue;
+                if (map[i][k] == 0.) continue;
                 for (unsigned l = 0; l < 9; ++l)
                     difference.add(map[i][k], joint[k][l], map[j][l]);
             }

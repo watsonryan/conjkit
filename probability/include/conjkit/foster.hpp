@@ -6,11 +6,13 @@
 #pragma once
 
 #include <conjkit/pc.hpp>
+#include <conjkit/radius.hpp>
 
 #include <array>
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <string_view>
 
 namespace conjkit::pc {
 
@@ -62,6 +64,25 @@ enum class FosterError : std::uint8_t {
     no_convergence   ///< Mesh exhausted before two successive refinements agreed.
 };
 
+/// @brief Name a Foster integration failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(FosterError error) noexcept {
+    switch (error) {
+    case FosterError::invalid_input:
+        return "invalid_input";
+    case FosterError::undefined_axis:
+        return "undefined_axis";
+    case FosterError::covariance:
+        return "covariance";
+    case FosterError::numerical_range:
+        return "numerical_range";
+    case FosterError::no_convergence:
+        return "no_convergence";
+    }
+    return "unknown";
+}
+
 /// @brief Point estimate with the geometry and integration diagnostics used to produce it.
 struct FosterEstimate {
     double probability;              ///< Gaussian mass of the requested region.
@@ -84,12 +105,12 @@ struct FosterEstimate {
 /**
  * @brief Integrate the conditional Gaussian over a disk or a miss-aligned square.
  * @param plane Projected mean and symmetric covariance in one orthonormal plane.
- * @param radius_m Positive combined hard-body radius in meters.
+ * @param radius Positive combined hard-body radius in meters.
  * @param options Shape, zero-miss policy and integration budget.
  * @return Point estimate and diagnostics, or explicit failure without method substitution.
  * @note At zero miss the circle always uses the supplied plane axes. Both square modes
  *       require explicit selection of plane axes for that case.
  */
 [[nodiscard]] std::expected<FosterEstimate, FosterError>
-foster(Plane plane, double radius_m, FosterOptions options = {}) noexcept;
+foster(Plane plane, HardBodyRadius radius, FosterOptions options = {}) noexcept;
 } // namespace conjkit::pc

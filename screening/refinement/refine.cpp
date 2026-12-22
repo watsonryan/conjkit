@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/refine.hpp>
+#include <conjkit/errors.hpp>
 
 #include <algorithm>
 #include <cfenv>
@@ -254,11 +255,11 @@ std::expected<Refinement, RefineError> refine(const CubicSegment& segment, const
         return std::unexpected(RefineError::invalid_options);
     if (output.empty()) return std::unexpected(RefineError::no_storage);
     const auto axes = scales(volume);
-    if (!axes) return std::unexpected(axes.error());
+    if (!axes) return error_of(axes);
     const bool box = std::holds_alternative<Box>(volume);
     std::array<Node, max_refinement_depth + 1> stack;
     const auto root = initialize(segment, stack[0]);
-    if (!root) return std::unexpected(root.error());
+    if (!root) return error_of(root);
     std::size_t pending = 1;
     Refinement result{};
     while (pending > 0) {
@@ -267,7 +268,7 @@ std::expected<Refinement, RefineError> refine(const CubicSegment& segment, const
         const std::array<Interval, 3> coordinates{hull(node.position[0]), hull(node.position[1]),
                                                   hull(node.position[2])};
         const auto direction = trend(node, coordinates);
-        if (!direction) return std::unexpected(direction.error());
+        if (!direction) return error_of(direction);
         const auto where = membership(coordinates, *axes, box);
         StopReason stop = StopReason::certified;
         if (where == Occupancy::unresolved || *direction == RangeTrend::possible_stationary) {

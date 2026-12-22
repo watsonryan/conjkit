@@ -10,7 +10,7 @@ of 53 verified CDMs. Exit 0 means the driver computed every estimate.
 and [workbook agreement](README.md#adjusted-pc2d) have separate checks.
 
 The Python 3.9 or later decoder passes only the worksheet row, combined
-radius, states and position covariance blocks to the C++ [encounter projection](../screening/include/conjkit/encounter.hpp)
+radius, states and position covariance blocks to the C++ [encounter projection](../encounter/include/conjkit/encounter.hpp)
 and [disk estimator](../probability/include/conjkit/pc.hpp). It ignores archived
 probabilities.
 
@@ -29,8 +29,9 @@ python3 -B -m unittest validation.test_generate -v
 Alternatively, compile the driver directly.
 
 ```sh
-c++ -std=c++23 -O3 -Icore/include -Iscreening/include -Iprobability/include -fno-fast-math -ffp-contract=off \
-    validation/candidate.cpp screening/encounter/encounter.cpp probability/planar/pc.cpp -o conjkit_candidate
+c++ -std=c++23 -O3 -I. -Icore/include -Iencounter/include -Iprobability/include \
+    -fno-fast-math -ffp-contract=off \
+    validation/candidate.cpp encounter/encounter.cpp probability/planar/pc.cpp -o conjkit_candidate
 export CONJKIT_CANDIDATE="$PWD/conjkit_candidate"
 ```
 

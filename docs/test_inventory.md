@@ -7,7 +7,7 @@ Regenerate with python3 -B tools/test_inventory.py build/presets/cli > docs/test
 
 # Test inventory
 
-The CLI preset registers 85 tests: 71 library tests and 14 process tests.
+The CLI preset registers 98 tests: 83 library tests and 15 process tests.
 The release and validation presets register the library tests alone.
 `cli.test_inventory` fails when this file differs from the build.
 
@@ -20,8 +20,10 @@ The release and validation presets register the library tests alone.
 | `conjkit.audit` | — |
 | `conjkit.bfmc` | review_regression |
 | `conjkit.bounded` | — |
+| `conjkit.catalog` | — |
 | `conjkit.conditional` | review_regression, study |
 | `conjkit.contracts` | — |
+| `conjkit.coverage_report` | — |
 | `conjkit.credibility` | — |
 | `conjkit.diagnostics` | — |
 | `conjkit.digest` | — |
@@ -30,6 +32,7 @@ The release and validation presets register the library tests alone.
 | `conjkit.encounter` | — |
 | `conjkit.ephemeris` | — |
 | `conjkit.ephemeris_pc` | review_regression |
+| `conjkit.error_names` | — |
 | `conjkit.evidence` | review_regression |
 | `conjkit.fleet` | — |
 | `conjkit.foster` | — |
@@ -44,6 +47,7 @@ The release and validation presets register the library tests alone.
 | `conjkit.manifest` | — |
 | `conjkit.methods` | — |
 | `conjkit.multistep` | review_regression |
+| `conjkit.numerics` | — |
 | `conjkit.orbital_fleet` | — |
 | `conjkit.orbital_rescreen` | — |
 | `conjkit.orbital_sampling` | — |
@@ -78,6 +82,13 @@ The release and validation presets register the library tests alone.
 | `conjkit.trajectory_consumers` | — |
 | `conjkit.transition` | review_regression |
 | `conjkit.uncertainty` | — |
+| `fuzz.replay.cdm_kvn` | fuzz |
+| `fuzz.replay.cdm_xml` | fuzz |
+| `fuzz.replay.csv` | fuzz |
+| `fuzz.replay.epoch` | fuzz |
+| `fuzz.replay.ocm_kvn` | fuzz |
+| `fuzz.replay.oem_kvn` | fuzz |
+| `fuzz.replay.oem_xml` | fuzz |
 | `study.adapters` | registry.coverage, review_regression, study |
 | `study.fleet_minima` | review_regression, study |
 | `study.fleet_search` | study |
@@ -85,6 +96,7 @@ The release and validation presets register the library tests alone.
 | `study.pair_geometry` | study |
 | `study.pair_screen` | review_regression, study |
 | `study.policy` | review_regression, study |
+| `study.reasons` | study |
 | `trajectory.native_client` | — |
 
 ## Process tests
@@ -101,6 +113,7 @@ These run the command-line executable.
 | `cli.ocm` | cli, review_regression |
 | `cli.operator` | cli, review_regression |
 | `cli.path_sampling` | cli, review_regression |
+| `cli.remedy` | cli, review_regression |
 | `cli.screen` | cli, review_regression |
 | `cli.study` | cli, review_regression |
 | `cli.test_inventory` | cli |
@@ -118,6 +131,13 @@ Select a test by the acceptance case it reproduces with `ctest -L`.
 | `f5.link` | `conjkit.replay_linkage` |
 | `f5.units` | `conjkit.io.units` |
 | `f9.edges` | `conjkit.plane_edges` |
+| `fuzz` | `fuzz.replay.cdm_kvn` |
+| `fuzz` | `fuzz.replay.cdm_xml` |
+| `fuzz` | `fuzz.replay.csv` |
+| `fuzz` | `fuzz.replay.epoch` |
+| `fuzz` | `fuzz.replay.ocm_kvn` |
+| `fuzz` | `fuzz.replay.oem_kvn` |
+| `fuzz` | `fuzz.replay.oem_xml` |
 | `registry.coverage` | `study.adapters` |
 | `scale.exact` | `conjkit.tiles.exact` |
 | `scale.preparation` | `conjkit.preparation_scaling` |

@@ -4,9 +4,10 @@
  * @author Watson
  */
 #include <conjkit/tiles.hpp>
+#include <conjkit/errors.hpp>
 #include "orbital_inventory.hpp"
-#include "../refinement/relative_cubic.hpp"
-#include "../../io/src/trajectory_index.hpp"
+#include "screening/refinement/relative_cubic.hpp"
+#include "io/src/trajectory_index.hpp"
 
 #include <algorithm>
 #include <cfenv>
@@ -29,6 +30,10 @@ bool strict() {
     volatile const double tiny = std::numeric_limits<double>::denorm_min();
     return std::fegetround() == FE_TONEAREST && tiny + tiny > tiny;
 }
+
+/// @brief The failure of a thread whose arithmetic cannot support the scheduler's bounds.
+/// It is the scheduler's own error, so a caller does not read it as a fault of the plan.
+constexpr Failure unsupported{schedule::Error::unsupported_environment};
 
 /// @brief Read a shape's Cartesian dimensions.
 /// @param shape Sphere, box or ellipsoid.
@@ -214,16 +219,14 @@ struct Inventory::Data {
     /// @brief Check changing profile alignment and share existing knots on sparse replacement.
     /// @param source Original provider trajectory.
     /// @return Immutable source index or a policy violation.
-    std::shared_ptr<const Indexed> bind(const auto& source) const {
+    std::expected<std::shared_ptr<const Indexed>, Failure> bind(const auto& source) const {
         if (!source.id || !source.revision || source.product.object_id.empty())
-            throw Error::invalid_plan;
+            return std::unexpected(Error::invalid_plan);
         auto value = trajectory::detail::bind(source, {offsets, until}, request);
-        if (!value)
-            throw value.error() == trajectory::Error::interval_limit ? Error::budget
-                                                                     : Error::invalid_plan;
+        if (!value) return std::unexpected(Failure{value.error()});
         for (auto i : changing) {
             auto knot = std::upper_bound(value->knots.begin(), value->knots.end(), edges[i]);
-            if (*knot < edges[i + 1]) throw Error::invalid_plan;
+            if (*knot < edges[i + 1]) return std::unexpected(Error::invalid_plan);
         }
         return std::make_shared<Indexed>(std::move(*value));
     }
@@ -242,10 +245,11 @@ struct Inventory::Data {
     /// @param a Primary source index.
     /// @param b Secondary source index.
     /// @param[in,out] packet Destination for all reporting bins on this candidate.
-    void refine(std::size_t a, std::size_t b, Packet& packet) const {
+    /// @return Nothing, or the exhausted budget or the rejected schedule.
+    std::expected<void, Failure> refine(std::size_t a, std::size_t b, Packet& packet) const {
         const auto& p = packet.proof;
         const auto base = packet.records.size();
-        if (base / (p.end - p.first) >= capacity) throw Error::budget;
+        if (base / (p.end - p.first) >= capacity) return std::unexpected(Error::budget);
         if (!focus && a > b) std::swap(a, b);
         const auto& x = *sources[a];
         const auto& y = *sources[b];
@@ -258,7 +262,7 @@ struct Inventory::Data {
         for (auto s = p.first; s < p.end; ++s) {
             auto& record = packet.records.emplace_back(id, other, s, Status::outside, true);
             while (times.back() < edges[s + 1]) {
-                if (models.size() >= request.max_intervals) throw Error::budget;
+                if (models.size() >= request.max_intervals) return std::unexpected(Error::budget);
                 const auto lo = times.back(), hi = std::min({*i, *j, edges[s + 1]});
                 const auto left = x.arc(request, lo, hi), right = y.arc(request, lo, hi);
                 record.covariance_supported &=
@@ -274,7 +278,7 @@ struct Inventory::Data {
             }
         }
         const auto result = schedule::scan_indexed(times, models, options);
-        if (!result) throw Error::invalid_plan;
+        if (!result) return std::unexpected(Failure{result.error()});
         for (std::size_t s = 0; s < models.size(); ++s) {
             auto& record = packet.records[base + (bins[s] - p.first)];
             record.status = combine(record.status, classify(*result, s));
@@ -295,16 +299,18 @@ struct Inventory::Data {
             packet.visits.push_back({id, other, point(start, start.begin_fraction),
                                      point(stop, stop.end_fraction), v.confirmed});
         }
+        return {};
     }
 };
 
-std::expected<Inventory, Error> prepare(const Plan& plan) try {
+std::expected<Inventory, Failure> prepare(const Plan& plan) {
     const auto& r = plan.request;
     const auto& o = plan.options;
     if (plan.native.size() > std::numeric_limits<std::size_t>::max() - plan.sources.size())
         return std::unexpected(Error::budget);
     const auto n = plan.sources.size() + plan.native.size();
-    if (!strict() || !plan.tile_slabs || !plan.max_pair_tiles || plan.volumes.empty() ||
+    if (!strict()) return std::unexpected(unsupported);
+    if (!plan.tile_slabs || !plan.max_pair_tiles || plan.volumes.empty() ||
         plan.edges.size() != plan.volumes.size() + 1 || plan.edges.front() != r.begin ||
         plan.edges.back() != r.end || !r.max_intervals || r.max_spacing.count() <= 0 ||
         (r.frame != io::Frame::eme2000 && r.frame != io::Frame::gcrf) ||
@@ -320,7 +326,6 @@ std::expected<Inventory, Error> prepare(const Plan& plan) try {
         return std::unexpected(Error::budget);
     auto data = std::make_shared<Inventory::Data>();
     data->request = r;
-    data->request.issue = nullptr;
     data->offsets.assign(plan.offsets.changes.begin(), plan.offsets.changes.end());
     data->until = plan.offsets.end;
     data->edges.assign(plan.edges.begin(), plan.edges.end());
@@ -362,45 +367,51 @@ std::expected<Inventory, Error> prepare(const Plan& plan) try {
     data->policy = out.state.finish();
     std::set<std::uint64_t> ids;
     std::set<std::string_view> names;
-    const auto append = [&](const auto& source) {
+    const auto append = [&](const auto& source) -> std::expected<void, Failure> {
         if (!ids.insert(source.id).second || !names.insert(source.product.object_id).second)
-            throw Error::invalid_plan;
+            return std::unexpected(Error::invalid_plan);
         if (source.id == plan.protected_id) data->focus = data->sources.size();
-        data->sources.push_back(data->bind(source));
+        auto bound = data->bind(source);
+        if (!bound) return error_of(bound);
+        data->sources.push_back(std::move(*bound));
+        return {};
     };
-    std::ranges::for_each(plan.sources, append);
-    std::ranges::for_each(plan.native, append);
+    for (const auto& source : plan.sources)
+        if (const auto added = append(source); !added) return error_of(added);
+    for (const auto& source : plan.native)
+        if (const auto added = append(source); !added) return error_of(added);
     if (plan.protected_id && !data->focus) return std::unexpected(Error::invalid_plan);
     data->freeze();
     Inventory inventory;
     inventory.data_ = std::move(data);
     return inventory;
-} catch (Error error) {
-    return std::unexpected(error);
 }
 
-std::expected<Inventory, Error>
+std::expected<Inventory, Failure>
 Inventory::overlay(std::span<const trajectory::Source> replacements,
-                   std::span<const trajectory::NativeSource> native) const try {
-    if (!strict() || (replacements.empty() && native.empty()))
-        return std::unexpected(Error::invalid_plan);
+                   std::span<const trajectory::NativeSource> native) const {
+    if (!strict()) return std::unexpected(unsupported);
+    if (replacements.empty() && native.empty()) return std::unexpected(Error::invalid_plan);
     auto data = std::make_shared<Data>(*data_);
     std::set<std::uint64_t> ids;
-    const auto replace = [&](const auto& source) {
+    const auto replace = [&](const auto& source) -> std::expected<void, Failure> {
         auto it = std::ranges::find(data->sources, source.id, &Indexed::id);
         if (it == data->sources.end() || !ids.insert(source.id).second ||
             (*it)->object_id != source.product.object_id || (*it)->revision >= source.revision)
-            throw Error::invalid_plan;
-        *it = data->bind(source);
+            return std::unexpected(Error::invalid_plan);
+        auto bound = data->bind(source);
+        if (!bound) return error_of(bound);
+        *it = std::move(*bound);
+        return {};
     };
-    std::ranges::for_each(replacements, replace);
-    std::ranges::for_each(native, replace);
+    for (const auto& source : replacements)
+        if (const auto replaced = replace(source); !replaced) return error_of(replaced);
+    for (const auto& source : native)
+        if (const auto replaced = replace(source); !replaced) return error_of(replaced);
     data->freeze();
     Inventory result;
     result.data_ = std::move(data);
     return result;
-} catch (Error error) {
-    return std::unexpected(error);
 }
 
 std::size_t Inventory::size() const noexcept {
@@ -410,8 +421,8 @@ digest::Hash Inventory::identity() const noexcept {
     return data_->snapshot;
 }
 
-std::expected<Packet, Error> Inventory::run(std::size_t ordinal) const try {
-    if (!strict()) return std::unexpected(Error::invalid_plan);
+std::expected<Packet, Failure> Inventory::run(std::size_t ordinal) const {
+    if (!strict()) return std::unexpected(unsupported);
     if (ordinal >= size()) return std::unexpected(Error::invalid_tile);
     const auto& d = *data_;
     Packet packet{ordinal, identity()};
@@ -436,15 +447,16 @@ std::expected<Packet, Error> Inventory::run(std::size_t ordinal) const try {
     const auto high = [&](std::size_t index, std::size_t j) {
         return std::nextafter(p.hulls[index].high[j] + p.radius_m, infinity);
     };
-    const auto consider = [&](std::size_t a, std::size_t b) {
+    const auto consider = [&](std::size_t a, std::size_t b) -> std::expected<void, Failure> {
         if (p.hulls[a].bounded && p.hulls[b].bounded)
             for (unsigned j = 0; j < 3; ++j)
-                if (high(a, j) < p.hulls[b].low[j] || high(b, j) < p.hulls[a].low[j]) return;
-        d.refine(a, b, packet);
+                if (high(a, j) < p.hulls[b].low[j] || high(b, j) < p.hulls[a].low[j]) return {};
+        return d.refine(a, b, packet);
     };
     if (d.focus) {
         for (std::size_t b = 0; b < d.sources.size(); ++b)
-            if (*d.focus != b) consider(*d.focus, b);
+            if (*d.focus != b)
+                if (const auto refined = consider(*d.focus, b); !refined) return error_of(refined);
     } else {
         // Sort once and visit only pairs whose expanded intervals still overlap on this axis.
         const auto axis = std::min_element(widths.begin(), widths.end()) - widths.begin();
@@ -454,19 +466,20 @@ std::expected<Packet, Error> Inventory::run(std::size_t ordinal) const try {
         for (std::size_t i = 0; i < order.size(); ++i) {
             const auto limit = high(order[i], axis);
             for (auto j = i + 1; j < order.size() && p.hulls[order[j]].low[axis] <= limit; ++j)
-                consider(order[i], order[j]);
+                if (const auto refined = consider(order[i], order[j]); !refined)
+                    return error_of(refined);
         }
         for (std::size_t i = 0; i < unbounded.size(); ++i) {
             for (auto j : order)
-                d.refine(unbounded[i], j, packet);
+                if (const auto refined = d.refine(unbounded[i], j, packet); !refined)
+                    return error_of(refined);
             for (auto j = i + 1; j < unbounded.size(); ++j)
-                d.refine(unbounded[i], unbounded[j], packet);
+                if (const auto refined = d.refine(unbounded[i], unbounded[j], packet); !refined)
+                    return error_of(refined);
         }
     }
     p.content = seal(packet);
     return packet;
-} catch (Error error) {
-    return std::unexpected(error);
 }
 
 namespace {
@@ -538,10 +551,10 @@ void reconcile(Study& result, std::span<const Instant> edges) {
 /// @param submitted Submitted canonical result digests, or empty for serial execution.
 /// @param stop Optional cancellation probe checked between jobs.
 /// @return Only fully reconciled results.
-std::expected<Study, Error> collect(const Inventory& roster, std::span<const Instant> edges,
-                                    std::size_t pairs,
-                                    std::span<const std::optional<digest::Hash>> submitted,
-                                    const std::function<bool()>& stop) {
+std::expected<Study, Failure> collect(const Inventory& roster, std::span<const Instant> edges,
+                                      std::size_t pairs,
+                                      std::span<const std::optional<digest::Hash>> submitted,
+                                      const std::function<bool()>& stop) {
     Study result{};
     Writer out("conjkit.tiles.result.v1");
     out.append(roster.identity());
@@ -550,7 +563,7 @@ std::expected<Study, Error> collect(const Inventory& roster, std::span<const Ins
     for (std::size_t i = 0; i < roster.size(); ++i) {
         if (stop && stop()) return std::unexpected(Error::interrupted);
         auto packet = roster.run(i);
-        if (!packet) return std::unexpected(packet.error());
+        if (!packet) return error_of(packet);
         if (!submitted.empty() && submitted[i] != packet->proof.content)
             return std::unexpected(Error::conflict);
         out.append(packet->proof.content);
@@ -575,12 +588,12 @@ std::expected<Study, Error> collect(const Inventory& roster, std::span<const Ins
 }
 } // namespace
 
-std::expected<Study, Error> Inventory::scan(std::function<bool()> stop) const {
+std::expected<Study, Failure> Inventory::scan(const std::function<bool()>& stop) const {
     return collect(*this, data_->edges, data_->pairs, {}, stop);
 }
 
-std::expected<Study, Error> Inventory::join(std::span<const Packet> packets,
-                                            std::function<bool()> stop) const {
+std::expected<Study, Failure> Inventory::join(std::span<const Packet> packets,
+                                              const std::function<bool()>& stop) const {
     std::vector<std::optional<digest::Hash>> submitted(size());
     for (const auto& p : packets) {
         if (p.snapshot != identity()) return std::unexpected(Error::stale);

@@ -23,7 +23,7 @@ if (result) {
 }
 ```
 
-For trajectories, link `conjkit::trajectory_readers` and include
+For trajectories, link `conjkit::io` and include
 `<conjkit/io/readers.hpp>`. `parse_ocm_kvn` decodes an [OCM](../docs/ocm.md).
 `parse_csv_trajectory` and `parse_csv_covariance` read the
 [CSV columns](../docs/pair_screen.md) accepted by the command-line tool.

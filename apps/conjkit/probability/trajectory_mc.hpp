@@ -4,6 +4,7 @@
  * @author Watson
  */
 #pragma once
+#include <conjkit/case_io.hpp>
 #include "screening/options.hpp"
 
 namespace conjkit::case_io::pair {
@@ -12,5 +13,5 @@ namespace conjkit::case_io::pair {
 /// @param factors Joint factor manifest for generated draws, empty for external ensembles.
 /// @param iid Caller assertion about independence and identical distribution across external draws.
 /// @return Zero on success or four if the requested evidence is incomplete.
-int window_mc(Options& o, const std::filesystem::path& factors, bool iid);
+Exit window_mc(Options& o, const std::filesystem::path& factors, bool iid);
 } // namespace conjkit::case_io::pair

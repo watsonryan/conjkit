@@ -96,7 +96,7 @@ std::expected<Report, Error> analyze_window(Track primary, Track secondary, TcaW
         (primary.frame != encounter::Frame::gcrf && primary.frame != encounter::Frame::eme2000))
         return std::unexpected(Error::invalid_frame);
     if (!ordered(primary) || !ordered(secondary)) return std::unexpected(Error::invalid_track);
-    if (!valid(radius_m, options) || window.earliest() >= window.latest())
+    if (!valid(HardBodyRadius{radius_m}, options) || window.earliest() >= window.latest())
         return std::unexpected(Error::invalid_options);
     Report result{};
     result.primary = primary.object;
@@ -295,7 +295,8 @@ Status cell(const trajectory::Ledger& ledger, const std::array<Anchors, 2>& sten
 }
 } // namespace
 
-bool valid(double radius_m, const Options& options) noexcept {
+bool valid(HardBodyRadius radius, const Options& options) noexcept {
+    const double radius_m = radius.meters;
     if (!(radius_m > 0) || !std::isfinite(radius_m) || options.max_spacing.count() <= 0 ||
         static_cast<std::uint64_t>(options.max_spacing.count()) > largest_step ||
         !rates::valid(options.integration))
@@ -314,24 +315,27 @@ bool valid(double radius_m, const Options& options) noexcept {
 }
 
 std::expected<Report, Error> evaluate(Track primary, Track secondary, TcaWindow window,
-                                      double radius_m, encounter::Independent, Options options) {
+                                      HardBodyRadius radius, encounter::Independent,
+                                      Options options) {
+    const double radius_m = radius.meters;
     return analyze_window(primary, secondary, window, radius_m, options);
 }
 
-std::expected<Report, Error> evaluate(Track primary, Track secondary, double radius_m,
+std::expected<Report, Error> evaluate(Track primary, Track secondary, HardBodyRadius radius,
                                       encounter::Independent independent, Options options) {
     if (!ordered(primary) || !ordered(secondary)) return std::unexpected(Error::invalid_track);
     const auto start = std::max(primary.samples.front().epoch, secondary.samples.front().epoch);
     const auto stop = std::min(primary.samples.back().epoch, secondary.samples.back().epoch);
     auto window = TcaWindow::between(start, stop);
     if (!window || start == stop) return std::unexpected(Error::invalid_track);
-    return evaluate(primary, secondary, *window, radius_m, independent, options);
+    return evaluate(primary, secondary, *window, radius, independent, options);
 }
 
-std::expected<Report, Error> evaluate(const trajectory::Ledger& ledger, double radius_m,
+std::expected<Report, Error> evaluate(const trajectory::Ledger& ledger, HardBodyRadius radius,
                                       encounter::Independent, Options options) {
+    const double radius_m = radius.meters;
     if (ledger.tracks().size() != 2) return std::unexpected(Error::invalid_pair);
-    if (!valid(radius_m, options) || options.max_spacing != ledger.request().max_spacing)
+    if (!valid(radius, options) || options.max_spacing != ledger.request().max_spacing)
         return std::unexpected(Error::invalid_options);
     const auto edges = ledger.edges();
     if (edges.size() < 2) return std::unexpected(Error::invalid_track);

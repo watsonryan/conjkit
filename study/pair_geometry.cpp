@@ -5,6 +5,7 @@
  */
 #include <conjkit/pair_geometry.hpp>
 #include "closest.hpp"
+#include "reasons.hpp"
 
 namespace conjkit::pair_screen {
 std::optional<Relative> relative(const trajectory::Arc& primary, const trajectory::Arc& secondary,
@@ -15,8 +16,8 @@ std::optional<Relative> relative(const trajectory::Arc& primary, const trajector
         point.position_m[j] = (b.position[j] - a.position[j]).hi;
         point.velocity_mps[j] = (b.velocity[j] - a.velocity[j]).hi;
     }
-    const auto norm = [](const Vec3& v) { return std::hypot(v[0], v[1], v[2]); };
-    if (!std::isfinite(norm(point.position_m)) || !std::isfinite(norm(point.velocity_mps)))
+    if (!std::isfinite(numerics::norm(point.position_m)) ||
+        !std::isfinite(numerics::norm(point.velocity_mps)))
         return {};
     point.rtn_m = detail::rtn(a, point.position_m);
     return point;
@@ -29,12 +30,12 @@ Survey survey(const trajectory::Ledger& ledger) {
     const auto grid = ledger.edges();
     const auto tracks = ledger.tracks();
     for (std::size_t i = 0; i + 1 < grid.size(); ++i) {
-        std::string_view why;
+        Reason why{};
         for (const auto& track : tracks) {
-            why = trajectory::status_reason(track.arcs[i].status);
-            if (!why.empty()) break;
+            why = detail::reason(track.arcs[i].status);
+            if (why != Reason::none) break;
         }
-        if (why.empty() && tracks.size() == 2) {
+        if (why == Reason::none && tracks.size() == 2) {
             const auto point =
                 detail::closest(tracks[0].arcs[i], tracks[1].arcs[i], grid[i], grid[i + 1]);
             if (!point)
@@ -42,7 +43,7 @@ Survey survey(const trajectory::Ledger& ledger) {
             else if (!best || (point->squared - best->squared).hi < 0.)
                 best = *point;
         }
-        if (why.empty())
+        if (why == Reason::none)
             ++result.available;
         else if (!result.gaps.empty() && result.gaps.back().end == grid[i] &&
                  result.gaps.back().reason == why)

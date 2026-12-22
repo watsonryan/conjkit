@@ -6,6 +6,7 @@
 #pragma once
 
 #include <conjkit/adapters.hpp>
+#include <conjkit/catalog.hpp>
 #include <conjkit/ephemeris_pc.hpp>
 #include <conjkit/evidence.hpp>
 #include <conjkit/io/trajectory.hpp>
@@ -69,12 +70,28 @@ enum class Error {
 template <class T> using Result = std::expected<T, Error>;
 
 /// @brief First rejected input, independent of the lifetime of the submitted study.
+/// @details The error of a product factory and of prepare(). It compares equal to an Error
+/// exactly when that error is its reason, so a caller that needs only the class of the
+/// failure writes `result == std::unexpected(Error::invalid_input)`.
 struct PreparationIssue {
-    std::optional<Error> reason{};         ///< Same error as prepare(), empty on success.
+    Error reason{};                        ///< Contract that the input violates.
     std::string_view input{};              ///< Input field or group with static storage.
     std::optional<std::uint64_t> object{}; ///< Catalog key when a product is implicated.
     std::optional<Instant> epoch{};        ///< Relevant source time in TAI, when known.
+
+    /// @brief Compare the reason of an issue with an error.
+    /// @param issue Rejected input.
+    /// @param error Error to compare with the reason.
+    /// @return True if the issue was raised for that error.
+    [[nodiscard]] friend constexpr bool operator==(const PreparationIssue& issue,
+                                                   Error error) noexcept {
+        return issue.reason == error;
+    }
 };
+
+/// @brief Return convention of a product factory and of prepare().
+/// @tparam T Owning result type.
+template <class T> using Checked = std::expected<T, PreparationIssue>;
 
 /// @brief Study role of an immutable supplied product set.
 enum class Role {
@@ -116,6 +133,19 @@ struct Method {
     rates::Options integration{}; ///< Time and surface budgets for an entry count.
     std::optional<pc::CovariancePolicy>
         orbital{}; ///< Explicit orbital covariance transport and policy.
+    /// Comparison identity with static storage and no native method. When set, the
+    /// request is recorded as reference_only and request.method stays unknown.
+    const catalog::Reference* reference{};
+
+    /// @return Registered name of the method or of the reference identity, else empty.
+    [[nodiscard]] std::string_view name() const noexcept;
+    /// @return Registered revision of the method or of the reference identity, else empty.
+    [[nodiscard]] std::string_view revision() const noexcept;
+    /// @brief Determine the row scope and quantity of this request before dispatch.
+    /// @param source Owned study input.
+    /// @return Contract of the registered method, one unavailable attempt for a reference
+    /// identity, or no value for a request without a registered identity.
+    [[nodiscard]] std::optional<methods::Contract> contract(methods::Source source) const noexcept;
 };
 
 /// @brief Archive identity and uncertainty ownership shared by both trajectory formats.
@@ -136,9 +166,10 @@ struct ProductMetadata {
 };
 
 /// @brief One supplied Cartesian trajectory with its archive metadata.
-/// @details Creation checks identity and provenance. Preparation rechecks the metadata
-/// against the campaign cutoff, UTC schedule and other products.
-class Product final : public ProductMetadata {
+/// @details Creation checks identity and provenance, and nothing can change the metadata
+/// afterward. Preparation rechecks it against the campaign cutoff, UTC schedule and other
+/// products.
+class Product final {
   public:
     /// @brief Exactly one owned UTC or TAI trajectory.
     using Input = std::variant<io::Oem, trajectory::NativeProduct>;
@@ -146,20 +177,25 @@ class Product final : public ProductMetadata {
     /// @brief Bind a UTC trajectory to its archive record.
     /// @param metadata Receipt, revision, source digest and uncertainty owners.
     /// @param oem Decoded OEM with original bytes when available.
-    /// @param[out] issue Optional first failure context, cleared on success.
-    /// @return Owned product or a source validation error.
-    [[nodiscard]] static Result<Product> from_oem(ProductMetadata metadata, io::Oem oem,
-                                                  PreparationIssue* issue = nullptr);
+    /// @return Owned product, or the first field that fails validation.
+    [[nodiscard]] static Checked<Product> from_oem(ProductMetadata metadata, io::Oem oem);
 
     /// @brief Bind an SI trajectory with TAI epochs to its archive record.
     /// @param metadata Receipt, revision, source digest and uncertainty owners.
     /// @param native Supplied states and covariances.
-    /// @param[out] issue Optional first failure context, cleared on success.
-    /// @return Owned product or a source validation error.
-    [[nodiscard]] static Result<Product> from_native(ProductMetadata metadata,
-                                                     trajectory::NativeProduct native,
-                                                     PreparationIssue* issue = nullptr);
+    /// @return Owned product, or the first field that fails validation.
+    [[nodiscard]] static Checked<Product> from_native(ProductMetadata metadata,
+                                                      trajectory::NativeProduct native);
 
+    /// @brief Bind the same trajectory to an edited archive record through the same checks.
+    /// @param metadata Complete replacement record, usually a copy of metadata() with a change.
+    /// @return A new product, or the first field of the edited record that fails validation.
+    [[nodiscard]] Checked<Product> rebind(ProductMetadata metadata) const;
+
+    /// @return The archive record that the factory checked.
+    [[nodiscard]] const ProductMetadata& metadata() const noexcept { return metadata_; }
+    /// @return The checked archive record, for reading one field as `product->id`.
+    [[nodiscard]] const ProductMetadata* operator->() const noexcept { return &metadata_; }
     /// @return Original trajectory in its supplied representation.
     [[nodiscard]] const Input& input() const noexcept { return input_; }
     /// @return Object identifier of the selected source.
@@ -172,8 +208,9 @@ class Product final : public ProductMetadata {
     /// @param metadata Supplied archive record.
     /// @param input Owned trajectory.
     Product(ProductMetadata metadata, Input input)
-        : ProductMetadata(std::move(metadata)), input_(std::move(input)) {}
-    Input input_; ///< Supplied trajectory, independent of caller storage.
+        : metadata_(std::move(metadata)), input_(std::move(input)) {}
+    ProductMetadata metadata_; ///< Checked archive record. Read through metadata().
+    Input input_;              ///< Supplied trajectory, independent of caller storage.
 };
 /// @brief Distinguish frozen historical studies from planning and measured execution.
 enum class Workflow {
@@ -304,14 +341,13 @@ class PreparedStudy {
     /// @brief Retain immutable preparation data.
     /// @param data Owning normalized inventory.
     explicit PreparedStudy(std::shared_ptr<const Data> data) : data_(std::move(data)) {}
-    friend Result<PreparedStudy> prepare(StudySpec, PreparationIssue*);
+    friend Checked<PreparedStudy> prepare(StudySpec);
     friend struct Executor;
 };
 /// @brief Resolve inputs without dispatching estimators or generating trajectories.
 /// @param spec Owning study specification.
-/// @param[out] issue Optional first failure context, cleared on success.
-/// @return Immutable preparation or a typed validation fault.
-[[nodiscard]] Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue = nullptr);
+/// @return Immutable preparation, or the first input that fails validation.
+[[nodiscard]] Checked<PreparedStudy> prepare(StudySpec spec);
 
 /// @brief A closed interval of guaranteed interior contact in integer TAI nanoseconds.
 struct VisitSupport {

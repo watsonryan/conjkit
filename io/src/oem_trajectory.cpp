@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/io/trajectory.hpp>
+#include <conjkit/errors.hpp>
 #include "ephemeris_profile.hpp"
 #include "trajectory_index.hpp"
 
@@ -136,16 +137,16 @@ decltype(auto) visit_source(const Input& input, OemReader reader, const auto& ac
 } // namespace
 
 namespace detail {
-std::expected<Indexed, Error> bind(const Input& src, io::OffsetTable table, const Request& req) {
+std::expected<Indexed, Issue> bind(const Input& src, io::OffsetTable table, const Request& req) {
     Grid grid{req};
     grid.insert(req.begin);
     grid.insert(req.end);
     Track track{};
     const auto bind_source = [&](const auto& source,
-                                 const auto& reader) -> std::expected<Indexed, Error> {
+                                 const auto& reader) -> std::expected<Indexed, Issue> {
         auto blocks = prepare(source, reader, grid, track);
-        if (!blocks) return std::unexpected(blocks.error());
-        if (!track.verified) return std::unexpected(Error::invalid_product);
+        if (!blocks) return error_of(blocks);
+        if (!track.verified) return std::unexpected(Issue{Error::invalid_product, source.id});
         return Indexed{source.id,
                        source.revision,
                        source.product.object_id,
@@ -163,7 +164,7 @@ Arc Indexed::arc(const Request& req, Instant lo, Instant hi) const noexcept {
 }
 } // namespace detail
 
-std::expected<Ledger, Error> normalize(std::span<const Source> sources, io::OffsetTable table,
+std::expected<Ledger, Issue> normalize(std::span<const Source> sources, io::OffsetTable table,
                                        const Request& req) {
     const OemReader reader{table};
     return detail::Builder::build(
@@ -171,7 +172,7 @@ std::expected<Ledger, Error> normalize(std::span<const Source> sources, io::Offs
         [&](std::size_t i, const auto& action) { return action(sources[i], reader); }, reader);
 }
 
-std::expected<Ledger, Error> normalize_mixed(std::span<const Input> sources, io::OffsetTable table,
+std::expected<Ledger, Issue> normalize_mixed(std::span<const Input> sources, io::OffsetTable table,
                                              const Request& req) {
     const OemReader reader{table};
     return detail::Builder::build(

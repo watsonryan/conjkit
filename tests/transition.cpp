@@ -45,8 +45,9 @@ void covariance(bool compatible) {
     const auto l = trajectory::normalize(sources, table, {at(0s), at(2s), io::Frame::gcrf, 1s});
     CHECK(l.has_value());
     if (!l) return;
-    const auto result = ephemeris_pc::evaluate(
-        *l, 1., encounter::Independent{}, {.max_spacing = 1s, .integration = {.max_step_s = .25}});
+    const auto result =
+        ephemeris_pc::evaluate(*l, {1.}, encounter::Independent{},
+                               {.max_spacing = 1s, .integration = {.max_step_s = .25}});
     CHECK(result && result->segments.size() == 2);
     if (!result) return;
     constexpr double pi = std::numbers::pi;
@@ -83,14 +84,14 @@ void position(double jump, double dv = 1. / 1024., bool extra = false) {
     const std::array times{at(3s)};
     const std::array sources{trajectory::Source{a, 10, 2, {}, exact, bounds_id, times},
                              trajectory::Source{b, 20, 1, {}, exact, bounds_id}};
-    trajectory::BoundaryIssue issue{};
-    trajectory::Request request{at(0s), at(6s), io::Frame::gcrf, 6s};
-    request.issue = &issue;
+    const trajectory::Request request{at(0s), at(6s), io::Frame::gcrf, 6s};
     const auto l = trajectory::normalize(sources, table, request);
-    if (jump)
-        CHECK(!l && l.error() == trajectory::Error::position_discontinuity && issue.object == 10 &&
-              issue.epoch == at(3s) && issue.residual == jump);
-    if (l) CHECK(!l->request().issue);
+    // The error of a rejected join names the object, the boundary and the size of the break.
+    if (jump != 0.)
+        CHECK(!l && l.error() == trajectory::Error::position_discontinuity &&
+              l.error().reason == trajectory::Error::position_discontinuity &&
+              l.error().object == 10 && l.error().epoch == at(3s) && l.error().residual == jump &&
+              l.error().allowance < jump);
     CHECK(bool(l) == (jump == 0.));
     if (!l) return;
     const auto baseline = pair(polynomial("A", first), b);
@@ -114,10 +115,10 @@ void position(double jump, double dv = 1. / 1024., bool extra = false) {
                 long(removed), s.study.pairs.at(0).detail.visits.size());
     CHECK(!removed);
     CHECK(result->complete() && s.changes.size() == 1 &&
-          s.changes[0].change == (dv ? VisitChange::shifted : VisitChange::repeated));
+          s.changes[0].change == (dv != 0. ? VisitChange::shifted : VisitChange::repeated));
     const auto& detail = s.study.pairs.at(0).detail;
     CHECK(detail.visits.size() == 1 && detail.visits.front().confirmed);
-    const double truth = dv ? 3. + 2048. / 1025. : 5.;
+    const double truth = dv != 0. ? 3. + 2048. / 1025. : 5.;
     CHECK(std::ranges::any_of(detail.cells, [&](const auto& cell) {
         const auto t = (l->edges()[cell.slab].tai_ns - at(0s).tai_ns) * 1.e-9;
         const auto h = (l->edges()[cell.slab + 1].tai_ns - l->edges()[cell.slab].tai_ns) * 1.e-9;
@@ -321,7 +322,7 @@ void history_chain() {
         CHECK(l && l->tracks()[0].transitions.size() == 2);
         if (!l) continue;
         const auto result =
-            ephemeris_pc::evaluate(*l, 1., encounter::Independent{},
+            ephemeris_pc::evaluate(*l, {1.}, encounter::Independent{},
                                    {.max_spacing = 1s, .integration = {.max_step_s = .25}});
         CHECK(result && result->transitions.size() == 2 && result->segments.size() == 3);
         if (!result) continue;
@@ -409,7 +410,7 @@ void conditioning() {
         const auto ledger = resolve();
         CHECK(ledger.has_value());
         if (!ledger) return;
-        const auto result = ephemeris_pc::evaluate(*ledger, 1., encounter::Independent{}, opts);
+        const auto result = ephemeris_pc::evaluate(*ledger, {1.}, encounter::Independent{}, opts);
         CHECK(result && result->transitions.size() == 1 &&
               result->transitions[0].status == status && bool(result->total) == eligible);
         if (result && !eligible)
@@ -437,7 +438,7 @@ void conditioning() {
     edge.kind = BoundaryKind::estimate_reset;
     std::get<conjkit::Covariance6>(a.segments[1].covariances.front().matrix_si)[0][0] = 1.25;
     verify(Continuity::different_history, false);
-    CHECK(!ephemeris_pc::evaluate(a, b, table, 1., encounter::Independent{}, opts));
+    CHECK(!ephemeris_pc::evaluate(a, b, table, {1.}, encounter::Independent{}, opts));
     edge.after = 1;
     edge.kind = BoundaryKind::gap;
     verify(Continuity::gap, false);

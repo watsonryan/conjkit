@@ -9,6 +9,7 @@
 #include <conjkit/index.hpp>
 
 #include <memory>
+#include <string_view>
 #include <variant>
 
 namespace conjkit::orbital_fleet {
@@ -45,6 +46,21 @@ enum class Error {
     invalid_width,   ///< Zero pairs per shard.
     invalid_task     ///< Unknown, stale or misaligned requested range.
 };
+
+/// @brief Name a shards failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::missing_context:
+        return "missing_context";
+    case Error::invalid_width:
+        return "invalid_width";
+    case Error::invalid_task:
+        return "invalid_task";
+    }
+    return "unknown";
+}
 
 /// @brief Structural errors while freezing inputs or evaluating one worker task.
 using Failure = std::variant<Error, fleet::Error>;

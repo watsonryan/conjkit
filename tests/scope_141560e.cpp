@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include "reporting/subcase.hpp"
-#include "../examples/ground_cases.hpp"
+#include "examples/ground_cases.hpp"
 #include <conjkit/elrod.hpp>
 #include <conjkit/ephemeris_pc.hpp>
 #include <conjkit/foster.hpp>
@@ -96,7 +96,7 @@ void initial() {
     rates::Arc arc{};
     for (unsigned i = 0; i < 3; ++i)
         arc.epoch.position_m2[i][i] = 1.;
-    const auto history = rates::integrate(arc, {0., 1.}, 1., {.max_step_s = .25});
+    const auto history = rates::integrate(arc, {0., 1.}, {1.}, {.max_step_s = .25});
     const auto occupancy =
         std::erf(1. / std::sqrt(2.)) - std::sqrt(2. / std::numbers::pi) * std::exp(-.5);
     CHECK(history && history->evidence.nc == 0. && !history->evidence.pc);
@@ -130,7 +130,7 @@ void external_scope() {
     }
     constexpr auto frame = encounter::Frame::gcrf;
     auto report =
-        ephemeris_pc::evaluate({1, frame, knots}, {2, frame, knots}, 5., encounter::Independent{},
+        ephemeris_pc::evaluate({1, frame, knots}, {2, frame, knots}, {5.}, encounter::Independent{},
                                {.max_spacing = std::chrono::seconds(1),
                                 .integration = {.max_step_s = 1.e-8},
                                 .transport = ephemeris_pc::Transport::position_only});
@@ -202,14 +202,14 @@ void external_scope() {
 void range_edges() {
     const double variance = 1100. * 1100. / 2.;
     const double minimum_mass = 100. / (2. * variance) * std::exp(-1110. * 1110. / (2. * variance));
-    const auto probability = pc::disk({{1100., 0.}, variance, 0., variance}, 10.);
+    const auto probability = pc::disk({{1100., 0.}, variance, 0., variance}, {10.});
     CHECK(minimum_mass > 2.985e-5 && probability && probability->probability >= minimum_mass);
-    const auto singular = pc::disk({{}, 1., 0., 0.}, 1.);
-    const auto ill = pc::disk({{}, 1., 0., 1.e-16}, 1.);
-    const auto remote = pc::disk({{10000., 0.}, 1., 0., 1.}, 1.);
+    const auto singular = pc::disk({{}, 1., 0., 0.}, {1.});
+    const auto ill = pc::disk({{}, 1., 0., 1.e-16}, {1.});
+    const auto remote = pc::disk({{10000., 0.}, 1., 0., 1.}, {1.});
     CHECK(!remote && remote.error() == pc::Error::numerical_range);
-    const auto tiny = pc::disk({{}, 1., 0., 1.}, 1.e-180);
-    const auto large = pc::disk({{}, 1., 0., 1.}, 50.);
+    const auto tiny = pc::disk({{}, 1., 0., 1.}, {1.e-180});
+    const auto large = pc::disk({{}, 1., 0., 1.}, {50.});
     CHECK(!singular && singular.error() == pc::Error::not_positive_definite);
     CHECK(!ill && ill.error() == pc::Error::ill_conditioned);
     CHECK(!tiny && tiny.error() == pc::Error::underflow);
@@ -232,9 +232,9 @@ int edges() {
     std::cout << std::setprecision(17);
     for (double x; std::cin >> x;) {
         const pc::Plane p{{}, 100., 0., 100.};
-        const auto a = pc::disk(p, x);
-        const auto b = pc::elrod(p, x);
-        const auto c = pc::foster(p, x);
+        const auto a = pc::disk(p, {x});
+        const auto b = pc::elrod(p, {x});
+        const auto c = pc::foster(p, {x});
         if (!a || !b || !c) return 1;
         std::cout << x << ' ' << a->probability << ' ' << b->probability << ' ' << c->probability
                   << '\n';

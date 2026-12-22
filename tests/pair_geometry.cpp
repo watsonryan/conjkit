@@ -5,9 +5,11 @@
  */
 #include "reporting/check.hpp"
 #include <conjkit/pair_geometry.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -71,7 +73,8 @@ void gaps() {
     // The primary samples at 4 s and 10 s are farther apart than the five-second limit.
     const auto survey = ps::survey(tracks(5s));
     CHECK(!survey.gaps.empty() && survey.gaps.front().begin == at(4) &&
-          survey.gaps.back().end == at(10) && survey.gaps.front().reason == "spacing_limit");
+          survey.gaps.back().end == at(10) &&
+          survey.gaps.front().reason == pair_screen::Reason::spacing_limit);
     CHECK(survey.minimum && survey.minimum->tca == at(4) &&
           std::abs(survey.minimum->miss_m - std::hypot(30., 100.)) < 1e-9);
 
@@ -111,6 +114,32 @@ void helpers() {
 }
 } // namespace
 
+/// @brief Require one distinct published name per reason and an exact inverse lookup.
+void reason_names() {
+    using ps::Reason;
+    static_assert(ps::reason_name(Reason::none).empty());
+    static_assert(ps::reason_name(Reason::gap) == "gap");
+    static_assert(ps::reason_name(Reason::missing_dependence) == "missing_dependence");
+    static_assert(ps::reason_name(Reason::covariance) == "covariance");
+    static_assert(ps::find_reason("") == Reason::none);
+    static_assert(ps::find_reason("slow_encounter") == Reason::slow_encounter);
+    static_assert(!ps::find_reason("Gap") && !ps::find_reason("gap ") &&
+                  !ps::find_reason("unknown"));
+    std::vector<std::string_view> names;
+    for (int value = 0; value < 256; ++value) {
+        const auto reason = static_cast<Reason>(value);
+        const auto name = ps::reason_name(reason);
+        if (name == "unknown") continue;
+        // Every name is lowercase words joined by underscores, and reads back as its value.
+        CHECK(name.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") == std::string_view::npos);
+        CHECK(ps::find_reason(name) == reason);
+        CHECK(std::ranges::find(names, name) == names.end());
+        names.push_back(name);
+    }
+    CHECK(names.size() == 53 && names.front().empty());
+    CHECK(ps::reason_name(static_cast<Reason>(250)) == "unknown");
+}
+
 /// @brief Run the nominal geometry checks.
 /// @return Nonzero on any failure.
 int main() {
@@ -118,5 +147,6 @@ int main() {
     gaps();
     relative();
     helpers();
+    reason_names();
     return finish();
 }

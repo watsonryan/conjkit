@@ -18,9 +18,10 @@ using namespace yaml;
 std::string bytes(const Path& path) {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
     const auto size = input.tellg();
-    if (!input || size < 0) error(path.string(), {}, "unavailable_input", 3);
+    if (!input || size < 0) error(path.string(), {}, "unavailable_input", Exit::input);
     std::string raw(static_cast<std::size_t>(size), '\0');
-    if (!input.seekg(0).read(raw.data(), size)) error(path.string(), {}, "unreadable_input", 3);
+    if (!input.seekg(0).read(raw.data(), size))
+        error(path.string(), {}, "unreadable_input", Exit::input);
     return raw;
 }
 
@@ -35,7 +36,7 @@ struct Files {
     /// @return Root of the requested input.
     const Field& load(const Field& path) {
         const auto& name = path.text();
-        if (!pins.keys.contains(name)) path.fail("missing_digest " + name, 3);
+        if (!pins.keys.contains(name)) path.fail("missing_digest " + name, Exit::input);
         if (auto it = loaded.find(name); it != loaded.end()) return it->second;
         const Path relative{name};
         if (relative.is_absolute() || relative.lexically_normal() != relative)
@@ -43,7 +44,8 @@ struct Files {
         const auto absolute = base / relative;
         const auto raw = bytes(absolute);
         const auto hash = digest::sha256(raw);
-        if (digest::hex(hash) != pins[name].text()) path.fail("digest_mismatch " + name, 3);
+        if (digest::hex(hash) != pins[name].text())
+            path.fail("digest_mismatch " + name, Exit::input);
         result.inputs.emplace(name, hash);
         if (path.path.ends_with(".policy")) result.policy_json = raw;
         return loaded.emplace(name, Document(absolute.string(), raw).root).first->second;
@@ -106,13 +108,14 @@ const ArchiveClock& archive(Files& files, const Field& path, Text kind, const Fi
     const auto received = at(src["received_utc"], table);
     const auto expiry = at(src["expires_utc"], table);
     const auto& producer = src["producer"].text();
-    if (!src["trusted_receipt"].flag()) src["trusted_receipt"].fail("untrusted_receipt", 3);
+    if (!src["trusted_receipt"].flag())
+        src["trusted_receipt"].fail("untrusted_receipt", Exit::input);
     if (created > received || received > c.cutoff) src["received_utc"].fail("invalid_clock");
     if (expiry <= c.cutoff) src["expires_utc"].fail("expired_input");
     if (oem) oem->header = {creation, producer, {}, {}};
     auto [it, inserted] =
         files.result.clocks.try_emplace(path.text(), std::string(kind), created, received, expiry);
-    if (!inserted && it->second.kind != kind) path.fail("conflicting_archive_role", 3);
+    if (!inserted && it->second.kind != kind) path.fail("conflicting_archive_role", Exit::input);
     return it->second;
 }
 
@@ -145,8 +148,8 @@ template <std::size_t N> CartesianCovariance covariance(const Field& field) {
         const double pivot = residual[k][k];
         if (!std::isfinite(pivot) || pivot < 0.) field.fail("invalid_covariance");
         for (std::size_t i = k + 1; i < N; ++i) {
-            if (!pivot && residual[i][k]) field.fail("invalid_covariance");
-            if (pivot)
+            if (pivot == 0. && residual[i][k] != 0.) field.fail("invalid_covariance");
+            if (pivot != 0.)
                 for (std::size_t j = k + 1; j <= i; ++j)
                     residual[i][j] -= (residual[i][k] / pivot) * residual[j][k];
         }
@@ -193,7 +196,7 @@ study::Product product(Files& files, const Field& path, const study::Campaign& c
     p.revision = src["revision"].integer();
     oem.object_id = name;
     p.canceled = src["canceled"].flag();
-    if (p.canceled) src["canceled"].fail("inactive_revision", 3);
+    if (p.canceled) src["canceled"].fail("inactive_revision", Exit::input);
     p.conditioning = src["conditioning"].text();
     std::set<std::string> owners;
     const auto components = [&](Text key, auto& target) {
@@ -260,12 +263,13 @@ study::Product product(Files& files, const Field& path, const study::Campaign& c
     if (samples < 2 || end != s.samples.back().epoch) src["samples"].fail("invalid_support");
     s.stop = end;
     oem.segments.push_back(std::move(s));
-    study::PreparationIssue issue;
-    auto result = study::Product::from_oem(std::move(p), std::move(oem), &issue);
-    if (!result)
-        src.fail("invalid_product " + std::string(study::error_name(result.error())) +
+    auto result = study::Product::from_oem(std::move(p), std::move(oem));
+    if (!result) {
+        const auto& issue = result.error();
+        src.fail("invalid_product " + std::string(study::error_name(issue.reason)) +
                      " input=" + std::string(issue.input),
-                 result.error() == study::Error::unavailable_revision ? 3 : 2);
+                 issue == study::Error::unavailable_revision ? Exit::input : Exit::usage);
+    }
     return std::move(*result);
 }
 
@@ -455,7 +459,8 @@ study::Campaign campaign(const Field& root, Files& files) {
         if (!ids.insert(id).second || !roster.emplace(name, c.catalog.size()).second)
             row.fail("duplicate_object");
         auto p = product(files, row["product"], c, name, id);
-        if (p.revision != row["revision"].integer()) row["revision"].fail("revision_mismatch", 3);
+        if (p->revision != row["revision"].integer())
+            row["revision"].fail("revision_mismatch", Exit::input);
         if (name == catalog["protected"].text()) c.protected_id = id;
         c.catalog.push_back(std::move(p));
     }
@@ -516,17 +521,18 @@ study::Campaign campaign(const Field& root, Files& files) {
                 const auto& name = history["object"].text();
                 if (overlay.keys.size() != 1 || !roster.contains(name))
                     overlay.fail("invalid_overlay");
-                s.execution = measurement(history, clocks, files, c, c.catalog[roster.at(name)].id);
+                s.execution =
+                    measurement(history, clocks, files, c, c.catalog[roster.at(name)]->id);
             }
             for (const auto& [name, index] : overlay.keys) {
                 if (!roster.contains(name)) overlay.items[index].fail("unknown_object");
                 const auto& original = c.catalog[roster.at(name)];
-                auto replacement = product(files, overlay.items[index], c, name, original.id);
-                if (replacement.revision <= original.revision ||
-                    replacement.created < original.created ||
-                    replacement.created < clocks.created ||
-                    replacement.received < original.received ||
-                    replacement.received < clocks.received)
+                auto replacement = product(files, overlay.items[index], c, name, original->id);
+                if (replacement->revision <= original->revision ||
+                    replacement->created < original->created ||
+                    replacement->created < clocks.created ||
+                    replacement->received < original->received ||
+                    replacement->received < clocks.received)
                     overlay.items[index].fail("invalid_lineage");
                 s.overlay.push_back(std::move(replacement));
             }
@@ -609,9 +615,10 @@ methods::Options plane_options(const methods::Entry& entry, const Field& o) {
         opts.covariance_policy = covariance_policy(o);
         if (!pc::valid_policy(opts.covariance_policy, floor))
             o["minimum_variance_m2"].fail("conflicting_covariance_policy");
+        // The case file keeps CARA's integer. Only the two disk rules are plane requests.
         if (o.keys.contains("mode"))
-            opts.mode = int(o["mode"].integer(pc::PrincipalOptions::min_disk_mode,
-                                              pc::PrincipalOptions::max_mode));
+            opts.mode = *pc::PrincipalMode::from_cara(
+                int(o["mode"].integer(1, pc::PrincipalMode::max_order)));
         if (o.keys.contains("adaptive_fallback"))
             opts.adaptive_fallback = o["adaptive_fallback"].flag();
         return opts;
@@ -669,14 +676,19 @@ study::Method method(const Field& row, bool plane) {
     study::Method out;
     out.required = row["required"].flag();
     const auto registry = methods::registry();
+    const auto pinned = catalog::references();
     const auto entry = std::ranges::find(registry, row["id"].text(), &methods::Entry::name);
-    if (entry == registry.end()) row["id"].fail("unknown_method");
-    if (row.keys.contains("revision") && row["revision"].text() != entry->revision)
+    // A name outside the registry may still be a reference identity, recorded and never run.
+    const bool reference = entry == registry.end();
+    const auto external = std::ranges::find(pinned, row["id"].text(), &catalog::Reference::name);
+    if (reference && external == pinned.end()) row["id"].fail("unknown_method");
+    if (reference)
+        out.reference = &*external;
+    else
+        out.request.method = entry->method;
+    if (row.keys.contains("revision") && row["revision"].text() != out.revision())
         row["revision"].fail("wrong_revision");
-    out.request.method = entry->method;
-    const bool reference = entry->access == methods::Access::unavailable;
-    const auto contract =
-        entry->contract(plane ? methods::Source::plane : methods::Source::campaign);
+    const auto contract = *out.contract(plane ? methods::Source::plane : methods::Source::campaign);
     if (reference && out.required) row["id"].fail("reference_only");
     if (!reference && !contract.supported && (!plane || out.required))
         row["id"].fail("wrong_input");
@@ -689,6 +701,8 @@ study::Method method(const Field& row, bool plane) {
     if (contract.quantity == methods::Quantity::expected_inward_entries) {
         out.integration = integration(row["options"]);
         if (row["options"]["orbital"].flag()) out.orbital = covariance_policy(row["options"]);
+    } else if (reference) {
+        if (row.keys.contains("options")) row["options"].object({});
     } else if (row.keys.contains("options") || entry->options == methods::OptionKind::sampling)
         out.request.options = plane_options(*entry, row["options"]);
     return out;
@@ -708,7 +722,7 @@ study::Plane projected(const Field& plane) {
 }
 } // namespace
 
-std::expected<Case, Diagnostic> read(std::filesystem::path path) {
+std::expected<Case, Diagnostic> read(const std::filesystem::path& path) {
     try {
         const auto raw = bytes(path);
         const Document doc(path.string(), raw);
@@ -727,7 +741,7 @@ std::expected<Case, Diagnostic> read(std::filesystem::path path) {
                          "window_utc", "snapshot", "time_offsets", "pairs", "scenarios", "model",
                          "policy", "digests", "execution_roster"});
             root["source"].require("supplied_ephemerides");
-            if (!root.keys.contains("digests")) root.fail("missing_digests", 3);
+            if (!root.keys.contains("digests")) root.fail("missing_digests", Exit::input);
             Files files{path.parent_path(), root["digests"], result};
             spec.source = campaign(root, files);
         }
@@ -747,13 +761,14 @@ std::expected<Case, Diagnostic> read(std::filesystem::path path) {
             if (std::holds_alternative<methods::SampleSettings>(resolved.request.options) &&
                 !spec.budget.max_trials)
                 item.fail("missing_trial_budget");
-            spec.methods.push_back(std::move(resolved));
+            spec.methods.push_back(resolved);
         }
         return result;
     } catch (const Diagnostic& diagnostic) {
         return std::unexpected(diagnostic);
     } catch (const std::exception& exception) {
-        return std::unexpected(Diagnostic{2, path.string() + " invalid_input " + exception.what()});
+        return std::unexpected(
+            Diagnostic{Exit::usage, path.string() + " invalid_input " + exception.what()});
     }
 }
 } // namespace conjkit::case_io

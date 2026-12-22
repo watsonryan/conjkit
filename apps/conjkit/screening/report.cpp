@@ -6,6 +6,7 @@
 #include "screening/report.hpp"
 #include "inputs/trajectory.hpp"
 #include "covariance_json.hpp"
+#include "remedy.hpp"
 #include "viewer/viewer.hpp"
 #include <algorithm>
 #include <iostream>
@@ -72,31 +73,48 @@ std::string interval(const std::optional<TcaWindow>& time) {
 
 } // namespace
 
-std::string_view advice(std::string_view why) {
-    if (why.contains("covariance"))
+std::string_view advice(Remedy remedy) {
+    switch (remedy) {
+    case Remedy::covariance:
         return "Check for valid bracketing covariance on both objects in the state frame. Use "
                "--primary-covariance and --secondary-covariance for separate series.";
-    if (why.contains("dependence") || why.contains("independent"))
+    case Remedy::dependence:
         return "Use --independent only when independent Gaussian errors are justified.";
-    if (why.contains("radius") || why.contains("radii"))
+    case Remedy::radii:
         return "Provide physical radii in meters and a screen covering their sum.";
-    if (why.contains("spacing") || why.contains("gap"))
+    case Remedy::spacing:
         return "Check the original sample spacing with inspect. Supply denser samples or justify a "
                "larger --max-gap-s.";
-    if (why.contains("frame"))
+    case Remedy::frame:
         return "Supply matching inertial axes. --frame declares CSV axes and never rotates data.";
-    if (why.contains("slow"))
+    case Remedy::slow_encounter:
         return "Relative motion may curve across the encounter. Review the speed and use a "
                "supported orbital model.";
-    if (why.contains("linear"))
+    case Remedy::velocity:
         return "Include Cartesian velocities at each state for a local Pc estimate.";
-    if (why.contains("overlap") || why.contains("boundary") || why.contains("window"))
+    case Remedy::coverage:
         return "Extend the ephemerides across the requested interval and check the time origin.";
-    if (why.contains("unavailable input"))
+    case Remedy::input:
         return "Verify the file exists and is readable. YAML paths are relative to their document.";
-    if (why.contains("output")) return "Use a new directory under an existing writable parent.";
+    case Remedy::output:
+        return "Use a new directory under an existing writable parent.";
+    case Remedy::usage:
+        return "Check the option values with --help and the values in the input and "
+               "configuration files.";
+    case Remedy::unspecified:
+        break;
+    }
     return "Inspect the input epochs and coverage, then check the numerical and model limits in "
            "the trajectory guide.";
+}
+
+std::string_view advice(const Diagnostic& diagnostic) {
+    if (diagnostic.remedy != Remedy::unspecified) return advice(diagnostic.remedy);
+    // Exit 2 is an invalid request, 3 an unavailable file and 6 an output failure.
+    return advice(diagnostic.code == Exit::usage    ? Remedy::usage
+                  : diagnostic.code == Exit::input  ? Remedy::input
+                  : diagnostic.code == Exit::output ? Remedy::output
+                                                    : Remedy::unspecified);
 }
 
 /// @brief Summarize assumptions and collect each distinct remedy once.
@@ -114,12 +132,14 @@ std::vector<std::string_view> explanations(const Options& o, const Inputs& input
         (o.request.method || !o.request.methods.empty() || o.request.prepare_plane))
         notes.push_back("Local 2D Pc assumes independent Gaussian errors, nearly straight relative "
                         "motion and nearly constant covariance at closest approach.");
-    const auto add = [&](std::string_view reason) {
-        if (reason.empty() || reason == "not_requested") return;
-        const auto hint = advice(reason);
+    const auto note = [&](std::string_view hint) {
         if (std::ranges::find(notes, hint) == notes.end()) notes.push_back(hint);
     };
-    if (!inputs.full) add("window");
+    const auto add = [&](ps::Reason reason) {
+        if (reason == ps::Reason::none || reason == ps::Reason::not_requested) return;
+        note(advice(remedy_of(reason)));
+    };
+    if (!inputs.full) note(advice(Remedy::coverage));
     for (const auto& gap : r.gaps)
         add(gap.reason);
     for (const auto& v : r.visits) {
@@ -161,7 +181,8 @@ std::string serialize(const Options& options, const Inputs& inputs,
             {"tca_ns", interval(v.tca)},
             {"tca_estimate_ns", v.tca_offset_ns ? integer(display_time(v).tai_ns) : "null"},
             {"tca_offset_ns", scalar(v.tca_offset_ns)},
-            {"tca_reason", v.tca_reason.empty() ? "null" : q(v.tca_reason)},
+            {"tca_reason",
+             v.tca_reason == pair_screen::Reason::none ? "null" : q(reason_name(v.tca_reason))},
             {"miss_m", scalar(v.miss_m)},
             {"surface_clearance_m", scalar(v.clearance_m)},
             {"relative_velocity_mps", vector_json(v.velocity_mps)},
@@ -169,7 +190,7 @@ std::string serialize(const Options& options, const Inputs& inputs,
             {"rtn_m", vector_json(v.rtn_m)}};
         if (!options.pc_command) {
             row["pc"] = v.pc ? number(v.pc->value) : "null";
-            row["pc_reason"] = v.pc ? "null" : q(v.pc_reason);
+            row["pc_reason"] = v.pc ? "null" : q(reason_name(v.pc_reason));
             row["covariance"] = covariance_json(v.covariance);
         } else {
             json::List estimates;
@@ -177,7 +198,7 @@ std::string serialize(const Options& options, const Inputs& inputs,
                 estimates.push_back(obj({{"method", q(method_id(e.method))},
                                          {"pc", e.pc ? number(e.pc->value) : "null"},
                                          {"covariance", covariance_json(e.covariance)},
-                                         {"reason", e.pc ? "null" : q(e.reason)}}));
+                                         {"reason", e.pc ? "null" : q(reason_name(e.reason))}}));
             row["estimates"] = json::list(estimates);
         }
         if (v.plane) {
@@ -200,7 +221,7 @@ std::string serialize(const Options& options, const Inputs& inputs,
     for (const auto& g : result.gaps)
         gaps.push_back(obj({{"begin_ns", integer(g.begin.tai_ns)},
                             {"end_ns", integer(g.end.tai_ns)},
-                            {"reason", q(g.reason)}}));
+                            {"reason", q(reason_name(g.reason))}}));
     const auto& c = result.coverage;
     json::Object data{
         {"schema", q(!options.pc_command ? "conjkit.screen/v1" : "conjkit.pc/v1")},
@@ -319,7 +340,7 @@ std::string csv(const Options& o, const Inputs& inputs, const ps::Result& r,
         if (v.tca_offset_ns) out << display_time(v).tai_ns;
         out << ',';
         value(v.tca_offset_ns);
-        out << ',' << v.tca_reason << ',';
+        out << ',' << reason_name(v.tca_reason) << ',';
         value(v.miss_m);
         out << ',';
         value(v.clearance_m);
@@ -330,13 +351,13 @@ std::string csv(const Options& o, const Inputs& inputs, const ps::Result& r,
         out << ',';
     };
     const auto write = [&](const ps::Visit& v, std::optional<ps::Method> method,
-                           const std::optional<CollisionProbability>& pc, std::string_view why,
+                           const std::optional<CollisionProbability>& pc, ps::Reason why,
                            const std::optional<pc::CovarianceAudit>& audit) {
         geometry(v);
         if (method) out << method_id(*method);
         out << ',';
         if (pc) out << number(pc->value);
-        out << ',' << why << (sampled ? ",,,,,," : "");
+        out << ',' << reason_name(why) << (sampled ? ",,,,,," : "");
         if (audit) {
             out << ',' << policy_name(audit->policy) << ',' << flag(audit->positive_definite) << ','
                 << flag(audit->remediated) << ',' << number(audit->floor_m2);
@@ -395,7 +416,8 @@ void print(const Options& o, const Inputs& inputs, const ps::Result& r, bool com
     out << "\nIntervals " << r.coverage.total << "   missing " << r.coverage.missing
         << "   unresolved " << r.coverage.unresolved << "   faults " << r.coverage.faults << '\n';
     for (const auto& g : r.gaps)
-        out << "  " << g.reason << " [" << time(g.begin) << ", " << time(g.end) << "]\n";
+        out << "  " << reason_name(g.reason) << " [" << time(g.begin) << ", " << time(g.end)
+            << "]\n";
     if ((!o.request.methods.empty() || o.request.prepare_plane) && r.visits.empty())
         out << "No screening visit available for a local Pc comparison.\n";
     unsigned i{};
@@ -407,7 +429,7 @@ void print(const Options& o, const Inputs& inputs, const ps::Result& r, bool com
             if (w)
                 out << "[" << time(w->earliest()) << ", " << time(w->latest()) << "]";
             else
-                out << (name == "TCA" ? v.tca_reason : "not bracketed");
+                out << (name == "TCA" ? reason_name(v.tca_reason) : "not bracketed");
             out << '\n';
         };
         bracket("Entry", v.entry);
@@ -416,7 +438,7 @@ void print(const Options& o, const Inputs& inputs, const ps::Result& r, bool com
         if (v.tca_offset_ns)
             out << "  Estimated TCA " << time(display_time(v)) << '\n';
         else if (v.tca)
-            out << "  Estimate unavailable (" << v.tca_reason << ")\n";
+            out << "  Estimate unavailable (" << reason_name(v.tca_reason) << ")\n";
         if (v.miss_m) out << "  Estimated miss " << *v.miss_m << " m";
         if (v.clearance_m) out << "   surface clearance " << *v.clearance_m << " m";
         if (v.speed_mps) out << "   relative speed " << *v.speed_mps << " m/s";
@@ -425,13 +447,12 @@ void print(const Options& o, const Inputs& inputs, const ps::Result& r, bool com
         if (v.velocity_mps)
             out << "  Relative velocity " << vector_json(v.velocity_mps) << " m/s\n";
         const auto estimate = [&](ps::Method method, const std::optional<CollisionProbability>& pc,
-                                  std::string_view why,
-                                  const std::optional<pc::CovarianceAudit>& audit) {
+                                  ps::Reason why, const std::optional<pc::CovarianceAudit>& audit) {
             out << "  Pc (" << method_id(method) << ") ";
             if (pc)
                 out << pc->value;
             else
-                out << "unavailable (" << why << ")";
+                out << "unavailable (" << reason_name(why) << ")";
             if (audit && audit->remediated)
                 out << "   variance floor " << number(audit->floor_m2)
                     << " m², principal variances [" << number(audit->original_variances_m2[0])

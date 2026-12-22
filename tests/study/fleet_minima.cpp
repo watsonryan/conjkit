@@ -3,8 +3,8 @@
  * @brief Verify all nominal minima, including repeated encounters within one screening visit.
  * @author Watson
  */
-#include "../reporting/check.hpp"
-#include "../../study/local_minima.hpp"
+#include "reporting/check.hpp"
+#include "study/local_minima.hpp"
 
 #include <cmath>
 
@@ -75,7 +75,7 @@ int main() {
               e.states[1].velocity_mps[2] == (i == 1 ? -9. : 18.));
         CHECK(e.covariances[0] && e.covariances[1] &&
               std::get<Covariance6>(*e.covariances[1])[4][4] == 9.5 + 3 * i);
-        CHECK(e.pc && e.pc_reason.empty() && e.rtn_m[0] && e.rtn_m[1]);
+        CHECK(e.pc && e.pc_reason == pair_screen::Reason::none && e.rtn_m[0] && e.rtn_m[1]);
         // The relative covariance is 25 I m² at the second pass. Noncentral chi-square CDF.
         if (i == 1) CHECK(e.pc && std::abs(*e.pc / 1.078640532611031e-7 - 1.) < 1.e-12);
     }
@@ -102,12 +102,14 @@ int main() {
                                {}};
         CartesianCovariance exported;
         using pair_screen::detail::covariance;
-        CHECK(covariance(2, mixed.front(), 0., body, &exported).empty() &&
+        CHECK(covariance(2, mixed.front(), 0., body, &exported) == pair_screen::Reason::none &&
               exported == stencil.samples[k]);
-        CHECK(covariance(2, mixed.front(), k ? -1.e-9 : 1.e-9, body, &exported).empty() &&
+        CHECK(covariance(2, mixed.front(), k ? -1.e-9 : 1.e-9, body, &exported) ==
+                  pair_screen::Reason::none &&
               std::holds_alternative<Covariance3>(exported));
         std::get<Covariance6>(stencil.samples[k])[5][5] = -1.;
-        CHECK(covariance(2, mixed.front(), k ? -1. : 1., body) == "invalid_covariance");
+        CHECK(covariance(2, mixed.front(), k ? -1. : 1., body) ==
+              pair_screen::Reason::invalid_covariance);
     }
     // The two hulls belong to different source intervals [0,10] and [2,8].
     // Corresponding control points are kilometers apart even at the 30 m pass.
@@ -125,11 +127,12 @@ int main() {
     const auto quartic = minima(path({{0, 4, -4}, {10, 64, 16}}), request);
     CHECK(quartic.gaps.empty() && quartic.events.size() == 1 &&
           quartic.events.front().tca == at(2) &&
-          quartic.events.front().pc_reason == "slow_encounter");
+          quartic.events.front().pc_reason == pair_screen::Reason::slow_encounter);
     auto limited = request;
     limited.refinement.max_nodes = 0;
     const auto incomplete = minima(cubic, limited);
-    CHECK(incomplete.gaps.size() == 1 && incomplete.gaps.front().reason == "work_limit");
+    CHECK(incomplete.gaps.size() == 1 &&
+          incomplete.gaps.front().reason == pair_screen::Reason::work_limit);
     const auto knot = path({{0, -5, 1}, {5, 0, 1}, {10, 5, 1}});
     request.sphere.radius_m = 30.;
     const auto tied = minima(knot.edges(), knot.tracks()[0].arcs, knot.tracks()[1].arcs, request);
@@ -143,7 +146,7 @@ int main() {
     std::get<Covariance6>(invalid[1].covariance.samples[0])[5][5] = -1.;
     const auto bad = minima(knot.edges(), knot.tracks()[0].arcs, invalid, request);
     CHECK(bad.events.size() == 1 && !bad.events.front().pc &&
-          bad.events.front().pc_reason == "invalid_covariance" &&
+          bad.events.front().pc_reason == pair_screen::Reason::invalid_covariance &&
           bad.events.front().covariances[0] && !bad.events.front().covariances[1]);
     // A burn at 0 s on an unsplit primary arc does not affect a peer's 5 s knot.
     std::array sliced{cubic.tracks()[0].arcs.front(), cubic.tracks()[0].arcs.front()};
@@ -155,7 +158,7 @@ int main() {
     burn[1].impulse_at_start = true;
     const auto transition = minima(knot.edges(), burn, knot.tracks()[1].arcs, request, 1);
     CHECK(transition.events.size() == 1 && !transition.events.front().pc &&
-          transition.events.front().pc_reason == "trajectory_transition");
+          transition.events.front().pc_reason == pair_screen::Reason::trajectory_transition);
     request.sphere.radius_m = 29.;
     CHECK(minima(knot, request).pruned == 2 && minima(knot, request).events.empty());
     request.sphere.radius_m = 200.;
@@ -177,11 +180,11 @@ int main() {
     CHECK(cusp.events.size() == 1 && cusp.events.front().tca == at(5) && !cusp.events.front().pc);
     const auto plateau = minima(path({{0, 1, 0}, {10, 1, 0}}), request);
     CHECK(plateau.events.empty() && plateau.gaps.size() == 1 &&
-          plateau.gaps[0].reason == "plateau");
+          plateau.gaps[0].reason == pair_screen::Reason::plateau);
     const auto gap =
         minima(path({{0, -2, 1}, {4, 2, 1}, {10, 8, 1}}, tr::Profile::cubic, false, 5s), request);
-    CHECK(gap.gaps.size() == 1 && gap.gaps.front().reason == "spacing_limit");
+    CHECK(gap.gaps.size() == 1 && gap.gaps.front().reason == pair_screen::Reason::spacing_limit);
     CHECK(gap.events.size() == 1 && gap.events[0].tca == at(2) && !gap.events[0].pc &&
-          gap.events[0].pc_reason == "missing_covariance");
+          gap.events[0].pc_reason == pair_screen::Reason::missing_covariance);
     return finish();
 }

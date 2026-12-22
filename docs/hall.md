@@ -13,7 +13,7 @@ include several peaks. Both report an expected count, which can exceed one.
 For an entry count along supplied trajectories, use
 [ephemeris integration](ephemeris_pc.md).
 
-Link `conjkit::hall` and include [hall.hpp](../probability/include/conjkit/hall.hpp).
+Link `conjkit::probability` and include [hall.hpp](../probability/include/conjkit/hall.hpp).
 Supply SI states at one epoch near conjunction. Rotate both position and
 velocity into a common inertial frame. Order Cartesian covariance as
 \(x,y,z,v_x,v_y,v_z\). Cross covariance uses primary rows and secondary

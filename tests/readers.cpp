@@ -7,6 +7,8 @@
 #include <conjkit/io/readers.hpp>
 
 #include <chrono>
+#include <clocale>
+#include <cstddef>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -151,6 +153,32 @@ void ocm(const char* path) {
 }
 } // namespace
 
+/// @brief Require the same decoded numbers whatever the process locale writes as a decimal mark.
+/// @param path Bundled OCM with three states and RSW position covariance.
+void decimal_mark(const char* path) {
+    std::ifstream in(path, std::ios::binary);
+    const std::string bytes{std::istreambuf_iterator<char>{in}, {}};
+    const auto expected = io::parse_ocm_kvn(bytes, table);
+    CHECK(expected.has_value());
+    // A host application may select a locale whose decimal mark is a comma. Skip the
+    // comparison only where no such locale is installed.
+    const char* selected = nullptr;
+    for (const char* name : {"de_DE.UTF-8", "de_DE", "fr_FR.UTF-8", "fr_FR"})
+        if (!selected && std::setlocale(LC_NUMERIC, name)) selected = name;
+    if (!selected) return;
+    const auto decoded = io::parse_ocm_kvn(bytes, table);
+    std::setlocale(LC_NUMERIC, "C");
+    CHECK(decoded && expected &&
+          decoded->trajectory.segments.front().samples.size() ==
+              expected->trajectory.segments.front().samples.size());
+    if (!decoded || !expected) return;
+    const auto& a = decoded->trajectory.segments.front().samples;
+    const auto& b = expected->trajectory.segments.front().samples;
+    for (std::size_t i = 0; i < a.size() && i < b.size(); ++i)
+        CHECK(a[i].state.position_m == b[i].state.position_m &&
+              a[i].state.velocity_mps == b[i].state.velocity_mps);
+}
+
 /// @brief Run the reader checks against the bundled orbit message.
 /// @param argc Two arguments including the program.
 /// @param argv Program name and the bundled OCM path.
@@ -160,5 +188,6 @@ int main(int argc, char** argv) {
     epochs();
     csv();
     ocm(argv[1]);
+    decimal_mark(argv[1]);
     return finish();
 }

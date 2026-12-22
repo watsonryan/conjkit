@@ -3,7 +3,7 @@
  * @brief Independent analytic checks of epoch, state and covariance transport.
  * @author Watson
  */
-#include "../../tests/reporting/fail_fast.hpp"
+#include "reporting/fail_fast.hpp"
 #include <conjkit/geometry.hpp>
 #include <conjkit/io/transport.hpp>
 #include <cmath>

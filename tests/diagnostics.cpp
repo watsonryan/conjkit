@@ -18,7 +18,7 @@ int main() {
     Object b = a;
     b.state.position_m[0] += 4.;
     b.state.velocity_mps[2] = 3.;
-    const auto run = [&] { return diagnostics::circle(a, b, Independent{}, {.1, 1.}, 1.); };
+    const auto run = [&] { return diagnostics::circle(a, b, Independent{}, {.1, 1.}, {1.}); };
     auto info = run();
     CHECK(info);
     if (!info) return finish();
@@ -37,20 +37,20 @@ int main() {
     for (unsigned j = 0; j < 3; ++j)
         CHECK(std::abs(info->rtn_sigma_m[j] - std::sqrt(2. * c[j][j])) < 1.e-13);
     const auto cross = CrossCovariance{{{{.25, 0., 0.}, {0., .25, 0.}, {0., 0., .25}}}};
-    const auto dependent = diagnostics::circle(a, b, cross, {.1, 1.}, 1.);
+    const auto dependent = diagnostics::circle(a, b, cross, {.1, 1.}, {1.});
     CHECK(dependent && std::abs(dependent->combined_condition - 17.) < 1.e-12);
     CHECK(dependent && std::abs(dependent->rtn_sigma_m[0] - std::sqrt(4.5)) < 1.e-13);
     // An exact zero transverse variance survives as a zero RTN sigma. Only
     // the integrated plane uses a variance floor. A singular matrix has infinite condition.
     auto first = a, second = b;
     first.covariance_m2 = second.covariance_m2 = {{{.5, 0., 0.}, {}, {0., 0., 1.}}};
-    const auto clipped = diagnostics::circle(first, second, Independent{}, {.1, 1.}, 1.);
+    const auto clipped = diagnostics::circle(first, second, Independent{}, {.1, 1.}, {1.});
     CHECK(clipped && clipped->principal.covariance.audit.remediated &&
           clipped->principal.estimate.sigma_m[1] == 1.e-4 && clipped->rtn_sigma_m[1] == 0.);
     CHECK(clipped && std::isinf(clipped->primary_condition) &&
           std::isinf(clipped->secondary_condition) && std::isinf(clipped->combined_condition) &&
           std::isinf(clipped->projected_condition));
-    CHECK(!diagnostics::circle(first, second, Independent{}, {.1, 1.}, 1.,
+    CHECK(!diagnostics::circle(first, second, Independent{}, {.1, 1.}, {1.},
                                {.covariance_policy = pc::CovariancePolicy::strict}));
     a.basis = Basis::rtn;
     b.state.position_m[0] -= 4.;
@@ -65,7 +65,7 @@ int main() {
     b.state.velocity_mps = {};
     info = run();
     CHECK(info && !info->phase_deg);
-    CHECK(!diagnostics::circle(a, b, Independent{}, {.1, 1.}, 0.));
+    CHECK(!diagnostics::circle(a, b, Independent{}, {.1, 1.}, {0.}));
     b.covariance_m2[2][2] = -1;
     CHECK(!run());
     return finish();

@@ -4,7 +4,9 @@
  * @author Watson
  */
 #include <conjkit/io/transport.hpp>
-#include "../../core/state_covariance.hpp"
+#include <conjkit/errors.hpp>
+#include "core/numerics/state_covariance.hpp"
+#include "core/numerics/vec3.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -43,32 +45,10 @@ bool valid_table(OffsetTable table) noexcept {
     return true;
 }
 
-/**
- * @brief Test finite components.
- * @param v Three values in the same units.
- * @return True if every entry is finite.
- */
-bool finite(const Vector& v) noexcept {
-    return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
-}
-/**
- * @brief Compute a three-dimensional inner product.
- * @param a First vector.
- * @param b Second vector.
- * @return Scalar in product units.
- */
-double dot(const Vector& a, const Vector& b) noexcept {
-    return std::fma(a[0], b[0], std::fma(a[1], b[1], a[2] * b[2]));
-}
-/**
- * @brief Compute a right-handed cross product.
- * @param a First vector.
- * @param b Second vector.
- * @return Perpendicular vector in product units.
- */
-Vector cross(const Vector& a, const Vector& b) noexcept {
-    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-}
+using numerics::cross;
+using numerics::dot;
+using numerics::finite;
+
 /**
  * @brief Check Cartesian axes recognized for explicit transformations.
  * @param frame Source or destination frame.
@@ -114,7 +94,7 @@ Prepared<void> orientation(const Rotation& t, OffsetTable table) noexcept {
     if (!t.earth) return std::unexpected(E::invalid_eop);
     auto e = *t.earth;
     auto epoch = resolve(e.utc, table, e.offset);
-    if (!epoch) return std::unexpected(epoch.error());
+    if (!epoch) return error_of(epoch);
     if (*epoch != t.epoch || !(std::abs(e.ut1_minus_utc_s) <= 1) || !(std::abs(e.xp_rad) <= 1e-4) ||
         !(std::abs(e.yp_rad) <= 1e-4) || !(std::abs(e.excess_lod_s) <= 0.1))
         return std::unexpected(E::invalid_eop);
@@ -143,8 +123,8 @@ Prepared<void> orientation(const Rotation& t, OffsetTable table) noexcept {
  * @param fault Shape, conditioning or range failure.
  * @return Corresponding preparation error.
  */
-E transport_error(encounter::detail::CovarianceFault fault) noexcept {
-    using enum encounter::detail::CovarianceFault;
+E transport_error(numerics::CovarianceFault fault) noexcept {
+    using enum numerics::CovarianceFault;
     return fault == invalid ? E::invalid_covariance
            : fault == range ? E::range
                             : E::ill_conditioned;
@@ -157,7 +137,7 @@ E transport_error(encounter::detail::CovarianceFault fault) noexcept {
  * @return Success or a shape, range or conditioning error.
  */
 Prepared<void> check_covariance(const Matrix6& p, bool allow_deterministic = false) noexcept {
-    if (const auto fault = encounter::detail::covariance_fault(p, allow_deterministic))
+    if (const auto fault = numerics::covariance_fault(p, allow_deterministic))
         return std::unexpected(transport_error(*fault));
     return {};
 }
@@ -171,7 +151,7 @@ Prepared<void> check_covariance(const Matrix6& p, bool allow_deterministic = fal
  */
 Prepared<Matrix6> transform_covariance(const Matrix6& p, const Matrix3& r,
                                        const Matrix3& rate) noexcept {
-    if (auto ok = check_covariance(p); !ok) return std::unexpected(ok.error());
+    if (auto ok = check_covariance(p); !ok) return error_of(ok);
     Matrix6 j{}, left{}, out{};
     for (int i = 0; i < 3; ++i)
         for (int k = 0; k < 3; ++k) {
@@ -190,7 +170,7 @@ Prepared<Matrix6> transform_covariance(const Matrix6& p, const Matrix3& r,
             if (!std::isfinite(x) || (i == k && x == 0)) return std::unexpected(E::range);
             out[k][i] = out[i][k] = x;
         }
-    if (auto ok = check_covariance(out); !ok) return std::unexpected(ok.error());
+    if (auto ok = check_covariance(out); !ok) return error_of(ok);
     return out;
 }
 
@@ -220,7 +200,7 @@ Prepared<Cartesian> transport(const Cartesian& input, const Rotation& t,
     if (input.epoch != t.epoch) return std::unexpected(E::invalid_epoch);
     if (!valid_rotation(t)) return std::unexpected(E::invalid_rotation);
     if (!inertial(t.from) || !inertial(t.to) || t.earth) {
-        if (auto ok = orientation(t, table); !ok) return std::unexpected(ok.error());
+        if (auto ok = orientation(t, table); !ok) return error_of(ok);
     }
     const auto& s = input.state;
     if (!finite(s.position_m) || !finite(s.velocity_m_s)) return std::unexpected(E::invalid_state);
@@ -233,7 +213,7 @@ Prepared<Cartesian> transport(const Cartesian& input, const Rotation& t,
         return std::unexpected(E::range);
     if (input.covariance) {
         auto matrix = transform_covariance(*input.covariance, t.r, t.rate);
-        if (!matrix) return std::unexpected(matrix.error());
+        if (!matrix) return error_of(matrix);
         output.covariance = *matrix;
     }
     return output;
@@ -245,7 +225,7 @@ Prepared<Cartesian> inertial_cartesian(const CdmObject& object, Instant epoch,
     const auto& [r, v] = object.state;
     if (!finite(r) || !finite(v) || r == Vector{} || v == Vector{})
         return std::unexpected(E::invalid_state);
-    using namespace encounter::detail;
+    using namespace numerics;
     const auto basis = frozen_rotation(r, v, FrozenFrame::rsw);
     if (!basis) return std::unexpected(E::ill_conditioned);
     Cartesian result{object.frame, epoch, object.state, {}};

@@ -10,7 +10,7 @@
 possible extrema and gaps for one ordered pair. A visit may include
 multiple encounters when uncertainty or work limits prevent separation.
 
-Link `conjkit::schedule` and include `<conjkit/schedule.hpp>`.
+Link `conjkit::screening` and include `<conjkit/schedule.hpp>`.
 Supply one more TAI grid instant than there are input slabs. Split the grid
 at burns, invalid spans, product changes, model changes and discontinuities.
 Each slab is closed on both sides and has its own relative motion and shape.

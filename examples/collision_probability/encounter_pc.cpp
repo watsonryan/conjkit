@@ -31,7 +31,7 @@ int main() {
     constexpr double radius_m = 1.;
     const auto geometry = encounter::prepare(a, b, independent, limits);
     if (!geometry) return 1;
-    const auto result = pc::disk(geometry->plane, radius_m);
+    const auto result = pc::disk(geometry->plane, HardBodyRadius{radius_m});
     if (!result) return 2;
     std::cout << std::setprecision(17) << "Pc = " << result->probability << '\n';
     // The exact principal means are 40000 and 5 m. The variances are 2^30+2 and 5 m².

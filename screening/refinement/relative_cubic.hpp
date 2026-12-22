@@ -6,7 +6,7 @@
 #pragma once
 
 #include <conjkit/index.hpp>
-#include "../../core/relative_roundoff.hpp"
+#include "core/numerics/relative_roundoff.hpp"
 #include <algorithm>
 
 namespace conjkit::index::detail {
@@ -49,7 +49,8 @@ inline schedule::Slab relative(const std::optional<Cubic>& a, const std::optiona
     const auto& first = a->error;
     const auto& second = b->error;
     motion.error.position_m = plus(plus(first.position_m, second.position_m), loss);
-    if ((first.derivative_m || !first.position_m) && (second.derivative_m || !second.position_m)) {
+    if ((first.derivative_m || first.position_m == 0.) &&
+        (second.derivative_m || second.position_m == 0.)) {
         // Relative derivative controls are three times adjacent control differences.
         const double bound =
             plus(first.derivative_m.value_or(0.), second.derivative_m.value_or(0.));

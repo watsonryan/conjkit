@@ -67,19 +67,20 @@ Outcome evaluate(pc::Plane plane, double radius, double k, const Outcome& nomina
         *entry *= k;
         if (!std::isnormal(*entry)) return std::unexpected(pc::Error::numerical_range);
     }
-    return pc::disk(plane, radius);
+    return pc::disk(plane, HardBodyRadius{radius});
 }
 } // namespace
 
-std::expected<Study, Error> sweep(pc::Plane plane, double radius_m,
+std::expected<Study, Error> sweep(pc::Plane plane, HardBodyRadius radius,
                                   std::span<const double> multipliers,
                                   std::span<Sample> output) noexcept {
+    const double radius_m = radius.meters;
     if (multipliers.empty()) return std::unexpected(Error::empty_request);
     if (output.size() < multipliers.size()) return std::unexpected(Error::insufficient_storage);
     if (!supported()) return std::unexpected(Error::unsupported_environment);
 
     Study study{};
-    study.nominal = pc::disk(plane, radius_m);
+    study.nominal = pc::disk(plane, radius);
     bool sampled_smaller = false;
     for (double k : multipliers) {
         const auto i = study.used++;
@@ -102,7 +103,8 @@ std::expected<Study, Error> sweep(pc::Plane plane, double radius_m,
     return study;
 }
 
-std::expected<Bound, Error> global_bound(pc::Plane plane, double radius_m) noexcept {
+std::expected<Bound, Error> global_bound(pc::Plane plane, HardBodyRadius radius) noexcept {
+    const double radius_m = radius.meters;
     if (!supported()) return std::unexpected(Error::unsupported_environment);
     const auto [x, y] = plane.mean_m;
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(plane.xx_m2) ||
@@ -126,15 +128,15 @@ std::expected<Bound, Error> global_bound(pc::Plane plane, double radius_m) noexc
     if (scale == 0.) return Bound{1., BoundSource::unit};
     const double side = down(std::min(std::abs(x), std::abs(y)) / scale);
     const double distance = std::max(1., down(std::sqrt(down(1. + down(side * side)))));
-    const double radius = radius_m == scale ? 1. : up(radius_m / scale);
-    if (distance < radius) return Bound{1., BoundSource::unit};
+    const double scaled_radius = radius_m == scale ? 1. : up(radius_m / scale);
+    if (distance < scaled_radius) return Bound{1., BoundSource::unit};
 
     // The disk lies in a half-space through the mean. A density envelope
     // can improve on 1/2 for larger offsets.
     constexpr Bound half{.5, BoundSource::half_space};
-    const double gap = down(distance - radius);
+    const double gap = down(distance - scaled_radius);
     if (gap == 0.) return half;
-    const double ratio = up(radius / gap);
+    const double ratio = up(scaled_radius / gap);
     const double upper = up(up(up(ratio * ratio) * lambda) / down(e_lower * root_det));
     if (upper >= .5) return half;
     return Bound{upper, BoundSource::density};

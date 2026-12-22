@@ -6,7 +6,7 @@
 #pragma once
 #include "ephemeris_support.hpp"
 #include "hall_orbit.hpp"
-#include "../../core/symmetric_eigen.hpp"
+#include "core/numerics/symmetric_eigen.hpp"
 #include <numeric>
 
 /// @brief Internal orbital model for the complete ephemeris evaluator.
@@ -161,7 +161,7 @@ inline std::expected<Anchor, rates::Error> anchor(Track track, std::size_t index
     if (options.orbital->conditioning == rates::Conditioning::cara) {
         // The raw matrix has passed the independent PSD check. Factor it
         // before transport so rank deficiency is preserved at later epochs.
-        const auto spectrum = encounter::detail::symmetric_eigen(a.covariance);
+        const auto spectrum = numerics::symmetric_eigen(a.covariance);
         if (!spectrum || spectrum->values.front() < 0.)
             return std::unexpected(rates::Error::covariance);
         auto& root = a.root.emplace();

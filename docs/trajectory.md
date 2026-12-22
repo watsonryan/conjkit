@@ -61,16 +61,22 @@ Pass [`MotionBounds`](../core/include/conjkit/motion.hpp) when the source
 has uniform error bounds. The screening API still accepts the same type
 as `schedule::ErrorBounds`.
 
-- For a [campaign](study.md), call `study::Product::from_native(metadata, path, &issue)`
-  or `study::Product::from_oem(metadata, message, &issue)`. Each product
+- For a [campaign](study.md), call `study::Product::from_native(metadata, path)`
+  or `study::Product::from_oem(metadata, message)`. Each product
   owns one source. Check the result before adding it to the catalog.
   A native creation time, if present, must agree with the archive.
   The [transfer example](../examples/trajectory_comparison/trajectory_comparison.cpp)
   constructs `ProductMetadata` and compares complete source revisions.
+  A product keeps the record its factory checked. Read it with
+  `product.metadata()` or one field as `product->revision`. To change
+  it, call `product.rebind(edited)`, which runs the same checks and
+  returns a new product.
   Preparation checks metadata again against the common cutoff.
-  The optional `study::PreparationIssue` identifies the field, reason
-  and, when available, object ID and TAI epoch. Use `study::error_name`
-  for a printable identifier.
+  A factory or `study::prepare` that rejects its input returns a
+  `study::PreparationIssue` as the error. It gives the reason, the field
+  and, when available, the object ID and TAI epoch. Compare it with a
+  `study::Error` to test the reason alone, and print the reason with
+  `study::error_name(issue.reason)`.
 - For [time tiles](orbital_fleet.md#stream-sparse-catalogs), set
   `tiles::Plan::native`. Native tracks follow OEM tracks in the roster.
   Use `inventory.overlay({}, replacements)` for a native revision.
@@ -78,7 +84,7 @@ as `schedule::ErrorBounds`.
 
 ## OEM and mixed inputs
 
-Link `conjkit::oem_trajectory` and include
+Link `conjkit::io` and include
 [`<conjkit/io/trajectory.hpp>`](../io/include/conjkit/io/trajectory.hpp).
 The adapter converts UTC labels to TAI and records whether the decoded
 product agrees with its archived bytes. The OEM overload of
@@ -93,7 +99,7 @@ and the longest acceptable original sample interval.
 ```cpp
 #include <conjkit/io/trajectory.hpp>
 
-std::expected<conjkit::trajectory::Ledger, conjkit::trajectory::Error>
+std::expected<conjkit::trajectory::Ledger, conjkit::trajectory::Issue>
 prepare_pair(const conjkit::io::Oem& primary, const conjkit::io::Oem& secondary,
              conjkit::io::OffsetTable table, conjkit::Instant start,
              conjkit::Instant stop) {
@@ -110,6 +116,10 @@ illustrative. Both archive and provider IDs must be distinct, with archive
 IDs and revisions positive. Both source types borrow their products and
 boundary lists for normalization. A successful `Ledger` owns its contents.
 Its read-only views expire when their owner moves or is replaced.
+A failed call returns a `trajectory::Issue`: the reason, the archive ID of
+the source at fault when one is implicated and, for a rejected join, the
+boundary epoch with the size of the break and its allowance. Compare it
+with a `trajectory::Error` to test the reason alone.
 
 ## Time and support
 

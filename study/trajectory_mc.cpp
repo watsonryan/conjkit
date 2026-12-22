@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/trajectory_mc.hpp>
+#include <conjkit/errors.hpp>
 #include <conjkit/pair_screen.hpp>
 
 #include <algorithm>
@@ -107,13 +108,12 @@ std::expected<Source, Error> gaussian(const trajectory::Ledger& nominal, std::ve
     std::array<std::uint64_t, 2> ids;
     for (std::size_t role = 0; role < 2; ++role) {
         auto body = prepare(nominal.tracks()[role], modes, role);
-        if (!body) return std::unexpected(body.error());
+        if (!body) return error_of(body);
         base[role] = std::move(*body);
         ids[role] = nominal.tracks()[role].id;
     }
     auto request = nominal.request();
     request.expected_identity.reset();
-    request.issue = nullptr;
     const auto bounds = digest::sha256("joint-gaussian-interpolant/v1");
     return [base = std::move(base), modes = std::move(modes), ids, request,
             bounds](const Draw& draw) -> std::expected<tr::Ledger, Error> {
@@ -142,7 +142,7 @@ std::expected<Result, Error> run(const Plan& plan, const Source& source) {
     request.sphere.radius_m = radius;
     const auto classify = [&](const Draw& draw) -> std::expected<bool, Error> {
         auto pair = source(draw);
-        if (!pair) return std::unexpected(pair.error());
+        if (!pair) return error_of(pair);
         if (pair->tracks().size() != 2) return std::unexpected(Error::incompatible_draw);
         const auto& r = pair->request();
         const std::array current{pair->tracks()[0].id, pair->tracks()[1].id};
@@ -194,9 +194,9 @@ std::expected<Refinement, Error> refine(const Plan& plan, const Source& baseline
     if (!refined) return std::unexpected(Error::invalid_plan);
     Refinement report{};
     auto a = run(plan, baseline);
-    if (!a) return std::unexpected(a.error());
+    if (!a) return error_of(a);
     auto b = run(plan, refined);
-    if (!b) return std::unexpected(b.error());
+    if (!b) return error_of(b);
     if (a->window && b->window &&
         (a->ids != b->ids || a->frame != b->frame ||
          a->window->earliest() != b->window->earliest() ||

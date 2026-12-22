@@ -5,6 +5,7 @@
  */
 #pragma once
 #include "pair_stencil.hpp"
+#include "reasons.hpp"
 #include <conjkit/pair_screen.hpp>
 #include <conjkit/encounter.hpp>
 #include <conjkit/methods.hpp>
@@ -28,15 +29,15 @@ inline bool accepts_semidefinite(const Request& request) noexcept {
 /// @param[in,out] body Object with inertial basis and axes already set.
 /// @param[out] output Optional Cartesian covariance with the dimensions supported at this time.
 /// @param semidefinite Allow exact zero pivots before the named method's projection.
-/// @return A diagnostic on failure or an empty string on success.
-inline std::string_view covariance(std::uint64_t id, const trajectory::Arc& arc, double offset_ns,
-                                   encounter::Object& body, CartesianCovariance* output = nullptr,
-                                   bool semidefinite = false) {
+/// @return The cause of a failure, or Reason::none on success.
+inline Reason covariance(std::uint64_t id, const trajectory::Arc& arc, double offset_ns,
+                         encounter::Object& body, CartesianCovariance* output = nullptr,
+                         bool semidefinite = false) {
     if (arc.covariance_status != trajectory::Status::available)
-        return status_reason(arc.covariance_status);
+        return reason(arc.covariance_status);
     const auto& cov = arc.covariance;
     const auto begin = delta_ns(body.epoch, cov.begin), end = delta_ns(body.epoch, cov.end);
-    if (offset_ns < begin || offset_ns > end) return "outside_window";
+    if (offset_ns < begin || offset_ns > end) return Reason::outside_window;
     const auto& [a, b] = cov.samples;
     const std::array full{std::get_if<Covariance6>(&a), std::get_if<Covariance6>(&b)};
     const std::array positions{position_block(a), position_block(b)};
@@ -45,13 +46,13 @@ inline std::string_view covariance(std::uint64_t id, const trajectory::Arc& arc,
         // A positive position block alone cannot establish validity of a supplied 6×6 matrix.
         if (full[i] &&
             !trajectory::assess_transition(id, identity, *full[i], *full[i]).compatible())
-            return "invalid_covariance";
+            return Reason::invalid_covariance;
         body.covariance_m2 = positions[i];
-        if (!encounter::inertial_covariance(body, semidefinite)) return "invalid_covariance";
+        if (!encounter::inertial_covariance(body, semidefinite)) return Reason::invalid_covariance;
     }
     const auto time = Wide{delta_ns(cov.begin, body.epoch)} + offset_ns;
     const double u = (time / static_cast<double>(elapsed(cov.begin, cov.end))).hi;
-    if (!(u >= 0. && u <= 1.)) return "outside_window";
+    if (!(u >= 0. && u <= 1.)) return Reason::outside_window;
     const auto interpolate = [u](auto left, const auto& right) {
         for (unsigned i = 0; i < left.size(); ++i)
             for (unsigned j = 0; j < left.size(); ++j)
@@ -68,7 +69,7 @@ inline std::string_view covariance(std::uint64_t id, const trajectory::Arc& arc,
         else
             *output = body.covariance_m2;
     }
-    return {};
+    return Reason::none;
 }
 
 /// @brief Preserve each estimator's outcome independently of the other results.
@@ -76,23 +77,14 @@ inline std::string_view covariance(std::uint64_t id, const trajectory::Arc& arc,
 /// @param[out] pc_value Destination for a successful probability.
 /// @param[out] audit Covariance used by the selected integration method.
 /// @param[out] details Optional comparison row for numerical diagnostics.
-/// @return An empty string or the reason the calculation did not produce an estimate.
-inline std::string_view extract(const methods::Record& row,
-                                std::optional<CollisionProbability>& pc_value,
-                                std::optional<pc::CovarianceAudit>& audit,
-                                Estimate* details = nullptr) {
+/// @return Reason::none, or why the calculation did not produce an estimate.
+inline Reason extract(const methods::Record& row, std::optional<CollisionProbability>& pc_value,
+                      std::optional<pc::CovarianceAudit>& audit, Estimate* details = nullptr) {
     if (!row.outcome) {
         const auto& error = row.outcome.error();
-        if (const auto* e = std::get_if<pc::Error>(&error))
-            return pc::error_name(*e).substr(std::string_view{"pc."}.size());
-        if (const auto* e = std::get_if<pc::FosterError>(&error)) {
-            static constexpr std::string_view names[]{"invalid_input", "undefined_axis",
-                                                      "covariance", "numerical_range",
-                                                      "no_convergence"};
-            static_assert(std::size(names) == unsigned(pc::FosterError::no_convergence) + 1);
-            return names[unsigned(*e)];
-        }
-        return "invalid_method";
+        if (const auto* e = std::get_if<pc::Error>(&error)) return reason(*e);
+        if (const auto* e = std::get_if<pc::FosterError>(&error)) return reason(*e);
+        return Reason::invalid_method;
     }
     const auto record = [&](const auto& value, bool fallback) {
         pc_value = CollisionProbability{value.probability};
@@ -117,7 +109,7 @@ inline std::string_view extract(const methods::Record& row,
                 record(value.estimate, value.fallback);
         },
         *row.outcome);
-    return pc_value ? "" : "invalid_method";
+    return pc_value ? Reason::none : Reason::invalid_method;
 }
 
 /// @brief Evaluate the requested disk estimators on one validated encounter plane.
@@ -125,12 +117,12 @@ inline std::string_view extract(const methods::Record& row,
 /// @param radius Combined radius of both objects in meters.
 /// @param request One method or the ordered comparison list.
 /// @param[in,out] visit Storage with one row per selected comparison method.
-/// @return Empty on success or a single-estimator failure code.
-inline std::string_view integrate(const pc::Plane& plane, double radius, const Request& request,
-                                  Visit& visit) {
+/// @return Reason::none on success, or the failure of the single estimator.
+inline Reason integrate(const pc::Plane& plane, double radius, const Request& request,
+                        Visit& visit) {
     const std::span<const Method> selected =
         request.method ? std::span{&*request.method, 1} : std::span{request.methods};
-    if (selected.empty()) return {};
+    if (selected.empty()) return Reason::none;
     std::array<methods::Request, all_methods.size()> plan{};
     std::array<methods::Record, all_methods.size()> rows{};
     for (std::size_t i = 0; i < selected.size(); ++i) {
@@ -150,15 +142,15 @@ inline std::string_view integrate(const pc::Plane& plane, double radius, const R
             break;
         }
     }
-    if (!methods::evaluate(plane, radius, std::span{plan}.first(selected.size()),
+    if (!methods::evaluate(plane, HardBodyRadius{radius}, std::span{plan}.first(selected.size()),
                            {selected.size(), 0}, rows))
-        return "invalid_method";
+        return Reason::invalid_method;
     if (request.method) return extract(rows[0], visit.pc, visit.covariance);
     for (std::size_t i = 0; i < selected.size(); ++i) {
         auto& estimate = visit.estimates[i];
         estimate.reason = extract(rows[i], estimate.pc, estimate.covariance, &estimate);
     }
-    return {};
+    return Reason::none;
 }
 
 } // namespace conjkit::pair_screen::detail

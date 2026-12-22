@@ -4,7 +4,8 @@
  * @author Watson
  */
 #include <conjkit/elrod.hpp>
-#include "../../core/encounter_arithmetic.hpp"
+#include <conjkit/errors.hpp>
+#include "core/numerics/compensated.hpp"
 #include "normal_interval.hpp"
 #include <algorithm>
 #include <cmath>
@@ -12,7 +13,7 @@
 
 namespace conjkit::pc {
 namespace {
-using encounter::detail::Wide;
+using numerics::Wide;
 
 /// @brief Cholesky entries and miss geometry expressed in standard deviations.
 struct Conditional {
@@ -31,7 +32,8 @@ double integrate(Conditional g, unsigned n) noexcept {
     double total = 0., compensation = 0.;
     for (unsigned i = 1; i <= n / 2; ++i) {
         // Use the angle from the center to resolve nodes near the narrow marginal peak.
-        const double theta = (n / 2 - i + .5) * step;
+        // The node index counts whole steps from the center, so the quotient is an integer.
+        const double theta = (n / 2 - i + .5) * step; // NOLINT(bugprone-integer-division)
         const double side = std::cos(theta);
         const double z = g.transverse * std::sin(theta);
         if (z > normal::tail) continue;
@@ -58,7 +60,9 @@ Wide determinant(Plane p, double scale) noexcept {
 } // namespace
 
 /// @brief Form the reverse factor using the invariant determinant and refine the paired rule.
-std::expected<ElrodEstimate, Error> elrod(Plane p, double radius_m, ElrodOptions options) noexcept {
+std::expected<ElrodEstimate, Error> elrod(Plane p, HardBodyRadius radius,
+                                          ElrodOptions options) noexcept {
+    const double radius_m = radius.meters;
     const auto [mx, my] = p.mean_m;
     const double floor = options.minimum_variance_m2;
     if (!std::isfinite(radius_m) || radius_m <= 0 || !std::isfinite(mx) || !std::isfinite(my) ||
@@ -66,15 +70,15 @@ std::expected<ElrodEstimate, Error> elrod(Plane p, double radius_m, ElrodOptions
         !options.valid())
         return std::unexpected(Error::invalid_input);
     const auto conditioned =
-        condition(p, radius_m, Conditioning::elrod, options.covariance_policy, floor);
-    if (!conditioned) return std::unexpected(conditioned.error());
+        condition(p, radius, Conditioning::elrod, options.covariance_policy, floor);
+    if (!conditioned) return error_of(conditioned);
     p = conditioned->plane;
     const double scale = std::scalbn(1., std::ilogb(std::max(p.xx_m2, p.yy_m2)));
     const auto det = determinant(p, scale);
     const double miss = std::hypot(mx, my);
     if (!std::isfinite(miss)) return std::unexpected(Error::numerical_range);
-    const auto direction = miss > 0 ? encounter::detail::normalized({mx, my, 0.}, miss)
-                                    : encounter::detail::Row<3>{1., 0., 0.};
+    const auto direction =
+        miss > 0 ? numerics::normalized({mx, my, 0.}, miss) : numerics::Row<3>{1., 0., 0.};
     const auto c = direction[0], s = direction[1];
     const Wide x = p.xx_m2 / scale, y = p.yy_m2 / scale, cross = p.xy_m2 / scale;
     const Wide across = s * s * x + c * c * y - 2. * s * c * cross;

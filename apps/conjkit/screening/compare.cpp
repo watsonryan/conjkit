@@ -10,6 +10,7 @@
 #include "screening/screen.hpp"
 #include "inputs/trajectory.hpp"
 #include "json.hpp"
+#include "remedy.hpp"
 #include <array>
 #include <filesystem>
 #include <iomanip>
@@ -97,22 +98,24 @@ void describe(std::ostream& out, const Screen& screen, bool requested, bool expl
         if (v.tca_offset_ns)
             out << "  " << timestamp(display_time(v), screen.inputs.relative);
         else
-            out << "  " << v.tca_reason;
+            out << "  " << reason_name(v.tca_reason);
         if (v.miss_m) out << "  miss " << *v.miss_m << " m";
         if (v.clearance_m) out << "  clearance " << *v.clearance_m << " m";
         if (v.pc)
             out << "  Pc " << v.pc->value;
         else if (requested)
-            out << "  Pc unavailable (" << v.pc_reason << ')';
-        if (explain && requested && !v.pc) out << "  " << advice(v.pc_reason);
-        if (explain && !v.tca_reason.empty()) out << "  " << advice(v.tca_reason);
+            out << "  Pc unavailable (" << reason_name(v.pc_reason) << ')';
+        if (explain && requested && !v.pc) out << "  " << advice(remedy_of(v.pc_reason));
+        if (explain && v.tca_reason != pair_screen::Reason::none)
+            out << "  " << advice(remedy_of(v.tca_reason));
     }
     for (const auto& g : r.gaps) {
-        out << "\n    " << g.reason << " [" << timestamp(g.begin, screen.inputs.relative) << ", "
+        out << "\n    " << reason_name(g.reason) << " ["
+            << timestamp(g.begin, screen.inputs.relative) << ", "
             << timestamp(g.end, screen.inputs.relative) << "]";
-        if (explain) out << "  " << advice(g.reason);
+        if (explain) out << "  " << advice(remedy_of(g.reason));
     }
-    if (explain && !screen.inputs.full) out << "\n    " << advice("window");
+    if (explain && !screen.inputs.full) out << "\n    " << advice(Remedy::coverage);
     out << '\n';
 }
 
@@ -137,13 +140,15 @@ void observe(Entry& entry, const Screen& s, bool requested) {
 IdentityDecision require_same_primary(const Product& nominal, const Product& proposed) {
     auto decision = compare_identity(nominal.identity, proposed.identity);
     if (decision.match == IdentityMatch::different)
-        fail(2, "nominal and proposed spacecraft differ by " + std::string(decision.basis) + " (" +
-                    nominal.id + " and " + proposed.id + ")");
+        fail(Exit::usage, "nominal and proposed spacecraft differ by " +
+                              std::string(decision.basis) + " (" + nominal.id + " and " +
+                              proposed.id + ")");
     if (decision.match == IdentityMatch::indeterminate) {
         if (nominal.identity.format != ProductFormat::csv &&
             proposed.identity.format != ProductFormat::csv)
-            fail(2, "cannot verify the same spacecraft for " + nominal.id + " and " + proposed.id +
-                        ". Supply a common catalog or international designator.");
+            fail(Exit::usage, "cannot verify the same spacecraft for " + nominal.id + " and " +
+                                  proposed.id +
+                                  ". Supply a common catalog or international designator.");
         decision.basis = "caller_assumed";
     }
     return decision;
@@ -165,10 +170,11 @@ void analyze(Entry& entry, Options o, Object file, const Product& a, const Produ
              const Catalog& catalog) {
     if (fs::equivalent(o.objects[0].ephemeris, file.ephemeris) ||
         (proposed && fs::equivalent(catalog.proposed->ephemeris, file.ephemeris)))
-        fail(2, "catalog contains a primary trajectory " + file.ephemeris.string());
+        fail(Exit::usage, "catalog contains a primary trajectory " + file.ephemeris.string());
     const auto b = read_product(file, file.ephemeris.stem().string());
     if (catalog.radii) {
-        if (!catalog.radii->contains(b.id)) fail(2, "missing radius for " + b.id);
+        if (!catalog.radii->contains(b.id))
+            fail(Exit::usage, "missing radius for " + b.id, Remedy::radii);
         file.radius_m = catalog.radii->at(b.id);
     }
     entry.file = file.ephemeris.filename().string();
@@ -216,7 +222,7 @@ void analyze(Entry& entry, Options o, Object file, const Product& a, const Produ
         csv << ',' << json::flag(covered) << ',';
         row["full_coverage"] = json::flag(covered);
     } catch (const Diagnostic& e) {
-        if (e.code != 4) fail(e.code, entry.file + " " + e.message);
+        if (e.code != Exit::incomplete) fail(e.code, entry.file + " " + e.message);
         row["error"] = q(e.message);
         row["nominal"] = "null";
         row["full_coverage"] = "false";
@@ -229,8 +235,8 @@ void analyze(Entry& entry, Options o, Object file, const Product& a, const Produ
             << std::string(columns.size() * (proposed ? 2 : 1), ',') << ",false,"
             << field(e.message);
         text << "indeterminate (" << e.message << ")\n";
-        if (o.explain) text << "    " << advice(e.message) << '\n';
-        if (o.explain) row["advice"] = q(advice(e.message));
+        if (o.explain) text << "    " << advice(e) << '\n';
+        if (o.explain) row["advice"] = q(advice(e));
     }
     row["complete"] = json::flag(entry.finished);
     if (details) entry.data = json::obj(row);

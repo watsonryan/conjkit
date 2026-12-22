@@ -10,7 +10,7 @@
 combined hard-body radius. Each request produces a result or an error in
 input order. Use [sequence](sequence.md) for conditional selection.
 
-Link `conjkit::methods` and include [methods.hpp](../probability/include/conjkit/methods.hpp).
+Link `conjkit::probability` and include [methods.hpp](../probability/include/conjkit/methods.hpp).
 Use an orthonormal plane, meters for the mean and radius, and square meters
 for the covariance. Choose the epoch and projection and verify that a short
 linear encounter model applies.
@@ -40,7 +40,7 @@ int main() {
         m::Request{m::Method::foster_circle},
         m::Request{m::Method::sample_disk, m::SampleSettings{7, 8192, .95}}};
     std::array<m::Record, requests.size()> rows{};
-    const auto run = m::evaluate(plane, 1.5, requests, {4, 8192}, rows);
+    const auto run = m::evaluate(plane, {1.5}, requests, {4, 8192}, rows);
     if (!run || run->used != 4 || run->succeeded != 3) return 1;
     if (rows[1].outcome) return 2;
     const auto* reason = std::get_if<m::Error>(&rows[1].outcome.error());
@@ -72,10 +72,12 @@ Regenerate the inventory after a registry change with
 `conjkit methods --markdown > docs/method_inventory.md`. The CLI regression
 compares `docs/method_inventory.md` byte for byte with the command output.
 
-`registry()` returns immutable entries in catalog order. Persist the exact
-case-sensitive name and revision together with settings, inputs, build and
-results. The numeric `Method` ID is local to the build. `find(name, revision)`
-distinguishes unknown names from revision mismatches.
+`methods::registry()` in [methods.hpp](../probability/include/conjkit/methods.hpp)
+lists the methods this build can execute, in published order. Each entry
+holds the identity and the dispatch contract and nothing else. Persist the
+exact case-sensitive name and revision together with settings, inputs, build
+and results. The numeric `Method` ID is local to the build.
+`find(name, revision)` distinguishes unknown names from revision mismatches.
 
 Use `describe(method)->contract(source)` after resolving the ID. The
 contract identifies source compatibility, quantity and row scope. For
@@ -84,12 +86,21 @@ for the full window. Projected methods produce one row per visit.
 `Entry::is_disk()` selects point estimates of circular disk mass. Two
 such estimates can still have different physical inputs or variance floors.
 
-`executable()` lists the methods this build can run, `references()` the
-pinned identities without a native implementation and `supporting(source)`
-the methods that accept one kind of study source. Each is a view over
-`registry()` in catalog order. `name(value)` gives the published name of
-a `Family`, `Input`, `OptionKind`, `Output`, `Workspace`, `Comparator`
-or `Adapter`. `conjkit methods --json` prints these names.
+`supporting(source)` is a view over `registry()` of the methods that accept
+one kind of study source.
+
+The published description of each method is in
+[catalog.hpp](../study/include/conjkit/catalog.hpp), a component of the
+study service. `catalog::descriptions()` has one entry per registered
+method in the same order, with the family, input kind, work storage,
+comparison, request type, settings, support, assumptions and work controls.
+`catalog::description(method)` looks one up. `catalog::references()` lists
+the pinned identities without a native implementation and
+`catalog::find_reference(name, revision)` resolves one.
+`catalog::name(value)` gives the published name of a `Family`, `Input`,
+`Workspace`, `Comparator`, `methods::OptionKind`, `methods::Output` or
+`methods::Adapter`. `conjkit methods --json` prints these names. No field
+of the catalog affects a calculation.
 
 `valid_plane_request(request)` checks the option type and numerical limits
 before execution. The native kernels use the same limits. Direct calls to
@@ -116,7 +127,7 @@ methods below run sequentially with fixed local storage.
 | Registered name | Request options | Evidence returned |
 | --- | --- | --- |
 | `conjkit.pc.disk` | Empty | [Disk mass](pc.md) and principal-coordinate diagnostics |
-| `conjkit.pc.principal_circle` | Optional `pc::PrincipalOptions` with positive mode | [Checked principal disk rule](pc.md) and fallback diagnostics |
+| `conjkit.pc.principal_circle` | Optional `pc::PrincipalOptions` with a disk mode | [Checked principal disk rule](pc.md) and fallback diagnostics |
 | `conjkit.pc.elrod` | Optional `pc::ElrodOptions` | [Paired disk quadrature](elrod.md) and reverse Cholesky factor |
 | `conjkit.pc.principal_equal_area_square` | Empty | Equal-area square in principal axes |
 | `conjkit.pc.principal_square` | Empty | [Circumscribed square mass](pc.md) in the covariance eigenbasis |
@@ -215,11 +226,13 @@ their corresponding adapters. The projected dispatcher returns
 
 ### Pinned reference identities
 
-These names resolve at the full [CARA revision](https://github.com/nasa/CARA_Analysis_Tools/tree/4d1d54e69f8c425084c6b9dba0ff76ed9201badd)
-`4d1d54e69f8c425084c6b9dba0ff76ed9201badd`. All have
-`Access::unavailable`. The projected interface returns
-`methods::Error::unsupported` and the specialized interface returns
-`adapters::Error::reference_only` for every reference. No reference code or data is needed.
+`catalog::references()` lists these names at the full [CARA revision](https://github.com/nasa/CARA_Analysis_Tools/tree/4d1d54e69f8c425084c6b9dba0ff76ed9201badd)
+`4d1d54e69f8c425084c6b9dba0ff76ed9201badd`, which is `catalog::cara_revision`.
+None is a `methods::Method`, so `methods::find` reports an unknown method
+and the projected interface cannot be asked for one. A study requests a
+reference through `study::Method::reference` and records one
+`reference_only` row. The specialized interface returns
+`adapters::Error::reference_only`. No reference code or data is needed.
 
 | Family | Registered reference names |
 | --- | --- |

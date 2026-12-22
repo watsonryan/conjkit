@@ -12,7 +12,7 @@ Each trajectory must already include its modeled maneuvers. A geometric
 comparison can identify changed visits, but it cannot determine whether
 a burn occurred.
 
-Include `<conjkit/orbital_rescreen.hpp>` and link `conjkit::orbital_rescreen`.
+Include `<conjkit/orbital_rescreen.hpp>` and link `conjkit::screening`.
 For piecewise linear inputs, use [linear re-screening](rescreen.md).
 
 ## Freeze the campaign

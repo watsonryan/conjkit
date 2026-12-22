@@ -10,7 +10,7 @@
 It retains every pair's history, including exclusions, visits and gaps.
 For sparse output, use [tiles](#stream-sparse-catalogs).
 
-Link `conjkit::orbital_fleet` and include `<conjkit/orbital_fleet.hpp>`.
+Link `conjkit::screening` and include `<conjkit/orbital_fleet.hpp>`.
 
 ## Prepare one immutable query
 
@@ -130,6 +130,10 @@ if (jobs) {
   Split varying size or attitude sweeps at interior source knots. Fixed
   profiles permit staggered epochs. `Inventory::overlay` accepts newer
   revisions for unchanged object IDs and shares unaffected indices.
+  A refused call returns a `tiles::Failure`: the `tiles::Error` of the
+  plan, the `trajectory::Issue` that names a rejected source, or the
+  `schedule::Error` of the scheduler, such as an unsupported
+  floating-point environment.
 * **Exclusion.** Reproduce each object's absolute Bernstein hull from
   frozen sources, including pre-clipping model error and rounding. Both
   hulls must be bounded over the tile. On at least one axis the upper

@@ -7,6 +7,7 @@
 
 #include <conjkit/geometry.hpp>
 #include <conjkit/covariance_policy.hpp>
+#include <conjkit/radius.hpp>
 
 #include <array>
 #include <cstddef>
@@ -247,22 +248,24 @@ struct Coverage {
 /// @brief Split at known provider changes and integrate supported pieces under one work budget.
 /// @param pieces Sorted nonoverlapping intervals and their one-sided rate providers.
 /// @param window Requested offsets relative to the same origin.
-/// @param radius_m Positive spherical radius.
+/// @param radius Positive spherical radius.
 /// @param options Shared call and node limits.
 /// @return Coverage with explicit omissions or a malformed-input error.
-[[nodiscard]] std::expected<Coverage, Error>
-integrate_supported(std::span<const Piece> pieces, Window window, double radius_m, Options options);
+[[nodiscard]] std::expected<Coverage, Error> integrate_supported(std::span<const Piece> pieces,
+                                                                 Window window,
+                                                                 HardBodyRadius radius,
+                                                                 Options options);
 
 /// @brief Integrate supplied pieces with separate independent bounds on excluded gaps.
 /// @param pieces Sorted nonoverlapping intervals at one common time origin.
 /// @param window Requested time offsets in seconds.
-/// @param radius_m Positive spherical radius.
+/// @param radius Positive spherical radius.
 /// @param options Shared call and node limits.
 /// @param omissions Sorted bounds, each matching a complete uncovered gap exactly.
 /// @return Separate supported integral and omission evidence, or a malformed-input error.
 [[nodiscard]] std::expected<Coverage, Error>
-integrate_supported(std::span<const Piece> pieces, Window window, double radius_m, Options options,
-                    std::span<const Omission> omissions);
+integrate_supported(std::span<const Piece> pieces, Window window, HardBodyRadius radius,
+                    Options options, std::span<const Omission> omissions);
 
 /**
  * @brief Validate the joint covariance and condition the velocity on position.
@@ -273,24 +276,25 @@ integrate_supported(std::span<const Piece> pieces, Window window, double radius_
 
 /// @brief Condition an orbital relative distribution for an ephemeris rate calculation.
 /// @param state Unmodified Cartesian Gaussian at this evaluation time.
-/// @param radius_m Combined hard-body radius in meters.
+/// @param radius Combined hard-body radius in meters.
 /// @param policy CARA position flooring and directional limits, or strict Gaussian validation.
 /// @param[in,out] diagnostics Position matrix decisions accumulated during this assessment.
 /// @return A conditional flow retaining the raw velocity residual or a validation fault.
-[[nodiscard]] std::expected<Flow, Error> condition_orbital(const Gaussian& state, double radius_m,
+[[nodiscard]] std::expected<Flow, Error> condition_orbital(const Gaussian& state,
+                                                           HardBodyRadius radius,
                                                            Conditioning policy,
                                                            Remediation& diagnostics) noexcept;
 
 /// @brief Evaluate a single ephemeris rate with the requested covariance policy.
 /// @param state Unmodified Cartesian Gaussian at this evaluation time.
-/// @param radius_m Combined hard-body radius in meters.
+/// @param radius Combined hard-body radius in meters.
 /// @param surface Angular integration limits.
 /// @param policy CARA position flooring and directional limits, or strict Gaussian validation.
 /// @param[in,out] diagnostics Position decisions and directional limits accumulated so far.
 /// @return Rate per second and angular diagnostics, or an explicit fault.
 [[nodiscard]] std::expected<Rate, Error> instantaneous_orbital(const Gaussian& state,
-                                                               double radius_m, Surface surface,
-                                                               Conditioning policy,
+                                                               HardBodyRadius radius,
+                                                               Surface surface, Conditioning policy,
                                                                Remediation& diagnostics) noexcept;
 
 /// @brief Propagate a ballistic joint Gaussian before conditioning the velocity.
@@ -317,46 +321,46 @@ integrate_supported(std::span<const Piece> pieces, Window window, double radius_
 /**
  * @brief Compute Gaussian inward flux through a sphere centered at zero separation.
  * @param state Relative distribution at one time.
- * @param radius_m Combined hard-body radius in meters.
+ * @param radius Combined hard-body radius in meters.
  * @param surface Angular refinement settings.
  * @return Rate and angular diagnostics or an explicit fault.
  */
-[[nodiscard]] std::expected<Rate, Error> instantaneous(Gaussian state, double radius_m,
+[[nodiscard]] std::expected<Rate, Error> instantaneous(Gaussian state, HardBodyRadius radius,
                                                        Surface surface = {}) noexcept;
 
 /**
  * @brief Eliminate time after a second-order expansion of the negative log position density.
  * @param arc Local relative Gaussian motion at epoch zero.
- * @param radius_m Combined hard-body radius in meters.
+ * @param radius Combined hard-body radius in meters.
  * @param surface Angular refinement settings.
  * @param probability Explicit additional interpretation of the count.
  * @return Approximate expected entries over all time and temporal moments or an explicit fault.
  */
 [[nodiscard]] std::expected<Approximation, Error>
-hall_2d(Arc arc, double radius_m, Surface surface = {},
+hall_2d(Arc arc, HardBodyRadius radius, Surface surface = {},
         Probability probability = Probability::count_only) noexcept;
 
 /**
  * @brief Integrate inward rates on a deterministic time-dependent Gaussian flow.
  * @param path Provider of conditional Gaussian states throughout the window.
  * @param window Ordered offsets in seconds.
- * @param radius_m Combined hard-body radius in meters.
+ * @param radius Combined hard-body radius in meters.
  * @param options Initial spacing, tolerances, work limits and probability interpretation.
  * @return Time history, estimated entries and peaks or a typed fault.
  * @pre The provider describes a consistent differentiable process and is deterministic.
  */
 [[nodiscard]] std::expected<History, Error> integrate(const Path& path, Window window,
-                                                      double radius_m, Options options);
+                                                      HardBodyRadius radius, Options options);
 
 /**
  * @brief Integrate a constant-acceleration mean with ballistic Gaussian state errors.
  * @param arc Local motion and joint covariance at epoch zero.
  * @param window Ordered offsets in seconds.
- * @param radius_m Combined hard-body radius in meters.
+ * @param radius Combined hard-body radius in meters.
  * @param options Initial spacing, tolerances, work limits and probability interpretation.
  * @return Time history, estimated entries and peaks or a typed fault.
  */
-[[nodiscard]] std::expected<History, Error> integrate(Arc arc, Window window, double radius_m,
+[[nodiscard]] std::expected<History, Error> integrate(Arc arc, Window window, HardBodyRadius radius,
                                                       Options options);
 
 /**

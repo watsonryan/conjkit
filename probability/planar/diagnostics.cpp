@@ -4,7 +4,9 @@
  * @author Watson
  */
 #include <conjkit/diagnostics.hpp>
-#include "../../core/encounter_arithmetic.hpp"
+#include <conjkit/errors.hpp>
+#include "core/numerics/compensated.hpp"
+#include "core/numerics/vec3.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -12,15 +14,11 @@
 
 namespace conjkit::diagnostics {
 namespace {
-using namespace encounter::detail;
+using namespace numerics;
 /// @brief Degrees per radian.
 constexpr double degrees = 180. / std::numbers::pi;
-/// @brief Euclidean norm of an inertial vector.
-/// @param v Three Cartesian components.
-/// @return Vector length.
-double length(const Vec3& v) noexcept {
-    return std::hypot(v[0], v[1], v[2]);
-}
+using numerics::norm;
+
 /// @brief Convert a binary64 vector to compensated components.
 /// @param v Three input components.
 /// @return Expanded vector.
@@ -89,13 +87,15 @@ void directions(Circle& out) noexcept {
 std::expected<Circle, Failure> circle(const encounter::Object& primary,
                                       const encounter::Object& secondary,
                                       const encounter::Dependence& model, encounter::Limits limits,
-                                      double radius_m, pc::PrincipalOptions options) noexcept {
-    if (options.mode < 1 || !options.valid()) return std::unexpected(pc::Error::invalid_input);
+                                      HardBodyRadius radius,
+                                      pc::PrincipalOptions options) noexcept {
+    const double radius_m = radius.meters;
+    if (!options.mode.disk() || !options.valid()) return std::unexpected(pc::Error::invalid_input);
     limits.allow_semidefinite = options.covariance_policy == pc::CovariancePolicy::cara;
     auto projected = encounter::prepare(primary, secondary, model, limits);
-    if (!projected) return std::unexpected(projected.error());
-    auto result = pc::principal_circle(projected->plane, radius_m, options);
-    if (!result) return std::unexpected(result.error());
+    if (!projected) return error_of(projected);
+    auto result = pc::principal_circle(projected->plane, radius, options);
+    if (!result) return error_of(result);
     Circle out{};
     out.geometry = *projected;
     out.principal = *result;
@@ -103,7 +103,7 @@ std::expected<Circle, Failure> circle(const encounter::Object& primary,
     directions(out);
     const auto& [r, v] = primary.state;
     const auto& u = secondary.state.velocity_mps;
-    const double nr = length(r), nv = length(v), nu = length(u);
+    const double nr = norm(r), nv = norm(v), nu = norm(u);
     if (!std::isnormal(nr) || !std::isnormal(nv))
         return std::unexpected(encounter::Error::undefined_rtn);
     const auto R = normalized(expanded(r), nr), V = normalized(expanded(v), nv);

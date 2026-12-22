@@ -54,7 +54,7 @@ void entries(double speed, double rho, double radius, double distance) {
     for (unsigned i = 0; i < 3; ++i)
         arc.epoch.position_m2[i][i] = 1. - rho;
     const double t = distance / speed;
-    const auto result = rates::integrate(arc, {-t, t}, radius,
+    const auto result = rates::integrate(arc, {-t, t}, {radius},
                                          {.max_step_s = t / 8,
                                           .relative_tolerance = 1.e-9,
                                           .absolute_tolerance = 0.,

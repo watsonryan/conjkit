@@ -214,15 +214,15 @@ class Xml {
             comments();
             if (leaf("OBJECT") != role) error("unexpected CDM object role");
             source_lines[delimiter] = line;
-            std::string names =
+            std::string metadata_keys =
                 " OBJECT_DESIGNATOR CATALOG_NAME OBJECT_NAME INTERNATIONAL_DESIGNATOR "
                 "OBJECT_TYPE EPHEMERIS_NAME COVARIANCE_METHOD MANEUVERABLE ORBIT_CENTER REF_FRAME ";
             if (extended)
-                names +=
+                metadata_keys +=
                     "OPERATOR_CONTACT_POSITION OPERATOR_ORGANIZATION OPERATOR_PHONE OPERATOR_EMAIL "
                     "GRAVITY_MODEL ATMOSPHERIC_MODEL N_BODY_PERTURBATIONS SOLAR_RAD_PRESSURE "
                     "EARTH_TIDES INTRACK_THRUST ";
-            fields("</metadata>", names);
+            fields("</metadata>", metadata_keys);
             expect("<data>");
             comments();
             if (extended && at("<odParameters>")) {

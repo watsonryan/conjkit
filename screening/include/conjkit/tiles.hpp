@@ -8,6 +8,8 @@
 #include <conjkit/io/trajectory.hpp>
 #include <memory>
 #include <functional>
+#include <string_view>
+#include <variant>
 
 /// @brief Host geometry only. Every pair still needs a separate risk assessment.
 namespace conjkit::tiles {
@@ -21,6 +23,35 @@ enum class Error {
     conflict,     ///< Retry or packet contents do not match replay.
     interrupted   ///< Cancellation before reconciliation.
 };
+
+/// @brief Name a tiles failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_plan:
+        return "invalid_plan";
+    case Error::invalid_tile:
+        return "invalid_tile";
+    case Error::budget:
+        return "budget";
+    case Error::stale:
+        return "stale";
+    case Error::missing:
+        return "missing";
+    case Error::conflict:
+        return "conflict";
+    case Error::interrupted:
+        return "interrupted";
+    }
+    return "unknown";
+}
+
+/// @brief A failure of the tiles, of the scheduler they run, or of a source they index.
+/// @details A scheduler failure is its own error, so an unsupported floating-point
+/// environment is not reported as an invalid plan. A rejected source is the issue that
+/// names it.
+using Failure = std::variant<Error, schedule::Error, trajectory::Issue>;
 
 /// @brief Borrow source stencils and supply the reporting grid independently of source knots.
 struct Plan {
@@ -118,28 +149,28 @@ class Inventory {
     /// @param replacements OEMs with matching object keys and newer revisions.
     /// @param native Native replacements with the same rules. Supply at least one product overall.
     /// @return New roster borrowing replacement products or an input failure.
-    [[nodiscard]] std::expected<Inventory, Error>
+    [[nodiscard]] std::expected<Inventory, Failure>
     overlay(std::span<const trajectory::Source> replacements,
             std::span<const trajectory::NativeSource> native = {}) const;
     /// @brief Compute one independent time tile.
     /// @param ordinal Job number below size().
     /// @return Unreconciled packet or failure.
-    [[nodiscard]] std::expected<Packet, Error> run(std::size_t ordinal) const;
+    [[nodiscard]] std::expected<Packet, Failure> run(std::size_t ordinal) const;
     /// @brief Reject stale, missing or contradictory jobs and independently replay the roster.
     /// @param packets Worker outputs in any order. Exact retries are permitted.
     /// @param stop Cancellation checked before each replay.
     /// @return Reconciled evidence or failure without any completeness claim.
-    [[nodiscard]] std::expected<Study, Error> join(std::span<const Packet> packets,
-                                                   std::function<bool()> stop = {}) const;
+    [[nodiscard]] std::expected<Study, Failure> join(std::span<const Packet> packets,
+                                                     const std::function<bool()>& stop = {}) const;
     /// @brief Stream the local roster in canonical order with one active job.
     /// @param stop Cancellation checked between jobs.
     /// @return Reconciled evidence or failure.
-    [[nodiscard]] std::expected<Study, Error> scan(std::function<bool()> stop = {}) const;
+    [[nodiscard]] std::expected<Study, Failure> scan(const std::function<bool()>& stop = {}) const;
 
   private:
     /// @brief Construct only from a validated plan.
     Inventory() = default;
-    friend std::expected<Inventory, Error> prepare(const Plan& plan);
+    friend std::expected<Inventory, Failure> prepare(const Plan& plan);
     struct Data;
     std::shared_ptr<const Data> data_{}; ///< Shared immutable source indices.
 };
@@ -151,5 +182,5 @@ class Inventory {
 /// @pre Strict binary64 with gradual underflow. Keep borrowed products and boundary evidence
 ///      immutable until the last job and replay have completed.
 /// @note A missing covariance never clears risk. A geometry certificate carries no probability.
-[[nodiscard]] std::expected<Inventory, Error> prepare(const Plan& plan);
+[[nodiscard]] std::expected<Inventory, Failure> prepare(const Plan& plan);
 } // namespace conjkit::tiles

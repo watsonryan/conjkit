@@ -26,8 +26,8 @@ namespace pc = conjkit::pc;
 /// @param estimate Estimated probability or typed disk error.
 void output(double offset, double speed, double miss, const pc::Plane& p,
             const std::expected<pc::Estimate, pc::Error>& estimate) {
-    const auto outcome =
-        estimate ? (estimate->rounded_one ? "rounded_one" : "ok") : pc::error_name(estimate.error());
+    const auto outcome = estimate ? (estimate->rounded_one ? "rounded_one" : "ok")
+                                  : pc::error_name(estimate.error());
     std::cout << outcome << ' ' << offset << ' ' << speed << ' ' << miss << ' ' << p.mean_m[0]
               << ' ' << p.mean_m[1] << ' ' << p.xx_m2 << ' ' << p.xy_m2 << ' ' << p.yy_m2;
     if (estimate) {
@@ -63,7 +63,7 @@ bool evaluate(const std::string& line) {
         return true;
     }
     output(prepared->offset_s, prepared->speed_mps, prepared->miss_m, prepared->plane,
-           pc::disk(prepared->plane, radius));
+           pc::disk(prepared->plane, {radius}));
     return true;
 }
 } // namespace

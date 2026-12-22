@@ -63,7 +63,7 @@ void check_pair(const io::Cdm& message) {
     };
     const auto& [a, b] = message.objects;
     if (pair::compare_identity(identity(a), identity(b)).match == pair::IdentityMatch::same)
-        fail(2, "CDM identifies the same spacecraft in both roles");
+        fail(Exit::usage, "CDM identifies the same spacecraft in both roles");
 }
 
 /// @brief Minimum relative speed in m/s and maximum absolute TCA correction in seconds.
@@ -74,19 +74,7 @@ constexpr encounter::Limits limits{1., 1.};
 /// @return Stable failure label.
 std::string_view reason(const analysis::Failure& error) {
     if (auto e = std::get_if<encounter::Error>(&error)) return encounter::error_name(*e);
-    switch (std::get<analysis::Error>(error)) {
-    case analysis::Error::bad_epoch:
-        return "bad_epoch";
-    case analysis::Error::unsupported_frame:
-        return "unsupported_frame";
-    case analysis::Error::missing_covariance:
-        return "missing_covariance";
-    case analysis::Error::invalid_scale:
-        return "invalid_scale";
-    case analysis::Error::invalid_radius:
-        return "invalid_radius";
-    }
-    return "analysis_failed";
+    return analysis::error_name(std::get<analysis::Error>(error));
 }
 
 /// @brief Apply the unscaled RTN position blocks and a combined radius to the local model.
@@ -294,8 +282,8 @@ Row read_message(const std::filesystem::path& file, const Options& o, bool histo
                        ? io::parse_provider_cdm_xml(raw)
                        : io::parse_provider_cdm_kvn(raw);
     if (!message)
-        fail(2, file.string() + ":" + std::to_string(message.error().line) + " " +
-                    message.error().reason);
+        fail(Exit::usage, file.string() + ":" + std::to_string(message.error().line) + " " +
+                              message.error().reason);
     if (history || o.independent) {
         try {
             check_pair(*message);

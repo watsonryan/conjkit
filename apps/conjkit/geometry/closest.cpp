@@ -10,6 +10,7 @@
 #include "screening/options.hpp"
 #include "screening/report.hpp"
 #include "json.hpp"
+#include "remedy.hpp"
 #include "yaml_fields.hpp"
 #include <conjkit/digest.hpp>
 #include <conjkit/pair_geometry.hpp>
@@ -72,14 +73,14 @@ Options parse(bool inspect, std::span<const std::string> args) {
     for (std::size_t i = 0; i < args.size(); ++i) {
         const auto& key = args[i];
         if (!key.starts_with("--")) {
-            if (count == options.objects.size()) fail(2, "too many input paths");
+            if (count == options.objects.size()) fail(Exit::usage, "too many input paths");
             options.objects[count++].ephemeris = key;
             continue;
         }
-        if (!seen.insert(key).second) fail(2, "duplicate option " + key);
+        if (!seen.insert(key).second) fail(Exit::usage, "duplicate option " + key);
         const auto value = [&]() -> const std::string& {
             if (++i == args.size() || args[i].empty() || args[i].starts_with("--"))
-                fail(2, "missing value for " + key);
+                fail(Exit::usage, "missing value for " + key);
             return args[i];
         };
         if (key == "--json")
@@ -102,12 +103,12 @@ Options parse(bool inspect, std::span<const std::string> args) {
         } else if (inspect && key == "--covariance")
             options.objects[0].covariance = value();
         else
-            fail(2, "unknown option " + key);
+            fail(Exit::usage, "unknown option " + key);
     }
     if (count != (inspect ? 1u : 2u))
-        fail(2, inspect ? "supply one trajectory" : "supply two trajectories");
+        fail(Exit::usage, inspect ? "supply one trajectory" : "supply two trajectories");
     if (options.window.require_full && options.window.start.empty() && options.window.stop.empty())
-        fail(2, "--require-full-coverage needs --start or --stop");
+        fail(Exit::usage, "--require-full-coverage needs --start or --stop");
     return options;
 }
 
@@ -144,11 +145,11 @@ void separation(const Inputs& inputs, const ps::Survey& survey, json::Object& ro
 }
 } // namespace
 
-int geometry(std::string_view command, std::span<const std::string> args) {
+Exit geometry(std::string_view command, std::span<const std::string> args) {
     const bool inspect = command == "inspect";
     if (args.size() == 1 && (args.front() == "--help" || args.front() == "-h")) {
         usage(inspect);
-        return 0;
+        return Exit::success;
     }
     auto o = parse(inspect, args);
     std::optional<Product> product;
@@ -198,10 +199,11 @@ int geometry(std::string_view command, std::span<const std::string> args) {
         separation(inputs, result, row, text);
     text << "Usable intervals " << result.available << '/' << grid.size() - 1 << '\n';
     for (const auto& g : result.gaps) {
-        text << "  " << g.reason << " [" << time(g.begin) << ", " << time(g.end) << "]\n";
+        text << "  " << reason_name(g.reason) << " [" << time(g.begin) << ", " << time(g.end)
+             << "]\n";
         gaps.push_back(json::obj({{"begin_ns", integer(g.begin.tai_ns)},
                                   {"end_ns", integer(g.end.tai_ns)},
-                                  {"reason", q(g.reason)}}));
+                                  {"reason", q(reason_name(g.reason))}}));
     }
     row["gaps"] = json::list(gaps);
     if (o.explain) {
@@ -209,9 +211,9 @@ int geometry(std::string_view command, std::span<const std::string> args) {
             inspect ? "Sample spacing uses original epochs. Covariance support is checked "
                       "independently."
                     : "The nominal minimum includes endpoints. A gap can hide a closer approach."};
-        if (!inputs.full) notes.insert(advice("window"));
+        if (!inputs.full) notes.insert(advice(Remedy::coverage));
         for (const auto& g : result.gaps)
-            notes.insert(advice(g.reason));
+            notes.insert(advice(remedy_of(g.reason)));
         json::List explanations;
         for (auto note : notes) {
             explanations.push_back(q(note));
@@ -220,6 +222,6 @@ int geometry(std::string_view command, std::span<const std::string> args) {
         row["explanations"] = json::list(explanations);
     }
     std::cout << (o.json ? json::obj(row) + "\n" : text.str());
-    return complete ? 0 : 4;
+    return complete ? Exit::success : Exit::incomplete;
 }
 } // namespace conjkit::case_io::pair

@@ -5,14 +5,14 @@
  */
 #pragma once
 
-#include "encounter_arithmetic.hpp"
+#include "compensated.hpp"
 #include <conjkit/geometry.hpp>
 #include <algorithm>
 #include <limits>
 #include <optional>
 #include <type_traits>
 
-namespace conjkit::encounter::detail {
+namespace conjkit::numerics {
 /// @brief First local axis of a right-handed triad with orbit normal last.
 enum class FrozenFrame {
     rsw, ///< Radial direction followed by transverse and orbit normal.
@@ -92,4 +92,4 @@ frozen_covariance(const std::array<std::array<double, N>, N>& covariance,
         }
     return result;
 }
-} // namespace conjkit::encounter::detail
+} // namespace conjkit::numerics

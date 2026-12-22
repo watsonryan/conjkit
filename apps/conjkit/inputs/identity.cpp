@@ -45,7 +45,8 @@ IdentityKeys ObjectIdentity::keys(bool tracss) const {
     if (designator(candidate))
         result.international = candidate;
     else if (format == ProductFormat::ocm && known(international))
-        json::fail(2, "invalid OCM INTERNATIONAL_DESIGNATOR " + international + " for " + id);
+        json::fail(Exit::usage,
+                   "invalid OCM INTERNATIONAL_DESIGNATOR " + international + " for " + id);
     if (!known(id)) return result;
     if (known(catalog)) {
         result.scope = "catalog/" + catalog;
@@ -66,8 +67,8 @@ IdentityDecision compare_identity(const ObjectIdentity& a, const ObjectIdentity&
     const bool local = !x.local.empty() && x.scope == y.scope;
     const bool global = !x.international.empty() && !y.international.empty();
     if (local && global && (x.local == y.local) != (x.international == y.international))
-        json::fail(2, "conflicting spacecraft identifiers for " + a.id + " and " + b.id + " (" +
-                          x.international + " and " + y.international + ")");
+        json::fail(Exit::usage, "conflicting spacecraft identifiers for " + a.id + " and " + b.id +
+                                    " (" + x.international + " and " + y.international + ")");
     if (global)
         return {x.international == y.international ? IdentityMatch::same : IdentityMatch::different,
                 "international_designator"};
@@ -86,8 +87,8 @@ std::vector<std::size_t> identity_groups(std::span<const IdentityKeys> keys) {
         if (global.emplace(Key{k.scope, k.local}, k.international).first->second !=
                 k.international ||
             local.emplace(Key{k.scope, k.international}, k.local).first->second != k.local)
-            json::fail(2, "conflicting spacecraft identifiers for " + k.scope + " " + k.local +
-                              " and " + k.international);
+            json::fail(Exit::usage, "conflicting spacecraft identifiers for " + k.scope + " " +
+                                        k.local + " and " + k.international);
     }
     std::map<Key, std::size_t> first;
     std::vector<std::size_t> groups;

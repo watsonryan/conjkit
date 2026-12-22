@@ -12,6 +12,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -37,6 +38,31 @@ enum class Error {
     wrong_size,             ///< A replacement does not have one slot for each shared time slab.
     unsupported_environment ///< Split enclosure requires rounding to nearest and gradual underflow.
 };
+
+/// @brief Name a rescreen failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::protected_required:
+        return "protected_required";
+    case Error::empty_variants:
+        return "empty_variants";
+    case Error::invalid_id:
+        return "invalid_id";
+    case Error::duplicate_id:
+        return "duplicate_id";
+    case Error::bad_parent:
+        return "bad_parent";
+    case Error::wrong_object:
+        return "wrong_object";
+    case Error::wrong_size:
+        return "wrong_size";
+    case Error::unsupported_environment:
+        return "unsupported_environment";
+    }
+    return "unknown";
+}
 
 /// @brief Study validation failures or structural failures from the underlying fleet scan.
 using Failure = std::variant<Error, fleet::Error>;

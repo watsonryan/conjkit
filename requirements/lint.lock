@@ -1,0 +1,5 @@
+## @file lint.lock
+# @brief Pin the Python linter and the C++ static checker for CPython 3.9 through 3.12.
+# @author Watson
+ruff==0.17.8
+clang-tidy==23.1.7

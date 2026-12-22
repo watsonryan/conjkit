@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/simulation.hpp>
+#include <conjkit/errors.hpp>
 
 #include "sdmc_search.hpp"
 
@@ -32,13 +33,13 @@ bool valid(double mu, const Model& model) noexcept {
         return false;
     for (const auto& s : model.spacecraft)
         if (!(s.drag_area_m2_kg >= 0 && std::isfinite(s.drag_area_m2_kg) && s.radiation_mps2 >= 0 &&
-              std::isfinite(s.radiation_mps2) && (!s.radiation_mps2 || norm(model.sun_m) > 0)))
+              std::isfinite(s.radiation_mps2) && (s.radiation_mps2 == 0. || norm(model.sun_m) > 0)))
             return false;
     for (const auto& body : model.bodies)
         if (!(body.mu_m3_s2 >= 0 && std::isfinite(body.mu_m3_s2) && body.orbit_mu_m3_s2 >= 0 &&
               std::isfinite(body.orbit_mu_m3_s2) && std::isfinite(norm(body.position_m)) &&
               std::isfinite(norm(body.velocity_mps)) &&
-              (!body.mu_m3_s2 || norm(body.position_m) > 0)))
+              (body.mu_m3_s2 == 0. || norm(body.position_m) > 0)))
             return false;
     return true;
 }
@@ -97,10 +98,10 @@ Vec3 drift(Vec3 position, const Vec3& velocity, double time) noexcept {
 /// @return Success or an ephemeris or singularity error.
 std::expected<void, Error> perturb(Vec3& a, const Vec3& r, const Body& body, double time) noexcept {
     Vec3 b{};
-    if (body.orbit_mu_m3_s2) {
+    if (body.orbit_mu_m3_s2 != 0.) {
         const auto at = orbital_sampling::propagate({body.position_m, body.velocity_mps},
                                                     body.orbit_mu_m3_s2, time);
-        if (!at) return std::unexpected(at.error());
+        if (!at) return error_of(at);
         b = at->position_m;
     } else
         b = drift(body.position_m, body.velocity_mps, time);
@@ -135,9 +136,9 @@ std::expected<Vec3, Error> force(const CartesianState& state, double mu, double 
         radial += coefficient * ((n + 1) * legendre + s * derivative);
         axial -= coefficient * derivative;
     };
-    if (model.j2) zonal(2, model.j2 * q * q, .5 * (3 * s2 - 1), 3 * s);
-    if (model.j3) zonal(3, model.j3 * q * q * q, .5 * s * (5 * s2 - 3), .5 * (15 * s2 - 3));
-    if (model.j4)
+    if (model.j2 != 0.) zonal(2, model.j2 * q * q, .5 * (3 * s2 - 1), 3 * s);
+    if (model.j3 != 0.) zonal(3, model.j3 * q * q * q, .5 * s * (5 * s2 - 3), .5 * (15 * s2 - 3));
+    if (model.j4 != 0.)
         zonal(4, model.j4 * q * q * q * q, .125 * ((35 * s2 - 30) * s2 + 3),
               .5 * s * (35 * s2 - 15));
     Vec3 a{};
@@ -145,7 +146,7 @@ std::expected<Vec3, Error> force(const CartesianState& state, double mu, double 
         a[i] = gravity * (radial * (r[i] / radius) + (i == 2 ? axial : 0.));
     const auto& craft = model.spacecraft[object];
     const auto& air = model.atmosphere;
-    if (craft.drag_area_m2_kg && air.density_kg_m3) {
+    if (craft.drag_area_m2_kg != 0. && air.density_kg_m3 != 0.) {
         const Vec3 relative{v[0] + air.rotation_rad_s * r[1], v[1] - air.rotation_rad_s * r[0],
                             v[2]};
         const double exponent =
@@ -156,11 +157,11 @@ std::expected<Vec3, Error> force(const CartesianState& state, double mu, double 
             a[i] -= drag * relative[i];
     }
     for (const auto& body : model.bodies)
-        if (body.mu_m3_s2) {
+        if (body.mu_m3_s2 != 0.) {
             auto ok = perturb(a, r, body, time);
-            if (!ok) return std::unexpected(ok.error());
+            if (!ok) return error_of(ok);
         }
-    if (craft.radiation_mps2) {
+    if (craft.radiation_mps2 != 0.) {
         const Vec3 ray = difference(r, drift(model.sun_m, model.sun_velocity_mps, time));
         const double distance = norm(ray);
         if (!std::isnormal(distance)) return std::unexpected(Error::numerical_range);
@@ -183,7 +184,7 @@ std::expected<Pair, Error> rhs(const Pair& state, double time, double mu,
     Pair result{};
     for (unsigned k = 0; k < 2; ++k) {
         auto a = force(state[k], mu, time, model, k);
-        if (!a) return std::unexpected(a.error());
+        if (!a) return error_of(a);
         result[k] = {state[k].velocity_mps, *a};
     }
     return result;
@@ -222,11 +223,11 @@ Pair add(Pair state, const Pair& delta, double scale = 1.) noexcept {
 std::expected<Pair, Error> increment(const Pair& state, const Pair& first, double t, double h,
                                      double mu, const Model& model) noexcept {
     auto second = rhs(add(state, first, h * .5), t + h * .5, mu, model);
-    if (!second) return std::unexpected(second.error());
+    if (!second) return error_of(second);
     auto third = rhs(add(state, *second, h * .5), t + h * .5, mu, model);
-    if (!third) return std::unexpected(third.error());
+    if (!third) return error_of(third);
     auto fourth = rhs(add(state, *third, h), t + h, mu, model);
-    if (!fourth) return std::unexpected(fourth.error());
+    if (!fourth) return error_of(fourth);
     Pair delta{};
     for (unsigned k = 0; k < 2; ++k)
         for (unsigned i = 0; i < 6; ++i)
@@ -326,7 +327,7 @@ std::expected<void, Error> advance(Propagation& out, double begin, double end, d
                                    const Model& model, Integrator q, Search* search) noexcept {
     if (begin == end) return {};
     auto first = rhs(out.state, begin, mu, model);
-    if (!first) return std::unexpected(first.error());
+    if (!first) return error_of(first);
     double t = begin;
     double size = q.maximum_step_s;
     while (t != end) {
@@ -336,20 +337,20 @@ std::expected<void, Error> advance(Propagation& out, double begin, double end, d
         if (mid == t || mid == target || !std::isnormal(h))
             return std::unexpected(Error::no_convergence);
         auto full = increment(out.state, *first, t, h, mu, model);
-        if (!full) return std::unexpected(full.error());
+        if (!full) return error_of(full);
         auto left = increment(out.state, *first, t, .5 * h, mu, model);
-        if (!left) return std::unexpected(left.error());
+        if (!left) return error_of(left);
         const Pair middle = add(out.state, *left);
         auto slope = rhs(middle, mid, mu, model);
-        if (!slope) return std::unexpected(slope.error());
+        if (!slope) return error_of(slope);
         auto right = increment(middle, *slope, mid, .5 * h, mu, model);
-        if (!right) return std::unexpected(right.error());
+        if (!right) return error_of(right);
         const Pair halves = add(*left, *right);
         const Pair correction = add(halves, *full, -1.);
         const Pair delta = add(halves, correction, 1. / 15);
         const Pair next = add(out.state, delta);
         auto last = rhs(next, target, mu, model);
-        if (!last) return std::unexpected(last.error());
+        if (!last) return error_of(last);
         const Dense path(out.state, delta, *first, *last, t, h);
         const Pair center = path.at(mid);
         double ratio = 0.;
@@ -399,13 +400,13 @@ std::expected<Trial, Error> observe(const Pair& initial, const Study& plan,
     const auto& w = plan.ensemble.window;
     Propagation path{initial};
     auto coast = advance(path, 0., w.begin_s, w.mu_m3_s2, plan.model, plan.integrator, nullptr);
-    if (!coast) return std::unexpected(coast.error());
+    if (!coast) return error_of(coast);
     auto left = point(path.state, w.begin_s);
-    if (!left) return std::unexpected(left.error());
+    if (!left) return error_of(left);
     Search search(initial, *left, w, plan.options, stats);
     auto region =
         advance(path, w.begin_s, w.end_s, w.mu_m3_s2, plan.model, plan.integrator, &search);
-    if (!region) return std::unexpected(region.error());
+    if (!region) return error_of(region);
     search.result.accepted = path.accepted;
     search.result.rejected = path.rejected;
     return search.finish();
@@ -419,7 +420,7 @@ std::expected<Trial, Error> observe(const Pair& initial, const Study& plan,
 std::expected<Trial, Error> compute(const Study& study, std::uint64_t index,
                                     sdmc::Statistics* stats) noexcept {
     auto pair = orbital_sampling::draw(study.ensemble, index);
-    if (!pair) return std::unexpected(pair.error());
+    if (!pair) return error_of(pair);
     return observe(*pair, study, stats);
 }
 
@@ -452,19 +453,19 @@ std::expected<Propagation, Error> propagate(const Pair& initial, double mu_m3_s2
         return std::unexpected(Error::invalid_input);
     Propagation out{initial};
     auto ok = advance(out, 0., elapsed_s, mu_m3_s2, model, integrator, nullptr);
-    if (!ok) return std::unexpected(ok.error());
+    if (!ok) return error_of(ok);
     return out;
 }
 
 std::expected<Trial, Error> evaluate(const Pair& initial, const Window& window, const Model& model,
                                      Integrator integrator, sdmc::Options options) noexcept {
     Study plan{{initial, {}, window, 0, 1, .95}, model, integrator, options};
-    if (auto ok = validate(plan); !ok) return std::unexpected(ok.error());
+    if (auto ok = validate(plan); !ok) return error_of(ok);
     return observe(initial, plan, nullptr);
 }
 
 std::expected<Trial, Error> trial(const Study& study, std::uint64_t index) noexcept {
-    if (auto ok = validate(study); !ok) return std::unexpected(ok.error());
+    if (auto ok = validate(study); !ok) return error_of(ok);
     return compute(study, index, nullptr);
 }
 
@@ -486,7 +487,7 @@ std::expected<Estimate, Failure> aggregate(const Study& study,
 
 std::expected<Estimate, Failure> run(const Study& study) noexcept {
     auto shard = worker(study, 0, study.ensemble.trials, sampling::max_trials);
-    if (!shard) return std::unexpected(shard.error());
+    if (!shard) return error_of(shard);
     return sdmc::detail::summarize(*shard);
 }
 } // namespace conjkit::simulation

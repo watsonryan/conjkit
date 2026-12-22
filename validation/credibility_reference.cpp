@@ -46,7 +46,7 @@ int main(int argc, char** argv) {
     while ((planes >> std::ws) && !planes.eof()) {
         double radius, x, y, sx, sy;
         if (!(planes >> radius >> x >> y >> sx >> sy) || !(sx > 0 && sy > 0)) return 2;
-        auto result = c::disk({{x, y}, sx * sx, 0., sy * sy}, radius);
+        auto result = c::disk({{x, y}, sx * sx, 0., sy * sy}, {radius});
         if (!result) return 1;
         std::cout << result->uc << '\n';
         ++count;
@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
             return 2;
     }
     if (!count || !planes.eof() || !history.eof() || samples.empty()) return 2;
-    auto result = c::maximum(samples, 1.);
+    auto result = c::maximum(samples, {1.});
     if (!result) return 1;
     for (const auto& sample : result->samples)
         std::cout << sample.uc << '\n';

@@ -26,7 +26,7 @@ cmake --build build/examples --target ground_replay --parallel 2
 build/examples/bin/ground_replay examples/synthetic.cdm
 ```
 
-Use `find_package(conjkit CONFIG REQUIRED)` and link `conjkit::ground`
+Use `find_package(conjkit CONFIG REQUIRED)` and link `conjkit::study`
 (host builds only). The [example](../examples/ground_replay.cpp) creates
 [synthetic CDMs and LINEAR OEMs](../examples/ground_cases.hpp), converts
 km to SI and normalizes each catalog separately. The caller owns file I/O,
@@ -164,7 +164,14 @@ Follow [`ground_cases::freeze`](../examples/ground_cases.hpp).
   the cutoff. Expiration is exclusive. Cancellation and supersession apply at
   receipt, preserving earlier snapshots. Reassess with a later inventory.
   Retirement invalidates affected comparisons even when both manifests
-  agree. See `Request::issue` for rejected IDs and reasons.
+  agree. A refused `prepare`, `scope` or `replay` returns a
+  `ground::Failure`. Its `reason` is the stage that stopped. Its `cause`
+  holds what the component of that stage reported: the `manifest::Issue`
+  with the rejected IDs for a revision or lineage fault, the line and
+  message of a CDM that does not parse, or the error of the screen, the
+  history, the probability study, the assessment or the audit. The cause
+  is empty when the stage refused on its own check. `cause_name` gives its
+  identifier for a log.
 * Set `Policy::enclosure_provenance` and use
   `sequence::Code::independent_enclosure` only for a full-window overlap
   enclosure. Record creation and receipt after or at the last input

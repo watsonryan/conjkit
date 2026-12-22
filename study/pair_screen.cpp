@@ -6,7 +6,7 @@
 #include <conjkit/pair_screen.hpp>
 #include <conjkit/orbital_fleet.hpp>
 #include "pair_probability.hpp"
-#include "../screening/fleet/visit_support.hpp"
+#include "screening/fleet/visit_support.hpp"
 
 #include <algorithm>
 #include <array>
@@ -108,25 +108,6 @@ std::optional<Point> estimate(const trajectory::Ledger& ledger, TcaWindow bracke
     return {};
 }
 
-/// @brief Preserve why the diagnostic cannot isolate a single minimum.
-/// @param issue Original minimum diagnosis.
-/// @return Static identifier for the unresolved visit.
-std::string_view reason(orbital_fleet::MinimumIssue issue) {
-    static constexpr std::string_view names[]{"stale",
-                                              "missing_coverage",
-                                              "work_limit",
-                                              "no_visit",
-                                              "unconfirmed",
-                                              "multiple_visits",
-                                              "plateau",
-                                              "competing_extrema",
-                                              "unsupported_boundary",
-                                              "unproved_curvature",
-                                              "time_range"};
-    static_assert(std::size(names) == unsigned(orbital_fleet::MinimumIssue::time_range) + 1);
-    return names[unsigned(issue)];
-}
-
 /// @brief Project once and evaluate the selected estimators on that encounter plane.
 /// @param ledger Frozen pair on the common time grid.
 /// @param request Selected estimators, minimum speed and independence assumption.
@@ -134,17 +115,17 @@ std::string_view reason(orbital_fleet::MinimumIssue issue) {
 /// @param time Integer midpoint of the nominal time bracket.
 /// @param point Nominal TCA estimate and corresponding relative state.
 /// @param[in,out] visit Visit with a certified TCA bracket.
-/// @return The single-method diagnostic or a failure shared by the whole comparison.
-std::string_view probability(const trajectory::Ledger& ledger, const Request& request,
-                             std::optional<HardBodyRadius> radius, Instant time, const Point& point,
-                             Visit& visit) {
-    if (!radius) return "missing_radius";
-    if (!visit.miss_m || !visit.speed_mps) return "numerical_range";
-    if (!request.independent) return "missing_dependence";
+/// @return The cause for the single method, or a failure shared by the whole comparison.
+Reason probability(const trajectory::Ledger& ledger, const Request& request,
+                   std::optional<HardBodyRadius> radius, Instant time, const Point& point,
+                   Visit& visit) {
+    if (!radius) return Reason::missing_radius;
+    if (!visit.miss_m || !visit.speed_mps) return Reason::numerical_range;
+    if (!request.independent) return Reason::missing_dependence;
     const auto grid = ledger.edges();
     const auto& bracket = *visit.tca;
     if (bracket.earliest() <= grid.front() || bracket.latest() >= grid.back())
-        return "window_boundary";
+        return Reason::window_boundary;
     std::array<encounter::Object, 2> objects{};
     const bool semidefinite = accepts_semidefinite(request);
     // With inertial covariances the projection is invariant to a common translation
@@ -153,11 +134,11 @@ std::string_view probability(const trajectory::Ledger& ledger, const Request& re
     for (unsigned n = 0; n < 2; ++n) {
         const auto& track = ledger.tracks()[n];
         const auto& arc = track.arcs[point.slab];
-        if (arc.profile != trajectory::Profile::cubic) return "linear_interpolation";
+        if (arc.profile != trajectory::Profile::cubic) return Reason::linear_interpolation;
         for (const auto& edge : track.transitions)
             if (edge.epoch >= bracket.earliest() && edge.epoch <= bracket.latest() &&
                 (edge.kind != trajectory::BoundaryKind::smooth || !edge.compatible()))
-                return "trajectory_transition";
+                return Reason::trajectory_transition;
         auto& body = objects[n];
         body.epoch = time;
         body.frame =
@@ -171,10 +152,11 @@ std::string_view probability(const trajectory::Ledger& ledger, const Request& re
             track.arcs[i - 1].status == trajectory::Status::available &&
             track.arcs[i - 1].covariance_status == trajectory::Status::available)
             --i;
-        if (track.arcs[i].profile != trajectory::Profile::cubic) return "linear_interpolation";
+        if (track.arcs[i].profile != trajectory::Profile::cubic)
+            return Reason::linear_interpolation;
         if (const auto why =
                 covariance(track.id, track.arcs[i], point.offset_ns, body, nullptr, semidefinite);
-            !why.empty())
+            why != Reason::none)
             return why;
     }
     const double left = (point.offset_ns - delta_ns(time, bracket.earliest())) * 1.e-9;
@@ -182,8 +164,8 @@ std::string_view probability(const trajectory::Ledger& ledger, const Request& re
     const auto p =
         encounter::prepare(objects[0], objects[1], encounter::Independent{},
                            {request.minimum_speed_mps, std::max(left, right), semidefinite});
-    if (!p) return encounter::error_name(p.error()).substr(std::string_view{"encounter."}.size());
-    if (p->offset_s < -left || p->offset_s > right) return "outside_window";
+    if (!p) return reason(p.error());
+    if (p->offset_s < -left || p->offset_s > right) return Reason::outside_window;
     visit.plane = p->plane;
     return integrate(p->plane, radius->meters, request, visit);
 }
@@ -215,12 +197,12 @@ Visit characterize(const trajectory::Ledger& ledger, const orbital_fleet::Pair& 
         if (b.end_fraction < 1. || study.boundaries[b.slab + 1].before == outside)
             visit.exit = *TcaWindow::between(endpoint(grid, core->end, false), visit.end);
     }
-    visit.pc_reason = request.method ? "unresolved_tca" : "not_requested";
+    visit.pc_reason = request.method ? Reason::unresolved_tca : Reason::not_requested;
     const bool project = request.prepare_plane || request.method || !request.methods.empty();
-    if (project) visit.plane_reason = "unresolved_tca";
+    if (project) visit.plane_reason = Reason::unresolved_tca;
     visit.estimates.reserve(request.methods.size());
     for (const auto method : request.methods)
-        visit.estimates.push_back({method, {}, "unresolved_tca"});
+        visit.estimates.push_back({method, {}, Reason::unresolved_tca});
     const auto minimum = orbital_fleet::diagnose_minimum(pair, ledger, j);
     if (!minimum) {
         visit.tca_reason = reason(minimum.error());
@@ -230,14 +212,13 @@ Visit characterize(const trajectory::Ledger& ledger, const orbital_fleet::Pair& 
     const Instant t{std::midpoint(minimum->earliest().tai_ns, minimum->latest().tai_ns)};
     const auto point = estimate(ledger, *minimum, t, a.slab, b.slab);
     if (!point) {
-        visit.tca_reason = "numerical_range";
+        visit.tca_reason = Reason::numerical_range;
         return visit;
     }
     visit.tca_offset_ns = point->offset_ns;
     const auto& relative = point->relative;
-    const auto norm = [](Vec3 x) { return std::hypot(x[0], x[1], x[2]); };
-    const auto miss = norm(relative.position_m);
-    const auto speed = norm(relative.velocity_mps);
+    const auto miss = numerics::norm(relative.position_m);
+    const auto speed = numerics::norm(relative.velocity_mps);
     if (std::isfinite(miss)) {
         visit.miss_m = miss;
         if (radius) visit.clearance_m = miss - radius->meters;
@@ -249,10 +230,10 @@ Visit characterize(const trajectory::Ledger& ledger, const orbital_fleet::Pair& 
     }
     if (project) {
         const auto why = probability(ledger, request, radius, t, *point, visit);
-        visit.plane_reason = visit.plane ? "" : why;
+        visit.plane_reason = visit.plane ? Reason::none : why;
         if (request.method)
             visit.pc_reason = why;
-        else if (!why.empty())
+        else if (why != Reason::none)
             for (auto& row : visit.estimates)
                 row.reason = why;
     }
@@ -271,29 +252,28 @@ Decision decision(const orbital_fleet::Study& study) {
 
 /// @brief Identify the first barrier to classifying this interval.
 /// @param row Primary and secondary support and the resulting screening disposition.
-/// @return A static gap reason or an empty string for a classified interval.
-std::string_view gap(const orbital_fleet::Record& row) {
+/// @return The reason for a gap, or Reason::none for a classified interval.
+Reason gap(const orbital_fleet::Record& row) {
     using enum fleet::Status;
     switch (row.status) {
     case fault:
-        return "screening_fault";
+        return Reason::screening_fault;
     case unresolved:
-        return "unresolved_contact";
+        return Reason::unresolved_contact;
     case fleet::Status::gap:
-        if (row.primary_status != trajectory::Status::available)
-            return status_reason(row.primary_status);
+        if (row.primary_status != trajectory::Status::available) return reason(row.primary_status);
         if (row.secondary_status != trajectory::Status::available)
-            return status_reason(row.secondary_status);
-        return "missing_motion_bounds";
+            return reason(row.secondary_status);
+        return Reason::missing_motion_bounds;
     case hit:
     case outside:
-        return {};
+        return Reason::none;
     }
-    return "screening_fault";
+    return Reason::screening_fault;
 }
 } // namespace
 
-std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger, const Request& request) {
+std::expected<Result, Failure> evaluate(const trajectory::Ledger& ledger, const Request& request) {
     const auto grid = ledger.edges();
     const auto positive = [](double x) { return std::isfinite(x) && x > 0.; };
     if (ledger.tracks().size() != 2 || grid.size() < 2 ||
@@ -325,14 +305,19 @@ std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger, const Re
         return orbital_fleet::scan({ledger, shapes, digest::sha256("conjkit.pair.sphere.v1"),
                                     request.refinement, ledger.tracks().front().id});
     };
+    // A screen that cannot run is not a fault of the pair. Its failure passes through.
+    const auto forward = [](const orbital_fleet::Failure& failure) {
+        return std::unexpected(std::visit([](auto e) -> Failure { return e; }, failure));
+    };
     const auto screen = scan(request.sphere);
-    if (!screen || screen->pairs.size() != 1) return std::unexpected(Error::screening_failure);
+    if (!screen) return forward(screen.error());
+    if (screen->pairs.size() != 1) return std::unexpected(Error::screening_failure);
     result.decision = decision(*screen);
     result.complete = screen->classified();
     result.coverage = screen->coverage;
     const auto& pair = screen->pairs.front();
     for (std::size_t i = 0; i < pair.records.size(); ++i) {
-        if (const auto why = gap(pair.records[i]); !why.empty())
+        if (const auto why = gap(pair.records[i]); why != Reason::none)
             result.gaps.push_back({grid[i], grid[i + 1], why});
     }
     for (std::size_t j = 0; j < pair.detail.visits.size(); ++j)
@@ -346,7 +331,7 @@ std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger, const Re
             result.contact = result.decision;
         else {
             const auto physical = scan(screen::Sphere{result.combined->meters});
-            if (!physical) return std::unexpected(Error::screening_failure);
+            if (!physical) return forward(physical.error());
             result.contact = decision(*physical);
         }
     }

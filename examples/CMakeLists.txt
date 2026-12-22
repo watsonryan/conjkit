@@ -3,7 +3,7 @@
 # @author Watson
 cmake_minimum_required(VERSION 3.23)
 project(conjkit_examples LANGUAGES CXX)
-find_package(conjkit 0.4 CONFIG REQUIRED COMPONENTS core ground audit manifest shards pc sequence)
+find_package(conjkit 0.4 CONFIG REQUIRED COMPONENTS core study assessment screening probability)
 enable_testing()
 if(NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
   set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
@@ -23,14 +23,14 @@ if(NOT TARGET replay)
   add_test(NAME example.replay COMMAND replay)
 endif()
 add_executable(ground_replay ground_replay.cpp)
-target_link_libraries(ground_replay PRIVATE conjkit::ground)
+target_link_libraries(ground_replay PRIVATE conjkit::study)
 add_test(NAME example.ground_replay COMMAND ground_replay
          "${CMAKE_CURRENT_SOURCE_DIR}/synthetic.cdm")
 
 add_executable(replay_study replay_study.cpp)
-target_link_libraries(replay_study PRIVATE conjkit::audit conjkit::manifest conjkit::shards)
+target_link_libraries(replay_study PRIVATE conjkit::screening)
 add_test(NAME example.replay_study COMMAND replay_study)
 
 add_executable(rate_study rate_study.cpp)
-target_link_libraries(rate_study PRIVATE conjkit::pc conjkit::sequence)
+target_link_libraries(rate_study PRIVATE conjkit::probability)
 add_test(NAME example.rate_study COMMAND rate_study)

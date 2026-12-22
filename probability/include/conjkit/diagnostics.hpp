@@ -6,6 +6,7 @@
 #pragma once
 #include <conjkit/encounter.hpp>
 #include <conjkit/pc.hpp>
+#include <conjkit/radius.hpp>
 #include <optional>
 
 /// @brief Conjunction geometry at rectilinear closest approach.
@@ -37,12 +38,12 @@ struct Circle {
 /// @param secondary Secondary at the common epoch and in the common frame.
 /// @param model Explicit independence or the inertial primary-secondary cross block.
 /// @param limits Applicability limits for rectilinear projection.
-/// @param radius_m Positive combined hard-body radius.
+/// @param radius Positive combined hard-body radius.
 /// @param options Positive integration mode and optional projected variance floor.
 /// @return Complete diagnostics or the original input, geometry or integration failure.
 [[nodiscard]] std::expected<Circle, Failure> circle(const encounter::Object& primary,
                                                     const encounter::Object& secondary,
                                                     const encounter::Dependence& model,
-                                                    encounter::Limits limits, double radius_m,
+                                                    encounter::Limits limits, HardBodyRadius radius,
                                                     pc::PrincipalOptions options = {}) noexcept;
 } // namespace conjkit::diagnostics

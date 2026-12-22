@@ -14,6 +14,7 @@
 #include <expected>
 #include <optional>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 /// @brief Nominal pair geometry and optional local collision probability.
@@ -71,8 +72,28 @@ enum class Decision {
 enum class Error {
     invalid_input,    ///< Invalid ledger, method or work limits.
     invalid_radius,   ///< Invalid physical or screening radius.
-    screening_failure ///< No complete screening result could be assembled.
+    screening_failure ///< The screen ran and did not return exactly one pair.
 };
+
+/// @brief Name a pair screen failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_input:
+        return "invalid_input";
+    case Error::invalid_radius:
+        return "invalid_radius";
+    case Error::screening_failure:
+        return "screening_failure";
+    }
+    return "unknown";
+}
+
+/// @brief A failure of the pair evaluation or of the screen it runs.
+/// @details A screen that cannot run reports its own error, so a fault of the scheduler or of
+/// the floating-point environment is not reported as a fault of the pair.
+using Failure = std::variant<Error, fleet::Error, schedule::Error>;
 
 /// @brief Parameters for one screening sphere and two spherical objects.
 struct Request {
@@ -92,7 +113,7 @@ struct Request {
 struct Estimate {
     Method method;                          ///< Requested estimator.
     std::optional<CollisionProbability> pc; ///< Local probability when available.
-    std::string_view reason{};              ///< Empty on success, otherwise the failure reason.
+    Reason reason{};                        ///< Reason::none on success, otherwise the cause.
     unsigned evaluations{}; ///< Completed quadrature nodes, zero for a closed form or no estimate.
     double refinement_delta{}; ///< Final absolute change on success, never an error bound.
     bool adaptive_fallback{};  ///< A fixed principal rule fell back to adaptive integration.
@@ -107,7 +128,7 @@ struct Visit {
     std::optional<TcaWindow> entry; ///< Inward crossing bracket when bounded on both sides.
     std::optional<TcaWindow> exit;  ///< Outward crossing bracket when bounded on both sides.
     std::optional<TcaWindow> tca;   ///< Unique local minimum, when established.
-    std::string_view tca_reason{};  ///< Reason for an unavailable TCA.
+    Reason tca_reason{};            ///< Why the TCA is unavailable, or Reason::none.
     std::optional<double>
         tca_offset_ns;            ///< Estimated offset from the integer midpoint of the bracket.
     std::optional<double> miss_m; ///< Range at the refined time of closest approach.
@@ -116,10 +137,10 @@ struct Visit {
     std::optional<double> speed_mps;   ///< Norm of the relative velocity.
     std::optional<Vec3> rtn_m; ///< Separation in the primary radial, transverse and normal axes.
     std::optional<CollisionProbability> pc; ///< Local probability for Request::method.
-    std::string_view pc_reason{};           ///< Why the single estimate was omitted or unavailable.
+    Reason pc_reason{};                     ///< Why the single estimate is absent, or Reason::none.
     std::vector<Estimate> estimates{};      ///< One row for each entry in Request::methods.
     std::optional<pc::Plane> plane{}; ///< Shared relative moments at the corrected local minimum.
-    std::string_view plane_reason{"not_requested"};  ///< Empty on successful preparation.
+    Reason plane_reason{Reason::not_requested};      ///< Reason::none on successful preparation.
     std::optional<pc::CovarianceAudit> covariance{}; ///< Single method's covariance diagnostics.
 };
 
@@ -179,7 +200,8 @@ enum class Change {
 /// @param ledger Two tracks with explicit motion bounds on one common time grid.
 /// @param request Leave both selectors empty and prepare_plane false for geometry alone. A
 /// comparison shares one encounter plane for all methods at each visit.
-/// @return A geometric result even when optional statistical evidence is unavailable.
-[[nodiscard]] std::expected<Result, Error> evaluate(const trajectory::Ledger& ledger,
-                                                    const Request& request);
+/// @return A geometric result even when optional statistical evidence is unavailable, or
+/// the rejected input, or the failure of the screen.
+[[nodiscard]] std::expected<Result, Failure> evaluate(const trajectory::Ledger& ledger,
+                                                      const Request& request);
 } // namespace conjkit::pair_screen

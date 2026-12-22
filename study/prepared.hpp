@@ -41,8 +41,8 @@ inline auto pair_view(const Campaign& c, const Product& a, const Product& b) {
     auto source = [](const Product& p) -> trajectory::Input {
         return std::visit(
             [&]<class T>(const T& input) -> trajectory::Input {
-                return trajectory::ProductSource<T>{input,   p.id,     p.revision, {},
-                                                    p.error, p.source, {},         p.boundaries};
+                return trajectory::ProductSource<T>{input,     p->id, p->revision,  {}, p->error,
+                                                    p->source, {},    p->boundaries};
             },
             p.input());
     };

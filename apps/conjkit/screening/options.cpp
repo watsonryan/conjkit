@@ -19,16 +19,16 @@ using pair_screen::Method;
 /// @return Requested plane method without substitution.
 Method parse_method(std::string_view text) {
     if (const auto method = pair_screen::find_method(text)) return *method;
-    fail(2, "unsupported screen Pc method, use disk, elrod, foster or principal_circle");
+    fail(Exit::usage, "unsupported screen Pc method, use disk, elrod, foster or principal_circle");
 }
 
 void policy(Options& o, std::string_view policy, std::string_view selected) {
     if (policy == "never") {
-        if (!selected.empty()) fail(2, "pc_method conflicts with compute_pc=never");
+        if (!selected.empty()) fail(Exit::usage, "pc_method conflicts with compute_pc=never");
         return;
     }
     if (policy != "when_available" && policy != "required")
-        fail(2, "compute_pc must be when_available, required or never");
+        fail(Exit::usage, "compute_pc must be when_available, required or never");
     o.require_pc = policy == "required";
     o.request.method = selected.empty() ? Method::disk : parse_method(selected);
 }
@@ -91,10 +91,13 @@ void bind_radii(Options& o) {
     if (a) o.request.primary = HardBodyRadius{*a};
     if (b) o.request.secondary = HardBodyRadius{*b};
     if (a.value_or(0.) + b.value_or(0.) > o.request.sphere.radius_m)
-        fail(2, "screening radius must cover the combined hard-body radius");
+        fail(Exit::usage, "screening radius must cover the combined hard-body radius",
+             Remedy::radii);
     if (o.require_pc && !(a && b && o.request.independent))
-        fail(2, "required Pc needs --primary-radius-m, --secondary-radius-m and --independent "
-                "or equivalent input settings");
+        fail(Exit::usage,
+             "required Pc needs --primary-radius-m, --secondary-radius-m and --independent "
+             "or equivalent input settings",
+             Remedy::dependence);
 }
 
 Options read_pair(const std::filesystem::path& path) {

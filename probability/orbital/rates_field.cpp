@@ -4,8 +4,10 @@
  * @author Watson
  */
 #include "rates_field.hpp"
+#include <conjkit/errors.hpp>
 #include "rates_math.hpp"
 #include "orbital_metric.hpp"
+#include "core/numerics/vec3.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -19,15 +21,7 @@ using detail::finite;
 using detail::product;
 using detail::transpose;
 
-/**
- * @brief Compute a cross product.
- * @param a First vector.
- * @param b Second vector.
- * @return Right-handed product.
- */
-Vec3 cross(Vec3 a, Vec3 b) noexcept {
-    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-}
+using numerics::cross;
 
 /**
  * @brief Invert an accepted lower triangular factor by forward substitution.
@@ -157,7 +151,7 @@ std::expected<Field, Error> prepare(const Flow& flow, double radius, const Arc* 
             // A rejected Cholesky pivot need not be negative. The largest
             // eigenvalue bounds the radial variance even for singular noise.
             const auto basis = detail::principal(f.noise);
-            if (!basis) return std::unexpected(basis.error());
+            if (!basis) return error_of(basis);
             const auto& values = basis->variance_m2;
             f.deterministic = values.back() <= 0.;
             if (!f.deterministic) spread = std::sqrt(values.back());
@@ -246,9 +240,10 @@ std::expected<Flow, Error> condition(const Gaussian& state) noexcept {
 }
 
 /// @brief Preserve the velocity blocks and floor only the relative position eigenvalues.
-std::expected<Flow, Error> condition_orbital(const Gaussian& state, double radius_m,
+std::expected<Flow, Error> condition_orbital(const Gaussian& state, HardBodyRadius radius,
                                              Conditioning policy,
                                              Remediation& diagnostics) noexcept {
+    const double radius_m = radius.meters;
     if (!(radius_m > 0.) || !std::isfinite(radius_m)) return std::unexpected(Error::invalid_input);
     if (policy == Conditioning::strict) return condition(state);
     if (policy != Conditioning::cara || !finite(state.mean.position_m) ||
@@ -259,7 +254,7 @@ std::expected<Flow, Error> condition_orbital(const Gaussian& state, double radiu
         return std::unexpected(Error::covariance);
     auto position = state.position_m2;
     const auto basis = detail::orbital_metric(position, radius_m, diagnostics);
-    if (!basis) return std::unexpected(basis.error());
+    if (!basis) return error_of(basis);
     const auto u = product(state.velocity_position_m2ps, transpose(whitening(*basis)));
     auto residual = state.velocity_m2ps2;
     for (unsigned i = 0; i < 3; ++i)
@@ -272,30 +267,31 @@ std::expected<Flow, Error> condition_orbital(const Gaussian& state, double radiu
 /// @brief Preserve both marginal blocks and velocity-position dependence on a ballistic arc.
 std::expected<Gaussian, Error> gaussian_at(const Arc& arc, double time_s) noexcept {
     const auto epoch = condition(arc.epoch);
-    if (!epoch) return std::unexpected(epoch.error());
+    if (!epoch) return error_of(epoch);
     if (!std::isfinite(time_s) || !finite(arc.acceleration_mps2))
         return std::unexpected(Error::invalid_input);
     const auto state = propagate(arc, time_s);
     const auto valid = condition(state);
-    if (!valid) return std::unexpected(valid.error());
+    if (!valid) return error_of(valid);
     return state;
 }
 
 /// @brief Check the full epoch distribution before evaluating a propagated field.
 std::expected<Flow, Error> state_at(const Arc& arc, double time_s) noexcept {
     const auto state = condition(arc.epoch);
-    if (!state) return std::unexpected(state.error());
+    if (!state) return error_of(state);
     if (!std::isfinite(time_s) || !finite(arc.acceleration_mps2))
         return std::unexpected(Error::invalid_input);
     return condition(propagate(arc, time_s));
 }
 
 /// @brief Check the epoch covariance before any propagation, including off-epoch windows.
-std::expected<History, Error> integrate(Arc arc, Window window, double radius_m, Options options) {
+std::expected<History, Error> integrate(Arc arc, Window window, HardBodyRadius radius,
+                                        Options options) {
     const auto epoch = condition(arc.epoch);
-    if (!epoch) return std::unexpected(epoch.error());
+    if (!epoch) return error_of(epoch);
     if (!finite(arc.acceleration_mps2)) return std::unexpected(Error::invalid_input);
-    return integrate([&arc](double t) { return condition(propagate(arc, t)); }, window, radius_m,
+    return integrate([&arc](double t) { return condition(propagate(arc, t)); }, window, radius,
                      options);
 }
 } // namespace conjkit::rates

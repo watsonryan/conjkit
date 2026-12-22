@@ -10,7 +10,7 @@ Use `history::replay` to reconstruct what a provider had delivered by a
 receipt cutoff and associate each visible record with local minima.
 Supply the `history::Receipt` archive, the minima available at that cutoff
 and a `history::Query`. The result owns the evidence, replay results and
-candidate keys. Link `conjkit::history` and include `<conjkit/history.hpp>`.
+candidate keys. Link `conjkit::assessment` and include `<conjkit/history.hpp>`.
 
 ```cpp
 const conjkit::history::Query query{

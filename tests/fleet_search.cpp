@@ -126,8 +126,8 @@ void volumes() {
     request.volumes = false;
     const auto plateau = fm::search(request, roster, slices(flat), tile);
     CHECK(plateau.events.empty() && plateau.unresolved == 1 && plateau.issues.size() == 1 &&
-          plateau.issues.front().reason == "plateau" && plateau.issues.front().begin == at(0) &&
-          plateau.issues.front().end == at(10));
+          plateau.issues.front().reason == pair_screen::Reason::plateau &&
+          plateau.issues.front().begin == at(0) && plateau.issues.front().end == at(10));
     request.issue_limit = 0;
     const auto silent = fm::search(request, roster, slices(flat), tile);
     CHECK(silent.unresolved == 1 && silent.issues.empty());

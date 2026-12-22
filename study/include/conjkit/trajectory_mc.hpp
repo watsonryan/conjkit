@@ -10,6 +10,7 @@
 #include <conjkit/units.hpp>
 
 #include <functional>
+#include <string_view>
 
 /// @brief Continuous contact screening of jointly sampled trajectory pairs.
 namespace conjkit::trajectory_mc {
@@ -23,6 +24,29 @@ enum class Error {
     unresolved_contact,  ///< The geometric bounds did not decide contact.
     statistics_failure   ///< The confidence calculation failed.
 };
+
+/// @brief Name a trajectory mc failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_plan:
+        return "invalid_plan";
+    case Error::incompatible_draw:
+        return "incompatible_draw";
+    case Error::incomplete_coverage:
+        return "incomplete_coverage";
+    case Error::invalid_factors:
+        return "invalid_factors";
+    case Error::source_failure:
+        return "source_failure";
+    case Error::unresolved_contact:
+        return "unresolved_contact";
+    case Error::statistics_failure:
+        return "statistics_failure";
+    }
+    return "unknown";
+}
 
 /// @brief One draw shared by both objects, all epochs and any common physical parameters.
 struct Draw {

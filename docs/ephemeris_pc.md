@@ -24,7 +24,7 @@ matrix with explicit zero velocity blocks still declares a full state.
 | `Transport::sampled` with `Options::orbital` set | `cara` | 6×6, two-body covariance transport with interpolated mean states |
 | `Transport::ballistic` | C++ only | 6×6, constant random velocity error |
 
-Link `conjkit::ephemeris_pc` and include
+Link `conjkit::probability` and include
 [ephemeris_pc.hpp](../probability/include/conjkit/ephemeris_pc.hpp).
 
 ```cpp
@@ -198,10 +198,10 @@ the default model reports no count.
 Parse two distinct, inertial, frame-matched `io::Oem` products with
 `io::parse_provider_oem_kvn` or `io::parse_provider_oem_xml` to retain full
 covariances. Pin `io::OffsetTable` for UTC-to-TAI conversion. Link
-`conjkit::oem_ephemeris_pc` and include `<conjkit/io/ephemeris_pc.hpp>` for
+`conjkit::io` and include `<conjkit/io/ephemeris_pc.hpp>` for
 the two-product overload. Without a window it uses positive-duration overlap
-of usable spans at revision 1. `conjkit::ephemeris_pc` itself takes sampled
-tracks or a normalized ledger and reads no message format.
+of usable spans at revision 1. `<conjkit/ephemeris_pc.hpp>` itself takes
+sampled tracks or a normalized ledger and reads no message format.
 
 For explicit revisions, tails or splits, normalize once. Pass the same
 `trajectory::Ledger` to `ephemeris::contacts` and `ephemeris_pc::evaluate`.

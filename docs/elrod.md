@@ -8,7 +8,7 @@
 
 Elrod estimates the Gaussian probability inside the collision disk by
 integrating chords parallel to the projected miss vector. Link
-`conjkit::elrod` and supply the same projected Gaussian and combined
+`conjkit::probability` and supply the same projected Gaussian and combined
 radius as for [the principal-axis rules](pc.md). All lengths are in meters.
 [Encounter preparation](geometry.md#encounter-projection) projects the miss
 onto the plane perpendicular to relative velocity. Reversing the normal
@@ -18,7 +18,7 @@ or either in-plane axis leaves the disk probability unchanged.
 #include <conjkit/elrod.hpp>
 
 const conjkit::pc::Plane plane{{3., 4.}, 9., 2., 5.};
-const auto result = conjkit::pc::elrod(plane, 1., {.order = 63});
+const auto result = conjkit::pc::elrod(plane, {1.}, {.order = 63});
 ```
 
 Check the returned `std::expected` before reading `probability`.

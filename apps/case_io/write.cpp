@@ -19,9 +19,10 @@ namespace st = study;
 /// @param m Request with explicit typed options.
 /// @return Canonical method descriptor.
 std::string descriptor(const st::Method& m) {
-    const auto& e = *methods::describe(m.request.method);
+    // A reference identity has no registered entry and no options.
+    const auto* e = methods::describe(m.request.method);
     Object options;
-    if (e.adapter == methods::Adapter::ephemeris) {
+    if (e && e->adapter == methods::Adapter::ephemeris) {
         const auto& i = m.integration;
         options = {{"max_step_s", number(i.max_step_s)},
                    {"max_nodes", integer(i.max_nodes)},
@@ -41,21 +42,21 @@ std::string descriptor(const st::Method& m) {
         options = {{"seed", integer(sample->seed)},
                    {"trials", integer(sample->trials)},
                    {"confidence", number(sample->confidence)}};
-    } else if (e.options == methods::OptionKind::principal) {
+    } else if (e && e->options == methods::OptionKind::principal) {
         const auto* typed = std::get_if<pc::PrincipalOptions>(&m.request.options);
         const auto o = typed ? *typed : pc::PrincipalOptions{};
-        options = {{"mode", number(o.mode)},
+        options = {{"mode", number(o.mode.cara())},
                    {"covariance_policy", q(policy_name(o.covariance_policy))},
                    {"minimum_variance_m2", number(o.minimum_variance_m2)},
                    {"adaptive_fallback", flag(o.adaptive_fallback)}};
-    } else if (e.options == methods::OptionKind::elrod) {
+    } else if (e && e->options == methods::OptionKind::elrod) {
         const auto* typed = std::get_if<pc::ElrodOptions>(&m.request.options);
         const auto o = typed ? *typed : pc::ElrodOptions{};
         options = {{"order", integer(o.order)},
                    {"max_order", integer(o.max_order)},
                    {"covariance_policy", q(policy_name(o.covariance_policy))},
                    {"minimum_variance_m2", number(o.minimum_variance_m2)}};
-    } else if (e.options == methods::OptionKind::foster) {
+    } else if (e && e->options == methods::OptionKind::foster) {
         const auto* typed = std::get_if<methods::FosterSettings>(&m.request.options);
         const auto o = typed ? *typed : methods::FosterSettings{};
         options = {{"zero_miss",
@@ -65,8 +66,8 @@ std::string descriptor(const st::Method& m) {
                    {"covariance_policy", q(policy_name(o.covariance_policy))},
                    {"minimum_variance_m2", number(o.minimum_variance_m2)}};
     }
-    return obj({{"method", q(e.name)},
-                {"revision", q(e.revision)},
+    return obj({{"method", q(m.name())},
+                {"revision", q(m.revision())},
                 {"required", flag(m.required)},
                 {"options", obj(options)}});
 }
@@ -126,8 +127,8 @@ Object manifest(const Case& c, const study::PreparedStudy& prepared) {
         const auto& v = std::get<st::Campaign>(spec.source);
         model["source"] = q("supplied_ephemerides");
         for (const auto& m : spec.methods) {
-            if (methods::describe(m.request.method)->is_disk() &&
-                m.request.minimum_variance_m2() > 0.) {
+            const auto* entry = methods::describe(m.request.method);
+            if (entry && entry->is_disk() && m.request.minimum_variance_m2() > 0.) {
                 model["comparison_scope"] = q("variance_floor");
                 break;
             }
@@ -171,28 +172,28 @@ Object manifest(const Case& c, const study::PreparedStudy& prepared) {
         model["offsets_end"] = q(date(v.offsets_end));
         const auto add = [&](const st::Product& p, const std::string& name) {
             List residual, perturbed;
-            for (const auto& item : p.marginalized)
+            for (const auto& item : p->marginalized)
                 residual.push_back(q(item));
-            for (const auto& item : p.perturbed)
+            for (const auto& item : p->perturbed)
                 perturbed.push_back(q(item));
-            products.push_back(
-                obj({{"scenario", q(name)},
-                     {"marginalized", list(residual)},
-                     {"perturbed", list(perturbed)},
-                     {"position_error_m", p.error ? number(p.error->position_m) : "null"},
-                     {"derivative_error_m",
-                      p.error && p.error->derivative_m ? number(*p.error->derivative_m) : "null"},
-                     {"id", integer(p.id)},
-                     {"name", q(p.object_id())},
-                     {"revision", integer(p.revision)},
-                     {"source", q(digest::hex(p.source))},
-                     {"created_ns", integer(p.created.tai_ns)},
-                     {"received_ns", integer(p.received.tai_ns)},
-                     {"expires_ns", integer(p.expires.tai_ns)},
-                     {"conditioning", q(p.conditioning)}}));
+            products.push_back(obj(
+                {{"scenario", q(name)},
+                 {"marginalized", list(residual)},
+                 {"perturbed", list(perturbed)},
+                 {"position_error_m", p->error ? number(p->error->position_m) : "null"},
+                 {"derivative_error_m",
+                  p->error && p->error->derivative_m ? number(*p->error->derivative_m) : "null"},
+                 {"id", integer(p->id)},
+                 {"name", q(p.object_id())},
+                 {"revision", integer(p->revision)},
+                 {"source", q(digest::hex(p->source))},
+                 {"created_ns", integer(p->created.tai_ns)},
+                 {"received_ns", integer(p->received.tai_ns)},
+                 {"expires_ns", integer(p->expires.tai_ns)},
+                 {"conditioning", q(p->conditioning)}}));
         };
-        for (const auto& p : v.catalog)
-            add(p, v.scenarios.front().id);
+        for (const auto& product : v.catalog)
+            add(product, v.scenarios.front().id);
         for (const auto& s : v.scenarios) {
             Object scenario{
                 {"id", q(s.id)},
@@ -211,8 +212,8 @@ Object manifest(const Case& c, const study::PreparedStudy& prepared) {
                                              {"measurement", q(digest::hex(e->measurement))}});
             }
             scenarios.push_back(obj(scenario));
-            for (const auto& p : s.overlay)
-                add(p, s.id);
+            for (const auto& product : s.overlay)
+                add(product, s.id);
         }
         model["products"] = list(products);
         model["scenarios"] = list(scenarios);
@@ -272,19 +273,18 @@ std::string geometry(const st::Geometry& g, const st::Duty& duty) {
 Object outcome(const st::Row& r, const st::PreparedStudy& p, const std::string& config,
                const std::string& scope) {
     const auto& m = p.spec().methods.at(r.ordinal);
-    const auto& e = *methods::describe(m.request.method);
     auto f = identity(p.duties().empty() ? nullptr : &p.duties()[r.duty]);
     f["ordinal"] = std::to_string(r.ordinal);
     f["required"] = flag(m.required);
-    f["method"] = q(e.name);
-    f["revision"] = q(e.revision);
+    f["method"] = q(m.name());
+    f["revision"] = q(m.revision());
     f["visit"] = r.visit ? std::to_string(*r.visit) : "null";
     f["status"] = q(status(r.status()));
     const auto source = p.duties().empty() ? methods::Source::plane : methods::Source::campaign;
     const auto quantity = r.quantity();
     const auto measurement = r.measurement();
     f["quantity"] = q(wire::quantity(quantity));
-    f["domain"] = q(wire::domain(e.contract(source).domain));
+    f["domain"] = q(wire::domain(m.contract(source)->domain));
     f["value"] =
         measurement ? std::visit([](auto v) { return number(v.value); }, *measurement) : "null";
     f["units"] = q(quantity == st::Quantity::expected_inward_entries ? "entries" : "dimensionless");
@@ -452,19 +452,19 @@ Receipt run(const Case& c, const study::PreparedStudy& p, const json::Path& dest
     st::StreamSummary summary;
     if (stream) {
         const auto result = st::execute_streaming(p, work, writer);
-        if (!result) fail(6, "native transaction failed");
+        if (!result) fail(Exit::output, "native transaction failed");
         summary = *result;
     } else {
         auto result = st::execute(p, work);
-        if (!result || !result->reconciles(p)) fail(6, "native transaction failed");
+        if (!result || !result->reconciles(p)) fail(Exit::output, "native transaction failed");
         summary = {result->rows.size(), result->expected, result->incomplete};
         for (auto& r : result->rows) {
             const auto* visit =
                 r.visit ? &result->geometry.at(r.duty).visits.at(*r.visit) : nullptr;
-            if (!writer.stage(std::move(r), visit)) fail(6, "cannot stage row");
+            if (!writer.stage(std::move(r), visit)) fail(Exit::output, "cannot stage row");
         }
         if (!writer.commit(summary, std::move(result->geometry), work))
-            fail(6, "incomplete output");
+            fail(Exit::output, "incomplete output");
     }
 
     return {summary, writer.scientific_digest()};

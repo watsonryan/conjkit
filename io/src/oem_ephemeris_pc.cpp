@@ -10,14 +10,14 @@
 
 namespace conjkit::ephemeris_pc {
 std::expected<Report, Error> evaluate(const io::Oem& primary, const io::Oem& secondary,
-                                      io::OffsetTable offsets, double radius_m,
+                                      io::OffsetTable offsets, HardBodyRadius radius,
                                       encounter::Independent independent, Options options,
                                       std::uint64_t primary_id, std::uint64_t secondary_id) {
     if (primary.object_id.empty() || secondary.object_id.empty() ||
         primary.object_id == secondary.object_id || !primary_id || !secondary_id ||
         primary_id == secondary_id)
         return std::unexpected(Error::invalid_pair);
-    if (!valid(radius_m, options)) return std::unexpected(Error::invalid_options);
+    if (!valid(radius, options)) return std::unexpected(Error::invalid_options);
     if (primary.segments.empty() || secondary.segments.empty())
         return std::unexpected(Error::invalid_track);
     const auto frame = primary.segments.front().frame;
@@ -53,6 +53,6 @@ std::expected<Report, Error> evaluate(const io::Oem& primary, const io::Oem& sec
             return std::unexpected(Error::numerical_range);
         return std::unexpected(Error::invalid_track);
     }
-    return evaluate(*ledger, radius_m, independent, options);
+    return evaluate(*ledger, radius, independent, options);
 }
 } // namespace conjkit::ephemeris_pc

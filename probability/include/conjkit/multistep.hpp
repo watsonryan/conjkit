@@ -10,6 +10,7 @@
 #include <conjkit/pc.hpp>
 #include <conjkit/simulation.hpp>
 #include <conjkit/uncertainty.hpp>
+#include <string_view>
 #include <variant>
 
 /// @brief End-to-end selection with derived applicability and retained stage evidence.
@@ -107,6 +108,25 @@ enum class Error {
     external_scope,  ///< Missing event identity or inconsistent external study scope.
     invalid_result   ///< Derived stage evidence violated the selector contract.
 };
+
+/// @brief Name a multistep failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_study:
+        return "invalid_study";
+    case Error::covariance:
+        return "covariance";
+    case Error::invalid_options:
+        return "invalid_options";
+    case Error::external_scope:
+        return "external_scope";
+    case Error::invalid_result:
+        return "invalid_result";
+    }
+    return "unknown";
+}
 /// @brief Result from an optional stage. Empty means the stage was skipped.
 /// @tparam Value Successful return type.
 /// @tparam Failure Stage-specific failure type.

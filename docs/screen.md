@@ -10,7 +10,7 @@ Use `screen::exclude` to prove separation under deterministic motion bounds.
 Use `screen::linear` to test a constant-velocity pass through a fixed volume.
 A chord can miss contact along a curved path.
 
-Link `conjkit::screen` and include [screen.hpp](../screening/include/conjkit/screen.hpp).
+Link `conjkit::screening` and include [screen.hpp](../screening/include/conjkit/screen.hpp).
 Express secondary minus primary in one Cartesian frame at a common epoch.
 Use meters, seconds, box **half-widths** and ellipsoid **semi-axes**.
 Volumes and time intervals include their boundaries.

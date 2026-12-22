@@ -7,6 +7,7 @@
 
 #include <conjkit/screen.hpp>
 #include <span>
+#include <string_view>
 
 /// @brief Deterministic, paged screening of a fixed catalog snapshot.
 namespace conjkit::fleet {
@@ -66,6 +67,27 @@ enum class Error {
     invalid_cursor,     ///< Cursor exceeds total work.
     no_capacity         ///< Pending work with no output slots.
 };
+
+/// @brief Name a fleet failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_grid:
+        return "invalid_grid";
+    case Error::invalid_catalog:
+        return "invalid_catalog";
+    case Error::invalid_volume:
+        return "invalid_volume";
+    case Error::inventory_overflow:
+        return "inventory_overflow";
+    case Error::invalid_cursor:
+        return "invalid_cursor";
+    case Error::no_capacity:
+        return "no_capacity";
+    }
+    return "unknown";
+}
 
 /**
  * @brief Evaluate each pair in input order, then each of its time slabs chronologically.

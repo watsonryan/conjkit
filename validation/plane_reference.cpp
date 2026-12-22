@@ -47,9 +47,12 @@ int main() {
         std::cout << index << ' ' << method << ' ';
         // Exercise the production policy of each method, including Elrod's NPD-only retry.
         if (method == "elrod") {
-            emit(elrod(p, radius, {64, 65536}));
+            emit(elrod(p, {radius}, {64, 65536}));
         } else if (method == "principal" || method == "adaptive") {
-            emit(principal_circle(p, radius, {method == "adaptive" ? 1 : 64, true}));
+            emit(principal_circle(
+                p, {radius},
+                {method == "adaptive" ? PrincipalMode::adaptive() : PrincipalMode::fixed(64),
+                 true}));
         } else {
             FosterOptions controls{};
             if (method == "square")
@@ -58,7 +61,7 @@ int main() {
                 controls.region = FosterRegion::equal_area_square;
             else if (method != "circle")
                 return 2;
-            emit(foster(p, radius, controls));
+            emit(foster(p, {radius}, controls));
         }
         std::cout << '\n';
     }

@@ -4,6 +4,7 @@
  * @author Watson
  */
 #pragma once
+#include <conjkit/case_io.hpp>
 #include "screening/options.hpp"
 #include <span>
 
@@ -24,5 +25,5 @@ bool complete(const Options& options, const pair_screen::Result& result);
 /// @param command Selected trajectory subcommand.
 /// @param args Arguments following the subcommand.
 /// @return Exit code indicating complete or partial classification.
-int run(std::string_view command, std::span<const std::string> args);
+Exit run(std::string_view command, std::span<const std::string> args);
 } // namespace conjkit::case_io::pair

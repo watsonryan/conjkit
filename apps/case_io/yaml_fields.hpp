@@ -5,6 +5,7 @@
  */
 #pragma once
 #include <conjkit/case_io.hpp>
+#include "remedy.hpp"
 
 #include <yaml-cpp/eventhandler.h>
 #include <yaml-cpp/parser.h>
@@ -30,9 +31,12 @@ using Mark = YAML::Mark;            ///< YAML document location.
 /// @param why Machine-readable reason and optional detail.
 /// @param code Command exit class.
 /// @throws Diagnostic The first input fault.
-[[noreturn]] inline void error(const std::string& path, Mark mark, Text why, int code = 2) {
-    throw Diagnostic{code, path + ":" + std::to_string(mark.line + 1) + ":" +
-                               std::to_string(mark.column + 1) + " " + std::string(why)};
+[[noreturn]] inline void error(const std::string& path, Mark mark, Text why,
+                               Exit code = Exit::usage) {
+    throw Diagnostic{code,
+                     path + ":" + std::to_string(mark.line + 1) + ":" +
+                         std::to_string(mark.column + 1) + " " + std::string(why),
+                     remedy_of(why)};
 }
 
 /// @brief Recognize an unquoted decimal token without converting it or rejecting IDs like E1.
@@ -78,7 +82,9 @@ struct Field {
     /// @brief Fail at the current value.
     /// @param why Stable reason identifier.
     /// @param code Invalid request or missing authentication.
-    [[noreturn]] void fail(Text why, int code = 2) const { error(path, mark, why, code); }
+    [[noreturn]] void fail(Text why, Exit code = Exit::usage) const {
+        error(path, mark, why, code);
+    }
     /// @brief Resolve a required child without inserting missing fields.
     /// @param key Field name.
     /// @return Owned child.

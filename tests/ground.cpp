@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include <conjkit/io/trajectory.hpp>
-#include "../examples/ground_cases.hpp"
+#include "examples/ground_cases.hpp"
 #include "reporting/check.hpp"
 #include <cmath>
 #include <fstream>
@@ -24,8 +24,8 @@ enum class Passage {
 /// @param passage Motion on the samples around the reported TCA.
 /// @param tolerance Maximum duration of one unresolved refinement cell, in seconds.
 /// @return Complete ground replay with a single independently labeled encounter.
-std::expected<ground::Result, ground::Error> close_passes(const std::string& bytes, Passage passage,
-                                                          double tolerance) {
+std::expected<ground::Result, ground::Failure> close_passes(const std::string& bytes,
+                                                            Passage passage, double tolerance) {
     constexpr Instant begin{epoch - 10000000}, end{epoch + 10000000}, now{epoch - 1000000000},
         expires{epoch + 1000000000};
     const bool repeated = passage == Passage::repeated;
@@ -157,7 +157,7 @@ int main(int argc, char** argv) {
           gated->local.scope.model != low->local.scope.model);
     CHECK(low && low->assessment.priority == monitor && low->ready_for_review());
     if (!low) {
-        std::fprintf(stderr, "execution failure %d\n", int(low.error()));
+        std::fprintf(stderr, "execution failure %d\n", int(low.error().reason));
         return 1;
     }
     CHECK(low->campaign.nominal.coverage.total == 4 && low->campaign.nominal.coverage.hits == 2 &&
@@ -224,6 +224,15 @@ int main(int argc, char** argv) {
     CHECK(expired && expired->unassessed >= 1 && !expired->ready_for_review());
     auto absent = run(bytes, {.absent = true});
     CHECK(!absent && absent.error() == ground::Error::screening);
+    // The inventory check refuses a missing alternative itself, so no component is at fault.
+    CHECK(!absent && std::holds_alternative<std::monostate>(absent.error().cause) &&
+          ground::cause_name(absent.error()).empty());
+    // A superseded message that does not parse stops the message stage, and the failure
+    // keeps the line and the diagnostic of the parser.
+    const auto rejected = run(bytes, {.corrected = true, .unreadable = true});
+    const auto* syntax = rejected ? nullptr : std::get_if<io::ParseError>(&rejected.error().cause);
+    CHECK(!rejected && rejected.error() == ground::Error::message && syntax && syntax->line > 0 &&
+          !syntax->reason.empty() && ground::cause_name(rejected.error()) == syntax->reason);
     auto recon = run(bytes, {.reconstructed = true});
     CHECK(!recon && recon.error() == ground::Error::screening);
     auto gap = run(bytes, {.gap = true});

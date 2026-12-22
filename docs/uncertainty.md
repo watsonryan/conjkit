@@ -11,7 +11,7 @@ full Cartesian state. When one covariance is missing, `frisbee` estimates
 a replacement along the miss direction. Use `maximum` or `dilution` to
 test how the disk probability changes when standard deviations change.
 
-Link `conjkit::uncertainty` and include
+Link `conjkit::probability` and include
 [uncertainty.hpp](../probability/include/conjkit/uncertainty.hpp). Supply SI inputs.
 
 ## Common density error
@@ -106,7 +106,7 @@ square axes follow the projected miss, with an explicit zero-miss policy.
 
 namespace u = conjkit::uncertainty;
 const u::Pair pair{{2., 0.}, {4., 0., 4.}, {1., 0., 1.}};
-const auto study = u::dilution(pair, 1., {.scales = u::Scaling::separate});
+const auto study = u::dilution(pair, {1.}, {.scales = u::Scaling::separate});
 ```
 
 `dilution` runs common, primary-only, secondary-only or two separate

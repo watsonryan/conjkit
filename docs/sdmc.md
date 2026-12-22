@@ -9,7 +9,7 @@ interval under linear or two-body motion. Each pair of trajectories
 contributes one hit at most, including pairs that overlap at the start.
 Only the two Kepler solvers support equinoctial state errors.
 
-Link `conjkit::sdmc` and include [sdmc.hpp](../probability/include/conjkit/sdmc.hpp).
+Link `conjkit::probability` and include [sdmc.hpp](../probability/include/conjkit/sdmc.hpp).
 
 ## Study design
 

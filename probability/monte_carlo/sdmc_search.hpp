@@ -5,32 +5,15 @@
  */
 #pragma once
 #include "sdmc_internal.hpp"
+#include <conjkit/errors.hpp>
+#include "core/numerics/vec3.hpp"
 
 #include <limits>
 
 namespace conjkit::sdmc::detail {
-/// @brief Secondary minus primary vector.
-/// @param b Secondary value.
-/// @param a Primary value.
-/// @return Relative vector.
-inline Vec3 difference(const Vec3& b, const Vec3& a) noexcept {
-    return {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
-}
-
-/// @brief Euclidean norm.
-/// @param v Three components.
-/// @return Vector length.
-inline double norm(const Vec3& v) noexcept {
-    return std::hypot(v[0], v[1], v[2]);
-}
-
-/// @brief Inner product.
-/// @param a Left vector.
-/// @param b Right vector.
-/// @return Scalar product.
-inline double dot(const Vec3& a, const Vec3& b) noexcept {
-    return std::fma(a[0], b[0], std::fma(a[1], b[1], a[2] * b[2]));
-}
+using numerics::difference;
+using numerics::dot;
+using numerics::norm;
 
 /// @brief State at a node of the continuous event search.
 struct Point {
@@ -119,7 +102,7 @@ struct Search {
                 if (i >= 80 || t == a.time || t == b.time)
                     return std::unexpected(Error::no_convergence);
                 const auto p = at(t);
-                if (!p) return std::unexpected(p.error());
+                if (!p) return error_of(p);
                 if (p->distance <= window.radius_m)
                     b = *p;
                 else
@@ -167,13 +150,13 @@ struct Search {
                 }
             }
             const auto p = at(t);
-            if (!p) return std::unexpected(p.error());
+            if (!p) return error_of(p);
             if (std::abs(p->slope) <= rate * options.time_tolerance_s ||
                 b.time - a.time <= options.time_tolerance_s) {
                 if (resolved(*p)) return *p;
                 ambiguous = true;
             }
-            if (!p->slope) return std::unexpected(Error::unresolved_contact);
+            if (p->slope == 0.) return std::unexpected(Error::unresolved_contact);
             if (p->slope < 0)
                 a = *p;
             else
@@ -234,7 +217,7 @@ struct Search {
             Point p = b;
             if (convex && a.slope < 0 && b.slope > 0) {
                 auto min = minimum(a, b, at, rate);
-                if (!min) return std::unexpected(min.error());
+                if (!min) return error_of(min);
                 p = *min;
                 update(p);
             }
@@ -259,7 +242,7 @@ struct Search {
         const double t = std::midpoint(a.time, b.time);
         if (t == a.time || t == b.time) return std::unexpected(Error::no_convergence);
         const auto mid = at(t);
-        if (!mid) return std::unexpected(mid.error());
+        if (!mid) return error_of(mid);
         auto first = scan(a, *mid, at, acceleration, depth + 1);
         if (!first) return first;
         return scan(*mid, b, at, acceleration, depth + 1);

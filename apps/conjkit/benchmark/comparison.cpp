@@ -26,17 +26,17 @@ AlternativeFiles alternative_files(const Value& fleet, std::span<const Event> ev
     AlternativeFiles paths;
     if (fleet.HasMember("alternative_files")) {
         const auto& inventory = field(fleet, "alternative_files");
-        if (!inventory.IsObject()) fail(3, "invalid fleet alternatives");
+        if (!inventory.IsObject()) fail(Exit::input, "invalid fleet alternatives");
         for (const auto& entry : inventory.GetObject()) {
             const auto id = text(entry.name);
             if (id.empty() || id != pair::decimal_id(id) || !entry.value.IsArray() ||
                 entry.value.Size() < 2)
-                fail(3, "invalid fleet alternative ID or file list");
+                fail(Exit::input, "invalid fleet alternative ID or file list");
             auto& files = paths[id];
             for (const auto& value : entry.value.GetArray()) {
                 const auto file = text(value);
                 if (file.empty() || !files.insert(file).second)
-                    fail(3, "invalid fleet alternative path");
+                    fail(Exit::input, "invalid fleet alternative path");
             }
         }
         return paths;
@@ -50,7 +50,7 @@ AlternativeFiles alternative_files(const Value& fleet, std::span<const Event> ev
                         .second;
     const auto count = index(fleet, "sources");
     if (count > index(fleet, "objects") && seen != count)
-        fail(3, "rerun fleet to identify alternative trajectories without events");
+        fail(Exit::input, "rerun fleet to identify alternative trajectories without events");
     std::erase_if(paths, [](const auto& item) { return item.second.size() < 2; });
     return paths;
 }
@@ -69,7 +69,7 @@ class Reference final : public std::streambuf {
         if (size <= 0) {
             int err{};
             gzerror(file_.get(), &err);
-            if (size < 0 || err != Z_OK) fail(3, "corrupt or truncated TraCSS key");
+            if (size < 0 || err != Z_OK) fail(Exit::input, "corrupt or truncated TraCSS key");
             return traits_type::eof();
         }
         hash_.update(std::as_bytes(std::span(buffer_.data(), std::size_t(size))));
@@ -95,13 +95,14 @@ class Reference final : public std::streambuf {
         : file_(std::filesystem::is_regular_file(path) ? gzopen(path.string().c_str(), "rb")
                                                        : nullptr,
                 gzclose) {
-        if (!file_) fail(3, "cannot open TraCSS reference " + path.string());
+        if (!file_) fail(Exit::input, "cannot open TraCSS reference " + path.string());
     }
 
     /// @brief Verify both passes read identical bytes.
     /// @return SHA-256 of the decompressed CSV.
     std::string checksum() const {
-        if (!first_ || *first_ != hash_.finish()) fail(3, "TraCSS key changed during comparison");
+        if (!first_ || *first_ != hash_.finish())
+            fail(Exit::input, "TraCSS key changed during comparison");
         return digest::hex(*first_);
     }
 };
@@ -175,7 +176,7 @@ json::Object benchmark_fleet(const Settings& settings,
     const auto summary = load_summary(settings.folder, &events);
     const auto fleet = parse(summary);
     if (boolean(fleet, "relative") || str(fleet, "frame") != "EME2000")
-        fail(2, "TraCSS comparison requires UTC fleet inputs in EME2000");
+        fail(Exit::usage, "TraCSS comparison requires UTC fleet inputs in EME2000");
     Reference bytes(settings.reference);
     std::istream key(&bytes);
     std::array<Errors, names.size()> errors{};
@@ -244,8 +245,9 @@ json::Object benchmark_fleet(const Settings& settings,
         line += "," + (r && a ? flag(row.criteria_match) : "") + "," +
                 (reference ? number(*reference) : "") + "," + (actual ? number(*actual) : "") +
                 "," + (actual && reference ? flag(flip) : "") + "," +
-                (a ? cell(a->pc_reason) : "") + "," + (r ? std::to_string(r->tca.tai_ns) : "") +
-                "," + (a ? std::to_string(a->tca.tai_ns) : "") + "," +
+                (a ? cell(reason_name(a->pc_reason)) : "") + "," +
+                (r ? std::to_string(r->tca.tai_ns) : "") + "," +
+                (a ? std::to_string(a->tca.tai_ns) : "") + "," +
                 (a && a->combined_radius_m ? number(*a->combined_radius_m) : "");
         for (const auto* e : {r, a})
             for (unsigned side = 0; side < 2; ++side)

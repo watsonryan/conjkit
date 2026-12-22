@@ -178,7 +178,7 @@ Status integrate_full(const FullStep& x, const FullStep& y, double radius, const
     }
     const double duration = static_cast<double>(elapsed(s.begin, s.end)) * 1.e-9;
     auto result = rates::integrate([&](double t) { return full_flow(x, y, t / duration); },
-                                   {0., duration}, radius, options.integration);
+                                   {0., duration}, HardBodyRadius{radius}, options.integration);
     if (!result) {
         s.fault = result.error();
         return Status::rate_failure;
@@ -199,7 +199,7 @@ Status integrate_sampled(Supports a, Supports b, double radius, const Options& o
     }
     const double duration = static_cast<double>(elapsed(s.begin, s.end)) * 1.e-9;
     auto result = rates::integrate([&](double t) { return relative(a, b, t / duration); },
-                                   {0., duration}, radius, options.integration);
+                                   {0., duration}, HardBodyRadius{radius}, options.integration);
     if (!result) {
         s.fault = result.error();
         return Status::rate_failure;

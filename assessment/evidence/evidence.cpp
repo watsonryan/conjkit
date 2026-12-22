@@ -349,32 +349,32 @@ std::string encode(const Record& r) {
         number(r.entry_upper->upper);
     }
     out << ",\"value_class\":" << r.value.index() << ",\"value\":";
-    if (const auto* v = std::get_if<Point>(&r.value))
-        number(v->pc);
-    else if (const auto* v = std::get_if<ModelUpper>(&r.value))
-        number(v->upper);
-    else if (const auto* v = std::get_if<Proxy>(&r.value))
-        number(v->value);
-    else if (const auto* v = std::get_if<Enclosure>(&r.value)) {
+    if (const auto* point = std::get_if<Point>(&r.value))
+        number(point->pc);
+    else if (const auto* bound = std::get_if<ModelUpper>(&r.value))
+        number(bound->upper);
+    else if (const auto* proxy = std::get_if<Proxy>(&r.value))
+        number(proxy->value);
+    else if (const auto* interval = std::get_if<Enclosure>(&r.value)) {
         out << '[';
-        number(v->low);
+        number(interval->low);
         out << ',';
-        number(v->high);
+        number(interval->high);
         out << ']';
-    } else if (const auto* v = std::get_if<Statistical>(&r.value)) {
-        out << "{\"trials\":\"" << v->counts.trials << "\",\"hits\":\"" << v->counts.hits
+    } else if (const auto* sample = std::get_if<Statistical>(&r.value)) {
+        out << "{\"trials\":\"" << sample->counts.trials << "\",\"hits\":\"" << sample->counts.hits
             << "\",\"lower\":";
-        number(v->limits.lower);
+        number(sample->limits.lower);
         out << ",\"upper\":";
-        number(v->limits.upper);
+        number(sample->limits.upper);
         out << ",\"confidence\":";
-        number(v->limits.confidence);
+        number(sample->limits.confidence);
         out << '}';
-    } else if (const auto* v = std::get_if<Entries>(&r.value)) {
+    } else if (const auto* entries = std::get_if<Entries>(&r.value)) {
         out << "{\"expected\":";
-        number(v->expected);
+        number(entries->expected);
         out << ",\"conditional_pc\":";
-        number(v->conditional_pc);
+        number(entries->conditional_pc);
         out << '}';
     } else
         out << "null";

@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include <conjkit/study.hpp>
-#include "../reporting/check.hpp"
+#include "reporting/check.hpp"
 #include <cmath>
 #include <limits>
 #include <type_traits>
@@ -231,7 +231,8 @@ int main() {
     invalid({M::sample_disk, methods::SampleSettings{1, sampling::max_shard_trials + 1, .95}});
     invalid({M::elrod, pc::ElrodOptions{5, 5}});
     invalid({M::elrod, pc::ElrodOptions{64, 128, -1.}});
-    invalid({M::principal_circle, pc::PrincipalOptions{.mode = 0}});
+    invalid({M::principal_circle,
+             pc::PrincipalOptions{.mode = pc::PrincipalMode::equal_area_square()}});
     invalid({M::foster_circle, methods::FosterSettings{.relative_tolerance = 1.}});
     invalid({M::foster_square, methods::FosterSettings{.max_refinements = 0}});
     return finish();

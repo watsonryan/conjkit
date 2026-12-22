@@ -5,6 +5,8 @@
  */
 #pragma once
 #include <conjkit/hall.hpp>
+#include <conjkit/errors.hpp>
+#include "core/numerics/vec3.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -29,26 +31,11 @@ using Vector6 = std::array<double, 6>;
 /// @brief Full turn in radians.
 inline constexpr double turn = 2 * std::numbers::pi;
 
-/// @brief Scalar product of two three-vectors.
-/// @param a First vector.
-/// @param b Second vector.
-/// @return Scalar product.
-inline double dot(Vec3 a, Vec3 b) noexcept {
-    return std::fma(a[0], b[0], std::fma(a[1], b[1], a[2] * b[2]));
-}
-/// @brief Three-dimensional cross product.
-/// @param a First vector.
-/// @param b Second vector.
-/// @return Right-handed product.
-inline Vec3 cross(Vec3 a, Vec3 b) noexcept {
-    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-}
-/// @brief Euclidean length of a three-vector.
-/// @param a Input vector.
-/// @return Nonnegative Euclidean norm.
-inline double norm(Vec3 a) noexcept {
-    return std::hypot(a[0], a[1], a[2]);
-}
+using numerics::cross;
+using numerics::difference;
+using numerics::dot;
+using numerics::norm;
+
 /// @brief Product of a vector and a scalar.
 /// @param v Input vector.
 /// @param s Scalar multiplier.
@@ -57,15 +44,6 @@ inline Vec3 scale(Vec3 v, double s) noexcept {
     for (auto& x : v)
         x *= s;
     return v;
-}
-/// @brief Three-vector difference.
-/// @param a Minuend.
-/// @param b Subtrahend.
-/// @return Componentwise difference.
-inline Vec3 minus(Vec3 a, Vec3 b) noexcept {
-    for (int i = 0; i < 3; ++i)
-        a[i] -= b[i];
-    return a;
 }
 /// @brief Apply a three-dimensional linear map.
 /// @param a Matrix in row-major order.
@@ -171,7 +149,7 @@ inline std::expected<Elements, Error> elements(CartesianState state, double mu,
     const double x = h[0] / (momentum + h[2]), y = -h[1] / (momentum + h[2]);
     const double s = 2. / (1 + x * x + y * y);
     const Vec3 u{1 - s * x * x, s * x * y, -s * x}, w{s * x * y, 1 - s * y * y, s * y};
-    const auto e = minus(scale(cross(v, h), 1. / mu), scale(r, 1. / length));
+    const auto e = difference(scale(cross(v, h), 1. / mu), scale(r, 1. / length));
     const double f = dot(e, u), g = dot(e, w), q = std::sqrt(1 - f * f - g * g);
     if (!(q > 0)) return std::unexpected(Error::orbit);
     const double X = dot(r, u) / a + f, Y = dot(r, w) / a + g;
@@ -188,7 +166,7 @@ inline std::expected<Elements, Error> elements(CartesianState state, double mu,
 /// @return Mean elements in the north chart unless near its retrograde singularity.
 inline std::expected<Elements, Error> orbit_elements(CartesianState state, double mu) noexcept {
     const auto nearest = elements(state, mu);
-    if (!nearest) return std::unexpected(nearest.error());
+    if (!nearest) return error_of(nearest);
     if (nearest->pole < 0 && std::hypot(nearest->values[3], nearest->values[4]) > .001)
         return elements(state, mu, 1);
     return nearest;

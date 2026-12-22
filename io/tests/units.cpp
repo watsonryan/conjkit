@@ -3,7 +3,7 @@
  * @brief Compare dimensional KVN and XML fields with independently rounded SI values.
  * @author Watson
  */
-#include "../../tests/reporting/check.hpp"
+#include "reporting/check.hpp"
 #include <conjkit/io/products.hpp>
 #include <bit>
 #include <cstdint>

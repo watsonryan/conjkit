@@ -20,7 +20,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.patches import Circle
 from matplotlib.ticker import MaxNLocator
 import numpy as np
-import scienceplots  # Register styles before selecting them.
+import scienceplots  # noqa: F401  Imported to register its styles before selecting them.
 
 
 ## @brief Method labels for the numerical selector codes in sequence.hpp.

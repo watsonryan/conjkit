@@ -12,36 +12,60 @@ using namespace json;
 
 namespace {} // namespace
 
-/// @brief Publish the single native method registry, including unavailable external identities.
+/// @brief Publish the executable methods with their descriptions, then the reference identities.
 /// @return Complete capability manifest.
 std::string capabilities() {
     List entries;
     for (const auto& e : methods::registry()) {
+        const auto& d = *catalog::description(e.method);
         List sources;
         for (const auto source : e.sources)
             if (!source.empty()) sources.push_back(q(source));
         entries.push_back(obj({{"id", q(e.name)},
                                {"revision", q(e.revision)},
-                               {"native", flag(e.executable())},
+                               {"native", flag(true)},
                                {"cli", flag(!sources.empty())},
-                               {"adapter", q(methods::name(e.adapter))},
-                               {"family", q(methods::name(e.family))},
+                               {"adapter", q(catalog::name(e.adapter))},
+                               {"family", q(catalog::name(d.family))},
                                {"sources", list(sources)},
-                               {"input_kind", q(methods::name(e.input))},
-                               {"request_type", q(e.request_type)},
-                               {"option_kind", q(methods::name(e.options))},
-                               {"settings", q(e.settings)},
-                               {"quantity", q(methods::name(e.output))},
-                               {"workspace", q(methods::name(e.workspace))},
-                               {"comparator", q(methods::name(e.comparator))},
+                               {"input_kind", q(catalog::name(d.input))},
+                               {"request_type", q(d.request_type)},
+                               {"option_kind", q(catalog::name(e.options))},
+                               {"settings", q(d.settings)},
+                               {"quantity", q(catalog::name(e.output))},
+                               {"workspace", q(catalog::name(d.workspace))},
+                               {"comparator", q(catalog::name(d.comparator))},
                                {"selector_revision", q(e.selector_revision)},
-                               {"domain", q(e.domain)},
+                               {"domain", q(d.domain)},
                                {"provider", q(e.provider)},
-                               {"assumptions", q(e.assumptions)},
-                               {"budget", q(e.budget)},
-                               {"input", std::to_string(unsigned(e.input))},
+                               {"assumptions", q(d.assumptions)},
+                               {"budget", q(d.budget)},
+                               {"input", std::to_string(unsigned(d.input))},
                                {"output", std::to_string(unsigned(e.output))}}));
     }
+    // A reference identity has a name, a revision and a family, and no native contract.
+    for (const auto& r : catalog::references())
+        entries.push_back(obj({{"id", q(r.name)},
+                               {"revision", q(r.revision)},
+                               {"native", flag(false)},
+                               {"cli", flag(false)},
+                               {"adapter", q("reference")},
+                               {"family", q(catalog::name(r.family))},
+                               {"sources", list({})},
+                               {"input_kind", q("unavailable")},
+                               {"request_type", q("")},
+                               {"option_kind", q("unavailable")},
+                               {"settings", q("")},
+                               {"quantity", q("none")},
+                               {"workspace", q("none")},
+                               {"comparator", q("none")},
+                               {"selector_revision", q("")},
+                               {"domain", q("")},
+                               {"provider", q("")},
+                               {"assumptions", q("")},
+                               {"budget", q("")},
+                               {"input", "0"},
+                               {"output", "0"}}));
     return obj({{"version", q(CONJKIT_VERSION)},
                 {"selector_revision", q(sequence::revision)},
                 {"methods", list(entries)}});
@@ -63,12 +87,13 @@ std::string method_help(bool markdown) {
            "## Native calls\n\n"
            "| Method | Revision | C++ request | YAML sources | Quantity | Comparison |\n"
            "| --- | --- | --- | --- | --- | --- |\n";
-    for (const auto& e : methods::executable()) {
-        out << "| `" << e.name << "` | `" << e.revision << "` | `" << e.request_type << "` | ";
+    for (const auto& e : methods::registry()) {
+        const auto& d = *catalog::description(e.method);
+        out << "| `" << e.name << "` | `" << e.revision << "` | `" << d.request_type << "` | ";
         if (e.sources[0].empty()) out << "—";
         for (unsigned i = 0; i < e.sources.size(); ++i)
             if (!e.sources[i].empty()) out << (i ? ", `" : "`") << e.sources[i] << "`";
-        out << " | " << methods::name(e.output) << " | " << methods::name(e.comparator) << " |\n";
+        out << " | " << catalog::name(e.output) << " | " << catalog::name(d.comparator) << " |\n";
     }
     out << "\n## Inputs and work limits\n\n"
            "For supplied ephemerides, plane methods evaluate each eligible local minimum. "
@@ -76,17 +101,18 @@ std::string method_help(bool markdown) {
            "the selector revision.\n\n"
            "| Method | Domain | Assumptions | Settings | Provider | Work controls | Selector |\n"
            "| --- | --- | --- | --- | --- | --- | --- |\n";
-    for (const auto& e : methods::executable()) {
-        out << "| `" << e.name << "` | " << e.domain << " | " << e.assumptions << " | "
-            << e.settings << " | " << e.provider << " | " << e.budget << " | "
+    for (const auto& e : methods::registry()) {
+        const auto& d = *catalog::description(e.method);
+        out << "| `" << e.name << "` | " << d.domain << " | " << d.assumptions << " | "
+            << d.settings << " | " << e.provider << " | " << d.budget << " | "
             << (e.selector_revision.empty() ? "—" : e.selector_revision) << " |\n";
     }
     out << "\n## Reference identities\n\n"
            "These names identify external implementations. The study API records their "
            "revisions but cannot execute or score them.\n\n"
            "| Name | Revision | Family |\n| --- | --- | --- |\n";
-    for (const auto& e : methods::references())
-        out << "| `" << e.name << "` | `" << e.revision << "` | " << methods::name(e.family)
+    for (const auto& r : catalog::references())
+        out << "| `" << r.name << "` | `" << r.revision << "` | " << catalog::name(r.family)
             << " |\n";
     return std::move(out).str();
 }
@@ -96,26 +122,27 @@ std::string method_help(bool markdown) {
 /// @param reference Independently supplied JSON roster.
 /// @return Every failed comparison and the identity of the reference.
 Verification verify(const Saved& run, const Value& reference) {
-    if (str(reference, "schema") != "conjkit.reference/v1") fail(3, "unknown reference schema");
+    if (str(reference, "schema") != "conjkit.reference/v1")
+        fail(Exit::input, "unknown reference schema");
     std::set<std::string> wanted;
     for (const auto& [tag, row] : run.logical_rows)
         if (boolean(row, "required")) wanted.insert(tag);
-    if (wanted.empty()) fail(3, "no mandatory reference roster");
+    if (wanted.empty()) fail(Exit::input, "no mandatory reference roster");
     List differences;
     for (const auto& x : array(reference, "rows")) {
-        if (!x.IsObject()) fail(3, "invalid reference row");
+        if (!x.IsObject()) fail(Exit::input, "invalid reference row");
         const auto key = logical(x);
-        if (!wanted.erase(key)) fail(3, "unexpected reference " + key);
+        if (!wanted.erase(key)) fail(Exit::input, "unexpected reference " + key);
         const auto& r = run.logical_rows.at(key);
         if (str(x, "method") != str(r, "method") || str(x, "revision") != str(r, "revision"))
-            fail(3, "incompatible reference method or revision " + key);
+            fail(Exit::input, "incompatible reference method or revision " + key);
         const auto a = real(field(x, "absolute")), b = real(field(x, "relative")),
                    expected = real(field(x, "expected"));
         const auto& y = field(r, "value");
         const bool strict = x.HasMember("strict") && boolean(x, "strict");
         const auto result = study::verify(
             y.IsNumber() ? std::optional<double>{real(y)} : std::nullopt, {expected, a, b, strict});
-        if (!result) fail(3, "invalid verification criterion");
+        if (!result) fail(Exit::input, "invalid verification criterion");
         const auto tolerance = result->tolerance;
         if (!result->passed)
             differences.push_back(obj({{"case", key},
@@ -124,7 +151,7 @@ Verification verify(const Saved& run, const Value& reference) {
                                        {"tolerance", number(tolerance)},
                                        {"strict", flag(strict)}}));
     }
-    if (!wanted.empty()) fail(3, "reference roster missing " + *wanted.begin());
+    if (!wanted.empty()) fail(Exit::input, "reference roster missing " + *wanted.begin());
     const bool complete = boolean(run.coverage, "complete");
     const bool matched = differences.empty();
     return {matched, complete,
@@ -189,7 +216,7 @@ std::string compare(const Saved& a, const Saved& b) {
         if (!a.logical_rows.contains(key)) extra.push_back(key);
     const auto& x = field(a.manifest, "inputs");
     const auto& y = field(b.manifest, "inputs");
-    if (!x.IsObject() || !y.IsObject()) fail(3, "missing input inventory");
+    if (!x.IsObject() || !y.IsObject()) fail(Exit::input, "missing input inventory");
     for (const auto& v : x.GetObject())
         if (!y.HasMember(v.name) || y[v.name] != v.value) inputs.push_back(dump(v.name));
     for (const auto& v : y.GetObject())

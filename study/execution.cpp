@@ -4,8 +4,9 @@
  * @author Watson
  */
 #include "prepared.hpp"
+#include <conjkit/errors.hpp>
 #include "operations.hpp"
-#include "../screening/fleet/visit_support.hpp"
+#include "screening/fleet/visit_support.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -25,7 +26,7 @@ using ScalarResult = std::expected<Measurement, Status>;
 ScalarResult plane_row(Row& row, const Plane& p, const Method& m, methods::Budget budget,
                        Workspace& w) {
     auto& r = row.plane.emplace();
-    auto done = methods::evaluate(p.moments, p.radius_m, {&m.request, 1},
+    auto done = methods::evaluate(p.moments, HardBodyRadius{p.radius_m}, {&m.request, 1},
                                   {1, budget.max_trials - w.trials}, {&r, 1});
     if (!done) return std::unexpected(Status::calculation_failure);
     w.plane_calls += done->attempted;
@@ -224,7 +225,8 @@ ScalarResult rate(Row& row, const Campaign& c, const trajectory::Ledger& ledger,
     if (method.orbital)
         options.orbital = ephemeris_pc::Orbital{.tail_sigma = 0., .conditioning = *method.orbital};
     ++w.rate_calls;
-    auto result = ephemeris_pc::evaluate(ledger, c.radius_m, encounter::Independent{}, options);
+    auto result = ephemeris_pc::evaluate(ledger, HardBodyRadius{c.radius_m},
+                                         encounter::Independent{}, options);
     if (!result) return std::unexpected(Status::rate_failure);
     auto& report = row.history.emplace(std::move(*result));
     row.intervals = report.segments.size();
@@ -304,15 +306,14 @@ class Inventory {
                 ordinal_ = 0;
                 continue;
             }
-            const auto* entry = methods::describe(spec_.methods[ordinal_].request.method);
-            if (!entry) {
+            const auto contract = spec_.methods[ordinal_].contract(
+                coverage_.empty() ? methods::Source::plane : methods::Source::campaign);
+            if (!contract) {
                 valid_ = false;
                 return false;
             }
-            const auto contract = entry->contract(coverage_.empty() ? methods::Source::plane
-                                                                    : methods::Source::campaign);
-            quantity_ = contract.quantity;
-            local_ = contract.local();
+            quantity_ = contract->quantity;
+            local_ = contract->local();
             if (visit_ < (local_ ? coverage_[duty_].visits.size() : 1)) return true;
             ++ordinal_;
             visit_ = 0;
@@ -414,8 +415,9 @@ struct Executor {
         for (std::size_t i = 0; i < (c ? data.duties.size() : 1u); ++i) {
             for (std::size_t j = 0; j < spec.methods.size(); ++j) {
                 const auto& m = spec.methods[j];
-                const auto& e = *methods::describe(m.request.method);
-                const auto contract = e.contract(source);
+                // A reference identity has no registered entry and is never dispatched.
+                const auto* e = methods::describe(m.request.method);
+                const auto contract = *m.contract(source);
                 const auto count = contract.local() ? geometry[i].visits.size() : 1u;
                 for (std::size_t v = 0; v < count; ++v) {
                     const Visit* visit = contract.local() ? &geometry[i].visits[v] : nullptr;
@@ -429,10 +431,10 @@ struct Executor {
                         else
                             r.result_ = Row::NonScalar{result.error(), contract.quantity};
                     };
-                    if (e.access == methods::Access::unavailable)
+                    if (m.reference)
                         record(std::unexpected(Status::reference_only));
                     else if (detail::specialized(spec))
-                        r.result_ = Row::NonScalar{detail::dispatch(spec, e, r, w),
+                        r.result_ = Row::NonScalar{detail::dispatch(spec, *e, r, w),
                                                    Quantity::native_result};
                     else if (!contract.supported)
                         record(std::unexpected(Status::unsupported_method));
@@ -451,8 +453,8 @@ struct Executor {
                     else
                         record(std::unexpected(visit->minimum ? Status::unavailable_plane
                                                               : Status::unresolved_minimum));
-                    if (r.status() == Status::computed && e.is_disk()) {
-                        r.disk_method_ = e.method;
+                    if (r.status() == Status::computed && e && e->is_disk()) {
+                        r.disk_method_ = e->method;
                         r.scope_ = detail::point_scope(prepared, r, visit);
                     }
                     if (!inventory.accept(r)) return std::unexpected(Error::inconsistent_inventory);
@@ -484,7 +486,7 @@ Result<StreamSummary> execute_streaming(const PreparedStudy& prepared, Workspace
 Result<RunSummary> execute(const PreparedStudy& prepared, Workspace& w, const ResultSink& sink) {
     Collector writer(sink);
     const auto report = execute_streaming(prepared, w, writer);
-    if (!report) return std::unexpected(report.error());
+    if (!report) return error_of(report);
     return std::move(writer.output);
 }
 } // namespace conjkit::study

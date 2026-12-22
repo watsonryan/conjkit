@@ -4,9 +4,10 @@
  * @author Watson
  */
 #include <conjkit/sdmc.hpp>
+#include <conjkit/errors.hpp>
 
-#include "../../core/symmetric_eigen.hpp"
-#include "../orbital/hall_orbit.hpp"
+#include "core/numerics/symmetric_eigen.hpp"
+#include "probability/orbital/hall_orbit.hpp"
 #include "sdmc_search.hpp"
 
 namespace conjkit::sdmc {
@@ -71,7 +72,7 @@ std::expected<Trial, Error> linear(const Pair& initial, const Window& w, unsigne
     out.initial_overlap = d0 <= w.radius_m;
     double t0 = w.begin_s;
     if (!out.initial_overlap) {
-        if (!speed) return std::unexpected(Error::numerical_range);
+        if (speed == 0.) return std::unexpected(Error::numerical_range);
         // Solve backward from the constrained minimum. Rationalize the smaller root
         // when the interval ends on the inward leg of the trajectory.
         const double along = std::min(0., dot(closest, direction));
@@ -192,7 +193,7 @@ std::expected<Trial, Error> kepler(const Pair& initial, Window w, Dynamics mode,
                 }
             } else {
                 auto value = orbital_sampling::propagate(initial[k], mu, t);
-                if (!value) return std::unexpected(value.error());
+                if (!value) return error_of(value);
                 state[k] = *value;
             }
         }
@@ -205,7 +206,7 @@ std::expected<Trial, Error> kepler(const Pair& initial, Window w, Dynamics mode,
         return value;
     };
     const auto left = at(w.begin_s);
-    if (!left) return std::unexpected(left.error());
+    if (!left) return error_of(left);
     Search search(initial, *left, w, options, stats);
     if (w.begin_s == w.end_s) return search.finish();
     if (circular && norm(initial[0].position_m) == norm(initial[1].position_m) &&
@@ -213,7 +214,7 @@ std::expected<Trial, Error> kepler(const Pair& initial, Window w, Dynamics mode,
             hall::detail::cross(initial[1].position_m, initial[1].velocity_mps))
         return search.finish();
     const auto right = at(w.end_s);
-    if (!right) return std::unexpected(right.error());
+    if (!right) return error_of(right);
     auto bound = [&](const Point& a, const Point& b) {
         // For positions of radius >= q the inverse-square field difference is
         // bounded by (2 mu/q^3) times separation. Bound maximum separation
@@ -229,7 +230,7 @@ std::expected<Trial, Error> kepler(const Pair& initial, Window w, Dynamics mode,
         return Derivatives{acceleration, tidal, 4.5 * tidal * max_rate};
     };
     auto status = search.scan(*left, *right, at, bound);
-    if (!status) return std::unexpected(status.error());
+    if (!status) return error_of(status);
     return search.finish();
 }
 
@@ -241,7 +242,7 @@ std::expected<Trial, Error> kepler(const Pair& initial, Window w, Dynamics mode,
 std::expected<Trial, Error> compute(const Study& study, std::uint64_t index,
                                     Statistics* stats) noexcept {
     auto draw = orbital_sampling::draw(study.ensemble, index);
-    if (!draw) return std::unexpected(draw.error());
+    if (!draw) return error_of(draw);
     const auto mode = study.dynamics;
     if (mode == Dynamics::position_only || mode == Dynamics::rectilinear)
         return linear(*draw, study.ensemble.window, study.options.bins, stats);
@@ -252,7 +253,7 @@ std::expected<Trial, Error> compute(const Study& study, std::uint64_t index,
             std::array<double, 6> residual{};
             for (unsigned j = 0; j < 6; ++j) {
                 const double delta = (j < 3 ? state.position_m : state.velocity_mps)[j % 3];
-                const auto sum = encounter::detail::two_sum(mean->values[j], delta);
+                const auto sum = numerics::two_sum(mean->values[j], delta);
                 if (!std::isfinite(sum.hi) || !std::isfinite(sum.lo))
                     return std::unexpected(Error::numerical_range);
                 orbit.values[j] = sum.hi;
@@ -339,10 +340,9 @@ std::expected<Matrix6, Error> element_map(Study& study, unsigned body) noexcept 
 /// @param[in,out] jac Cartesian-to-element Jacobian, reduced to the active column span.
 /// @param source Cartesian covariance with one or more exactly zero rows.
 /// @return Orthogonal row transformation applied to the Jacobian.
-encounter::detail::Matrix<6> reduce_active(encounter::detail::Matrix<6>& jac,
-                                           const Matrix6& source) noexcept {
-    using namespace encounter::detail;
-    encounter::detail::Matrix<6> rotation{};
+numerics::Matrix<6> reduce_active(numerics::Matrix<6>& jac, const Matrix6& source) noexcept {
+    using namespace numerics;
+    numerics::Matrix<6> rotation{};
     for (unsigned i = 0; i < 6; ++i)
         rotation[i][i] = 1.;
     if (std::ranges::find(source, std::array<double, 6>{}) == source.end()) return rotation;
@@ -372,10 +372,10 @@ encounter::detail::Matrix<6> reduce_active(encounter::detail::Matrix<6>& jac,
 /// @param jac Cartesian-to-element Jacobian.
 /// @param source Symmetric state covariance in SI units.
 /// @return Element variances and axes or an input or numerical error.
-std::expected<encounter::detail::Spectrum<6>, Error>
-element_spectrum(const Matrix6& jac, const Matrix6& source) noexcept {
-    using encounter::detail::Wide;
-    encounter::detail::Matrix<6> map{}, left{}, result{};
+std::expected<numerics::Spectrum<6>, Error> element_spectrum(const Matrix6& jac,
+                                                             const Matrix6& source) noexcept {
+    using numerics::Wide;
+    numerics::Matrix<6> map{}, left{}, result{};
     for (unsigned i = 0; i < 6; ++i)
         for (unsigned j = 0; j < 6; ++j) {
             if (!std::isfinite(source[i][j]) || source[i][j] != source[j][i])
@@ -394,7 +394,7 @@ element_spectrum(const Matrix6& jac, const Matrix6& source) noexcept {
                 value = value + left[i][k] * map[j][k];
             result[i][j] = result[j][i] = value;
         }
-    auto basis = encounter::detail::symmetric_eigen(result);
+    auto basis = numerics::symmetric_eigen(result);
     if (!basis) return std::unexpected(Error::numerical_range);
     for (auto& axis : basis->axes) {
         const auto row = axis;
@@ -414,16 +414,16 @@ std::expected<Study, Error> prepare_kepler(Study study, const std::array<Matrix6
                                            pc::CovariancePolicy policy) noexcept {
     using enum pc::CovariancePolicy;
     audit = KeplerAudit{policy};
-    if (auto status = validate(study); !status) return std::unexpected(status.error());
+    if (auto status = validate(study); !status) return error_of(status);
     if ((study.dynamics != Dynamics::two_body && study.dynamics != Dynamics::alternate) ||
         (policy != cara && policy != strict) || study.ensemble.factor != Matrix{} ||
         study.elements[0] || study.elements[1])
         return std::unexpected(Error::invalid_input);
     for (unsigned body = 0; body < 2; ++body) {
         const auto jac = element_map(study, body);
-        if (!jac) return std::unexpected(jac.error());
+        if (!jac) return error_of(jac);
         const auto eigen = element_spectrum(*jac, covariance[body]);
-        if (!eigen) return std::unexpected(eigen.error());
+        if (!eigen) return error_of(eigen);
         auto& object = audit.objects[body];
         object.original_eigenvalues = object.adjusted_eigenvalues = eigen->values;
         object.evaluated = true;
@@ -444,14 +444,14 @@ std::expected<Study, Error> prepare_kepler(Study study, const std::array<Matrix6
 }
 
 std::expected<Study, Error> equinoctial(Study study, std::array<bool, 2> change) noexcept {
-    if (auto status = validate(study); !status) return std::unexpected(status.error());
+    if (auto status = validate(study); !status) return error_of(status);
     if (study.dynamics != Dynamics::two_body && study.dynamics != Dynamics::alternate)
         return std::unexpected(Error::invalid_input);
     const auto factor = study.ensemble.factor;
     for (unsigned k = 0; k < 2; ++k)
         if (change[k]) {
             const auto inverse = element_map(study, k);
-            if (!inverse) return std::unexpected(inverse.error());
+            if (!inverse) return error_of(inverse);
             for (unsigned i = 0; i < 6; ++i)
                 for (unsigned j = 0; j < 12; ++j) {
                     double value = 0.;
@@ -467,7 +467,7 @@ std::expected<Study, Error> equinoctial(Study study, std::array<bool, 2> change)
 std::expected<Binomial, sampling::Error> limits(sampling::Counts counts,
                                                 double confidence) noexcept {
     const auto report = sampling::fixed(counts, confidence);
-    if (!report) return std::unexpected(report.error());
+    if (!report) return error_of(report);
     return Binomial{report->fraction,
                     report->marginal,
                     {report->central.lower, report->central.upper, confidence}};
@@ -508,7 +508,7 @@ std::expected<Design, sampling::Error> plan_trials(double probability, double re
     for (;;) {
         const auto hits = static_cast<std::uint64_t>(std::round(n * probability));
         auto interval = central({n, hits}, confidence);
-        if (!interval) return std::unexpected(interval.error());
+        if (!interval) return error_of(interval);
         const bool passed = hits && achieved(*interval, probability, relative_target);
         if (passed || n == cap) return Design{n, *interval, passed};
         n = std::min(cap, n + (n + 9) / 10);
@@ -518,14 +518,14 @@ std::expected<Design, sampling::Error> plan_trials(double probability, double re
 std::expected<Trial, Error> evaluate(const Pair& initial, const Window& window, Dynamics dynamics,
                                      double time_tolerance_s) noexcept {
     Study plan{{initial, {}, window, 0, 1, .95}, dynamics, {time_tolerance_s}};
-    if (auto ok = validate(plan); !ok) return std::unexpected(ok.error());
+    if (auto ok = validate(plan); !ok) return error_of(ok);
     if (dynamics == Dynamics::position_only || dynamics == Dynamics::rectilinear)
         return linear(initial, window, 1, nullptr);
     return kepler(initial, window, dynamics, plan.options, nullptr);
 }
 
 std::expected<Trial, Error> trial(const Study& study, std::uint64_t index) noexcept {
-    if (auto ok = validate(study); !ok) return std::unexpected(ok.error());
+    if (auto ok = validate(study); !ok) return error_of(ok);
     return compute(prepared(study), index, nullptr);
 }
 
@@ -545,7 +545,7 @@ std::expected<Estimate, Failure> aggregate(const Study& study,
 
 std::expected<Estimate, Failure> run(const Study& study) noexcept {
     auto shard = worker(study, 0, study.ensemble.trials, sampling::max_trials);
-    if (!shard) return std::unexpected(shard.error());
+    if (!shard) return error_of(shard);
     return summarize(*shard);
 }
 } // namespace conjkit::sdmc

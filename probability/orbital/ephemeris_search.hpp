@@ -6,6 +6,7 @@
 #pragma once
 
 #include "ephemeris_orbit.hpp"
+#include <conjkit/errors.hpp>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -34,7 +35,7 @@ inline std::expected<Estimate, rates::Error> search_stencil(const Anchor& stenci
         left.samples = right.samples = rows;
         left.times = right.times = times;
         const auto result = estimates(left, right, t, mu);
-        if (!result) return std::unexpected(result.error());
+        if (!result) return error_of(result);
         return (*result)[2];
     }
     ++counts.lagrange;
@@ -81,7 +82,7 @@ inline std::expected<Estimate, rates::Error> search_estimate(const Anchor& left,
     auto a = search_stencil(left, left, right, t, mu, counts);
     if (!a || left.samples.data() == right.samples.data()) return a;
     const auto b = search_stencil(right, left, right, t, mu, counts);
-    if (!b) return std::unexpected(b.error());
+    if (!b) return error_of(b);
     const double f = (t - left.epoch) / (right.epoch - left.epoch);
     for (int i = 0; i < 3; ++i) {
         auto& x = a->state.position_m[i];
@@ -113,7 +114,7 @@ inline std::expected<rates::Flow, rates::Error> search_flow(const Pair& pair, do
         for (int j = 0; j < 3; ++j)
             state.position_m2[i][j] = a->covariance[i][j] + b->covariance[i][j];
     }
-    return rates::condition_orbital(state, pair.radius, pair.options.conditioning,
+    return rates::condition_orbital(state, HardBodyRadius{pair.radius}, pair.options.conditioning,
                                     cell.remediation);
 }
 } // namespace conjkit::ephemeris_pc::orbit

@@ -7,6 +7,7 @@
 #include "fleet/index.hpp"
 #include "screening/report.hpp"
 #include "covariance_json.hpp"
+#include "remedy.hpp"
 #include "inputs/trajectory.hpp"
 #include <zlib.h>
 #include <algorithm>
@@ -43,7 +44,7 @@ double positive(std::string_view token) {
     std::istringstream in{std::string(token)};
     in.imbue(std::locale::classic());
     if (!(in >> x) || !in.eof() || !(x > 0 && std::isfinite(x)))
-        fail(2, "expected positive finite half width or radius");
+        fail(Exit::usage, "expected positive finite half width or radius", Remedy::radii);
     return x;
 }
 
@@ -55,7 +56,7 @@ std::map<std::string, Source> catalog(const Settings& s) {
     if (!s.radii.empty()) {
         for (const auto& [id, radius] : pair::read_radii(s.radii)) {
             auto [it, unique] = entries.try_emplace(property_key(s, id));
-            if (!unique) fail(2, "duplicate radius for " + id);
+            if (!unique) fail(Exit::usage, "duplicate radius for " + id, Remedy::radii);
             it->second.radius_m = radius;
         }
     }
@@ -68,7 +69,7 @@ std::map<std::string, Source> catalog(const Settings& s) {
         if (line.empty() || line.starts_with('#')) continue;
         if (!header) {
             if (line != "id,u_km,v_km,w_km,radius_m")
-                fail(2, "expected id,u_km,v_km,w_km,radius_m");
+                fail(Exit::usage, "expected id,u_km,v_km,w_km,radius_m");
             header = true;
             continue;
         }
@@ -76,14 +77,14 @@ std::map<std::string, Source> catalog(const Settings& s) {
         std::string_view rest(line);
         for (unsigned i = 0; i < 4; ++i) {
             const auto end = rest.find(',');
-            if (end == rest.npos) fail(2, "missing volume column");
+            if (end == rest.npos) fail(Exit::usage, "missing volume column");
             cells[i] = rest.substr(0, end);
             rest.remove_prefix(end + 1);
         }
         cells[4] = rest;
-        if (cells[0].empty() || rest.contains(',')) fail(2, "invalid volume row");
+        if (cells[0].empty() || rest.contains(',')) fail(Exit::usage, "invalid volume row");
         auto [it, unique] = entries.try_emplace(property_key(s, std::string(cells[0])));
-        if (!unique) fail(2, "duplicate volume designator");
+        if (!unique) fail(Exit::usage, "duplicate volume designator");
         auto& def = it->second;
         if (!rest.empty()) def.radius_m = positive(rest);
         if (!cells[1].empty() || !cells[2].empty() || !cells[3].empty()) {
@@ -91,10 +92,10 @@ std::map<std::string, Source> catalog(const Settings& s) {
                            positive(cells[3]) * 1000};
             def.box_m = box;
             def.bound_m = std::nextafter(std::hypot(box[0], box[1], box[2]), INFINITY);
-            if (!std::isfinite(def.bound_m)) fail(2, "volume too large");
+            if (!std::isfinite(def.bound_m)) fail(Exit::usage, "volume too large");
         }
     }
-    if (entries.empty()) fail(2, "empty volume catalog");
+    if (entries.empty()) fail(Exit::usage, "empty volume catalog");
     return entries;
 }
 
@@ -104,14 +105,15 @@ std::map<std::string, Source> catalog(const Settings& s) {
 /// @return One source specification per ephemeris.
 std::vector<pair::Object> discover(const Settings& s, std::size_t& ignored) {
     if (!fs::is_directory(s.folder))
-        fail(3, "unavailable ephemeris directory " + s.folder.string());
+        fail(Exit::input, "unavailable ephemeris directory " + s.folder.string());
     std::vector<pair::Object> files;
     std::map<Path, Path> companions;
     for (const auto& entry : fs::recursive_directory_iterator(s.folder)) {
         const auto& path = entry.path();
         if (entry.is_directory() && !entry.is_symlink()) continue;
         if (!entry.is_regular_file())
-            fail(3, "expected a readable regular file in the fleet directory: " + path.string());
+            fail(Exit::input,
+                 "expected a readable regular file in the fleet directory: " + path.string());
         if ((!s.volumes.empty() && fs::equivalent(path, s.volumes)) ||
             (!s.radii.empty() && fs::equivalent(path, s.radii)))
             continue;
@@ -122,19 +124,20 @@ std::vector<pair::Object> discover(const Settings& s, std::size_t& ignored) {
         if (ext == ".csv" && stem.ends_with("_cov")) {
             if (!companions.emplace(path.parent_path() / stem.substr(0, stem.size() - 4), path)
                      .second)
-                fail(2, "duplicate covariance file " + path.string());
+                fail(Exit::usage, "duplicate covariance file " + path.string(), Remedy::covariance);
             continue;
         }
         if (ext != ".csv" && ext != ".oem" && ext != ".ocm" && ext != ".kvn" && ext != ".xml") {
             std::ifstream in(path, std::ios::binary);
-            if (!in) fail(3, "cannot read " + path.string());
+            if (!in) fail(Exit::input, "cannot read " + path.string());
             char tag[14]{};
             in >> std::ws;
             in.read(tag, sizeof(tag));
             const std::string_view start(tag, in.gcount());
             if (start != "CCSDS_OCM_VERS" && start != "CCSDS_OEM_VERS") {
                 if (ext == ".gz" || ext == ".zip" || ext == ".tar")
-                    fail(2, "extract the ephemeris archive before screening " + path.string());
+                    fail(Exit::usage,
+                         "extract the ephemeris archive before screening " + path.string());
                 ++ignored;
                 continue;
             }
@@ -148,13 +151,16 @@ std::vector<pair::Object> discover(const Settings& s, std::size_t& ignored) {
         const auto& path = file.ephemeris;
         auto it = companions.find(path.parent_path() / path.stem());
         if (it == companions.end()) continue;
-        if (it->second.empty()) fail(2, "ambiguous covariance companion for " + path.string());
+        if (it->second.empty())
+            fail(Exit::usage, "ambiguous covariance companion for " + path.string(),
+                 Remedy::covariance);
         file.covariance = it->second;
         it->second.clear();
     }
     for (const auto& [stem, path] : companions)
-        if (!path.empty()) fail(2, "unpaired covariance " + path.string());
-    if (files.size() < 2) fail(2, "fleet requires at least two trajectories");
+        if (!path.empty())
+            fail(Exit::usage, "unpaired covariance " + path.string(), Remedy::covariance);
+    if (files.size() < 2) fail(Exit::usage, "fleet requires at least two trajectories");
     return files;
 }
 
@@ -184,7 +190,7 @@ class Tiles {
               std::span<const tr::Arc> arcs) {
         const auto size = edges.size_bytes() + arcs.size_bytes();
         if (!file_ || size > INT32_MAX || source > UINT32_MAX)
-            fail(6, "fleet scratch storage unavailable or tile too large");
+            fail(Exit::output, "fleet scratch storage unavailable or tile too large");
         raw_.resize(size);
         std::memcpy(raw_.data(), edges.data(), edges.size_bytes());
         std::memcpy(raw_.data() + edges.size_bytes(), arcs.data(), arcs.size_bytes());
@@ -194,7 +200,7 @@ class Tiles {
         if (offset < 0 ||
             compress2(compressed_.data(), &length, raw_.data(), size, Z_BEST_SPEED) != Z_OK ||
             std::fwrite(compressed_.data(), 1, length, file_.get()) != length)
-            fail(6, "cannot write fleet scratch data, check temporary disk space");
+            fail(Exit::output, "cannot write fleet scratch data, check temporary disk space");
         index[tile].push_back(
             {offset, std::uint32_t(source), std::uint32_t(arcs.size()), std::uint32_t(length)});
         stored += length;
@@ -249,7 +255,7 @@ class Tiles {
                 std::fread(compressed_.data(), 1, b.size, file_.get()) != b.size ||
                 uncompress(raw_.data(), &size, compressed_.data(), b.size) != Z_OK ||
                 size != raw_.size())
-                fail(6, "cannot recover fleet scratch data");
+                fail(Exit::output, "cannot recover fleet scratch data");
             auto& t = result.emplace_back();
             t.source = b.source;
             t.edges.resize(n + 1);
@@ -396,7 +402,8 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
         const auto path = file.ephemeris.lexically_relative(settings.folder).generic_string();
         const auto p = pair::read_product(file, file.ephemeris.stem().string());
         if ((relative && *relative != p.relative) || (frame && *frame != p.frame))
-            fail(2, "mixed time conventions or inertial frames at " + path);
+            fail(Exit::usage, "mixed time conventions or inertial frames at " + path,
+                 Remedy::frame);
         relative = p.relative;
         frame = p.frame;
         Source src;
@@ -421,7 +428,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
         };
         if (settings.official) {
             if (p.relative || !p.od_epoch)
-                fail(2, "--tracss requires absolute OCM data with OD_EPOCH in " + path);
+                fail(Exit::usage, "--tracss requires absolute OCM data with OD_EPOCH in " + path);
             constexpr std::int64_t limit = 14LL * 86400 * 1000000000;
             if (p.od_epoch->tai_ns <= epoch.tai_ns - limit ||
                 p.od_epoch->tai_ns >= epoch.tai_ns + limit) {
@@ -435,10 +442,11 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
             const auto data = pair::normalize_single(p, o.max_gap, o.window);
             // Only an explicit row with three blank widths is secondary-only.
             if (boxes && properties == metadata.end())
-                fail(2, "missing --volumes row for " + p.id + " (" + path +
-                            "). Leave all three widths blank for a secondary-only object.");
+                fail(Exit::usage,
+                     "missing --volumes row for " + p.id + " (" + path +
+                         "). Leave all three widths blank for a secondary-only object.");
             if (!src.radius_m && (!settings.radii.empty() || o.require_pc))
-                fail(2, "missing radius for " + p.id + " (" + path + ")");
+                fail(Exit::usage, "missing radius for " + p.id + " (" + path + ")", Remedy::radii);
             if (!data.full) {
                 ++clipped;
                 issue("window_clipped");
@@ -458,7 +466,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
             tiles.stage(roster.size(), data.ledger, settings.tile_ns);
             spans.push_back({edges.front(), edges.back(), roster.size()});
         } catch (const Diagnostic& d) {
-            if (d.code != 4) throw;
+            if (d.code != Exit::incomplete) throw;
             ++outside;
             issue("outside_window");
             reading.update(i + 1, files.size());
@@ -480,7 +488,8 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
         auto& src = roster[i];
         src.group = groups[i];
         if (labels.emplace(property_key(settings, src.id), src.group).first->second != src.group)
-            fail(2, "ambiguous fleet object ID " + src.id + " identifies different groups");
+            fail(Exit::usage,
+                 "ambiguous fleet object ID " + src.id + " identifies different groups");
         objects += src.group == i;
         radii[src.group] = std::max(radii[src.group], src.radius_m.value_or(0.));
     }
@@ -492,16 +501,20 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
         } else
             second = std::max(second, radius);
     }
-    if (!boxes && largest + second > bound) fail(2, "combined radii exceed the screening radius");
-    if (boxes && !roster.empty() && bound == 0.) fail(2, "no screened object has a volume");
+    if (!boxes && largest + second > bound)
+        fail(Exit::usage, "combined radii exceed the screening radius", Remedy::radii);
+    if (boxes && !roster.empty() && bound == 0.)
+        fail(Exit::usage, "no screened object has a volume");
     if (boxes && objects > 1) {
         for (const auto& src : roster) {
             if (!src.box_m) continue;
             // An enclosing sphere cannot guarantee that every face clears the contact radius.
             const auto peer = radii[src.group] == largest ? second : largest;
             if (src.radius_m.value_or(0.) + peer > std::ranges::min(*src.box_m))
-                fail(2, "combined radii exceed a screening half width for " + src.id + " (" +
-                            src.file + ")");
+                fail(Exit::usage,
+                     "combined radii exceed a screening half width for " + src.id + " (" +
+                         src.file + ")",
+                     Remedy::radii);
         }
     }
     const auto [pairs, no_overlap] = eligible(spans, roster, boxes);
@@ -511,7 +524,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
     if (!pairs && issues.size() < 32) issues.push_back(obj({{"reason", q("no_eligible_pair")}}));
     std::size_t events{}, directions{}, pc_count{}, remediated{};
     std::array<std::size_t, 10> bins{};
-    std::map<std::string, std::size_t> reasons;
+    std::map<pair_screen::Reason, std::size_t> reasons;
     List sample;
     const auto publish = [&](const Event& e) {
         out(e);
@@ -532,7 +545,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
                                   {"speed_mps", number(e.speed_mps)},
                                   {"pc", e.pc ? number(*e.pc) : "null"},
                                   {"covariance", covariance_json(e.covariance_audit)},
-                                  {"pc_reason", q(e.pc_reason)}}));
+                                  {"pc_reason", q(reason_name(e.pc_reason))}}));
     };
     Progress searching{settings.progress, "Screen"};
     std::size_t done{};
@@ -569,8 +582,9 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
                                  {"count", std::to_string(bins[i])}}));
     Object pc_reasons, advice;
     for (const auto& [reason, count] : reasons) {
-        pc_reasons[reason] = std::to_string(count);
-        if (o.explain) advice[reason] = q(pair::advice(reason));
+        const std::string name{reason_name(reason)};
+        pc_reasons[name] = std::to_string(count);
+        if (o.explain) advice[name] = q(pair::advice(remedy_of(reason)));
     }
     const auto seconds = std::chrono::duration<double>(Clock::now() - start).count();
     return {{"schema", q("conjkit.fleet.v1")},

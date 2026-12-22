@@ -48,7 +48,7 @@ has flight or operational qualification.
 
 ## CARA method names
 
-The [registry](methods.md#pinned-reference-identities) lists versioned
+The [catalog](methods.md#pinned-reference-identities) lists versioned
 CARA identifiers. The corresponding native interfaces specify units,
 dependence assumptions and probability models.
 

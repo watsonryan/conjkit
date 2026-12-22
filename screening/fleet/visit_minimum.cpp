@@ -4,7 +4,7 @@
  * @author Watson
  */
 #include <conjkit/orbital_fleet.hpp>
-#include "../../core/interval_bounds.hpp"
+#include "core/numerics/interval_bounds.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -38,8 +38,8 @@ bool convex(const trajectory::Arc& a, const trajectory::Arc& b, Interval domain)
             // this visit may prevent a certificate on the full source slab.
             if (domain.lo > 0. || domain.hi < 1.) {
                 for (auto n = controls.size() - 1; n > 0; --n)
-                    for (std::size_t k = 0; k < n; ++k)
-                        controls[k] = controls[k] + domain * (controls[k + 1] - controls[k]);
+                    for (std::size_t j = 0; j < n; ++j)
+                        controls[j] = controls[j] + domain * (controls[j + 1] - controls[j]);
                 return controls.front();
             }
             Interval result = controls.front();

@@ -11,6 +11,7 @@
 #include <expected>
 #include <limits>
 #include <optional>
+#include <string_view>
 #include <variant>
 
 /// @brief Geometric tests for secondary-minus-primary displacement in SI units.
@@ -41,6 +42,23 @@ enum class Error : std::uint8_t {
     arithmetic_range,       ///< A required numerical bound is unavailable in binary64.
     unsupported_environment ///< The active floating-point mode fails a prerequisite.
 };
+
+/// @brief Name a screen failure for a diagnostic or a saved record.
+/// @param error Value to name.
+/// @return Stable identifier with static storage, or "unknown" for any other value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_motion:
+        return "invalid_motion";
+    case Error::invalid_volume:
+        return "invalid_volume";
+    case Error::arithmetic_range:
+        return "arithmetic_range";
+    case Error::unsupported_environment:
+        return "unsupported_environment";
+    }
+    return "unknown";
+}
 
 /// @brief Motion bounds for one continuous interval in a single inertial frame.
 struct RelativeSegment {

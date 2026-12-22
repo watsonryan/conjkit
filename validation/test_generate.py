@@ -116,9 +116,9 @@ class Candidate(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         cls.driver = Path(temp.name) / "candidate"
         subprocess.run([os.environ.get("CXX", "c++"), "-std=c++23",
-                        "-Icore/include", "-Iscreening/include", "-Iprobability/include",
+                        "-I.", "-Icore/include", "-Iencounter/include", "-Iprobability/include",
                         "-ffp-contract=off", "-fno-fast-math", "validation/candidate.cpp",
-                        "screening/encounter/encounter.cpp", "probability/planar/pc.cpp",
+                        "encounter/encounter.cpp", "probability/planar/pc.cpp",
                         "-o", str(cls.driver)],
                        cwd=root, check=True)
 

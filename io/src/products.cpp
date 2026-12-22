@@ -353,7 +353,7 @@ double component(Field f, bool velocity) {
  * @param velocity Select rates.
  * @return RTN components in meters or meters per second.
  */
-std::array<double, 3> rtn_vector(Reader& r, std::string prefix, bool velocity) {
+std::array<double, 3> rtn_vector(Reader& r, const std::string& prefix, bool velocity) {
     std::array<double, 3> values{};
     for (int i = 0; i < 3; ++i)
         values[i] = component(r.take(prefix + "RTN"[i]), velocity);

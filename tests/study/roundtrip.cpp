@@ -12,9 +12,11 @@ namespace {
 /// @brief Destroy the parser, input buffers and case immediately after preparation.
 /// @param source Path of one generated fixture.
 /// @return Prepared native state for repeated execution.
-conjkit::study::Result<conjkit::study::PreparedStudy> prepare_fixture(const char* source) {
+conjkit::study::Checked<conjkit::study::PreparedStudy> prepare_fixture(const char* source) {
     auto loaded = conjkit::case_io::read(source);
-    if (!loaded) return std::unexpected(conjkit::study::Error::invalid_input);
+    if (!loaded)
+        return std::unexpected(
+            conjkit::study::PreparationIssue{conjkit::study::Error::invalid_input, "case"});
     return conjkit::study::prepare(std::move(loaded->spec));
 }
 /// @brief Preserve all 64 bits of a number, including the sign of zero.

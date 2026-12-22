@@ -4,6 +4,7 @@
  * @author Watson
  */
 #pragma once
+#include <conjkit/case_io.hpp>
 #include "screening/options.hpp"
 
 namespace conjkit::case_io::pair {
@@ -22,5 +23,5 @@ struct Catalog {
 /// @param options Shared screening settings and primary path.
 /// @param catalog Directory, reporting controls and optional proposal.
 /// @return Zero for complete work or four for unresolved required evidence.
-int run_catalog(Options options, Catalog catalog);
+Exit run_catalog(Options options, Catalog catalog);
 } // namespace conjkit::case_io::pair

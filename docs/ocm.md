@@ -23,7 +23,7 @@ The usable interval runs from 1 to 9 s after `EPOCH_TZERO`. The minimum
 separation is 30 m at 5 s. With independent object errors and a 5 m combined
 hard-body radius, the local disk Pc is about 0.00169977.
 
-From C++, link `conjkit::trajectory_readers` and include
+From C++, link `conjkit::io` and include
 `<conjkit/io/readers.hpp>`. The command-line tool uses the same reader.
 
 ```cpp

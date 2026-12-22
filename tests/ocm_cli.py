@@ -5,6 +5,7 @@
 import json
 import math
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -333,6 +334,16 @@ def fleet(root):
     assert score["metrics"]["pc_rel_error"]["max_abs"] < 1e-12
     assert score["metrics"]["miss_error_m"]["max_abs"] == 0
     assert score["metrics"]["dt_ms"]["max_abs"] == 0
+    # A saved record names why its estimate is absent. Any other text is a damaged report.
+    damaged = root / "damaged"
+    shutil.copytree(report, damaged)
+    rows = (damaged / "results.jsonl").read_text()
+    assert rows.count('"pc_reason":""') == 1
+    (damaged / "results.jsonl").write_text(rows.replace('"pc_reason":""', '"pc_reason":"lost"'))
+    rejected = subprocess.run([sys.argv[1], "benchmark", "tracss", "--results", damaged,
+                               "--covariance-units", "m2", "--reference",
+                               EXAMPLE / "synthetic.csv"], text=True, capture_output=True)
+    assert rejected.returncode == 3 and "pc_reason" in rejected.stderr, rejected
     defaults = root / "fleet-defaults.yaml"
     defaults.write_text("defaults: {tracss: true, combined_radius_m: 5, tile_s: 2}\n")
     configured = run("fleet", tracks, "--config", defaults, "--independent")

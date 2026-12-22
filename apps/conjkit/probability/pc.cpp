@@ -90,14 +90,9 @@ std::string entries(const trajectory::Ledger& ledger, double radius, const Optio
         << (orbital   ? " (CARA orbital covariance transport)"
             : reduced ? " (position-only transport)"
                       : " (full-state transport)");
-    const auto report = ep::evaluate(ledger, radius, encounter::Independent{}, options);
-    if (!report) {
-        static constexpr string_view errors[]{
-            "invalid_pair", "invalid_frame",   "invalid_track",  "invalid_options",
-            "invalid_utc",  "invalid_product", "interval_limit", "numerical_range"};
-        static_assert(std::size(errors) == unsigned(ep::Error::numerical_range) + 1);
-        return unavailable(row, errors[unsigned(report.error())], finished, out);
-    }
+    const auto report =
+        ep::evaluate(ledger, HardBodyRadius{radius}, encounter::Independent{}, options);
+    if (!report) return unavailable(row, ep::error_name(report.error()), finished, out);
     if (orbital) {
         row["covariance"] = orbital_json(*report);
         row["omitted_intervals"] = to_string(report->omitted.size());
@@ -179,7 +174,7 @@ std::string entries(const trajectory::Ledger& ledger, double radius, const Optio
 /// @return Verified disk counts or a failure.
 std::expected<sampling::Counts, string_view>
 plane_trials(const Options& o, const pair_screen::Visit& visit, double radius) {
-    if (!visit.plane) return std::unexpected(visit.plane_reason);
+    if (!visit.plane) return std::unexpected(reason_name(visit.plane_reason));
     const sampling::Study plan{*visit.plane, radius, o.seed, o.trials};
     const auto shard = sampling::disk(plan, 0, o.trials);
     if (!shard) return std::unexpected(sampling::error_name(shard.error()));
@@ -239,7 +234,7 @@ json::Object compare(const Options& o, const pair_screen::Visit& visit, bool& fi
     unsigned successful{};
     for (const auto& e : visit.estimates) {
         json::Object row{{"method", q(method_id(e.method))},
-                         {"reason", e.pc ? "null" : q(e.reason)}};
+                         {"reason", e.pc ? "null" : q(reason_name(e.reason))}};
         if (e.pc) {
             if (!selected) selected = &e;
             ++successful;
@@ -275,8 +270,8 @@ json::Object compare(const Options& o, const pair_screen::Visit& visit, bool& fi
             out << "  Auto selected " << method_id(selected->method)
                 << " for local Pc = " << selected->pc->value << '\n';
         } else {
-            const auto why =
-                visit.plane ? string_view{"no_successful_quadrature"} : visit.plane_reason;
+            const auto why = visit.plane ? string_view{"no_successful_quadrature"}
+                                         : reason_name(visit.plane_reason);
             comparison["reason"] = q(why);
             out << "  No eligible local estimate (" << why << ")\n";
             finished = false;
@@ -300,9 +295,10 @@ void select_methods(Options& o) {
             id = mc;
         else if (token == "two_body" || token == "orbital" || token == "orbital_mc" ||
                  token == "conjkit.orbital_sampling.sample")
-            json::fail(2, "Two-body propagation ignores later trajectory samples. Use "
-                          "--method trajectory_mc --factors modes.yaml for path errors or "
-                          "--method ensemble with paired realizations.");
+            json::fail(Exit::usage,
+                       "Two-body propagation ignores later trajectory samples. Use "
+                       "--method trajectory_mc --factors modes.yaml for path errors or "
+                       "--method ensemble with paired realizations.");
         else if (token == "ephemeris" || token == ephemeris)
             id = ephemeris;
         else {
@@ -310,16 +306,16 @@ void select_methods(Options& o) {
             o.request.methods.push_back(method);
             id = method_id(method);
         }
-        if (requested(o, id)) json::fail(2, "duplicate probability method");
+        if (requested(o, id)) json::fail(Exit::usage, "duplicate probability method");
         o.analysis_methods.push_back(id);
         if (end == names.npos) break;
         names.remove_prefix(end + 1);
     }
     if (!o.ephemeris_model.empty() && !requested(o, ephemeris))
-        json::fail(2, "--ephemeris-model requires ephemeris or all");
+        json::fail(Exit::usage, "--ephemeris-model requires ephemeris or all");
     o.request.prepare_plane = requested(o, mc);
     if (o.sampling_controls && !o.request.prepare_plane)
-        json::fail(2, "--trials and --seed require mc, trajectory_mc or all");
+        json::fail(Exit::usage, "--trials and --seed require mc, trajectory_mc or all");
     if (!o.explain && o.selection != "auto" &&
         o.analysis_methods.size() == o.request.methods.size())
         o.selection.clear();
@@ -328,7 +324,9 @@ void select_methods(Options& o) {
 std::string advanced(const Options& o, const Inputs& inputs, const pair_screen::Result& result,
                      bool& finished, std::string& text) {
     if (!result.combined || !o.request.independent)
-        json::fail(2, "probability methods require two radii and independent Gaussian errors");
+        json::fail(Exit::usage,
+                   "probability methods require two radii and independent Gaussian errors",
+                   Remedy::dependence);
     const auto radius = result.combined->meters;
     const bool local = !o.request.methods.empty() || requested(o, mc);
     json::List names, assumptions, visits;

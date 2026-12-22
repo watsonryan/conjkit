@@ -47,7 +47,9 @@ struct EnsembleReader {
         const auto a = read_product(pair[0], "A"), b = read_product(pair[1], "B");
         const std::pair current{a.relative, a.frame};
         if (basis && *basis != current)
-            json::fail(2, "ensemble trials must share a time convention and reference frame");
+            json::fail(Exit::usage,
+                       "ensemble trials must share a time convention and reference frame",
+                       Remedy::frame);
         basis = current;
         remember(a, "primary");
         remember(b, "secondary");
@@ -70,14 +72,15 @@ struct EnsembleReader {
         try {
             result = load(files);
         } catch (const Diagnostic& d) {
-            if (d.code != 3 && d.code != 4) throw;
+            if (d.code != Exit::input && d.code != Exit::incomplete) throw;
         }
         if (next == paths.size()) {
             // Resolve links between provider and international IDs across all trials.
             const auto groups = identity_groups(keys);
             for (std::size_t i = 0; i < groups.size(); ++i)
                 if (groups[i] != i % 2)
-                    json::fail(2, "ensemble trials must identify the same ordered object pair");
+                    json::fail(Exit::usage,
+                               "ensemble trials must identify the same ordered object pair");
         }
         return result;
     }

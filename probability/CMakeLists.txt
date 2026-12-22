@@ -28,7 +28,7 @@ conjkit_component(uncertainty SOURCES uncertainty/uncertainty.cpp
                   LINKS conjkit::pc conjkit::encounter conjkit::rates conjkit::foster)
 conjkit_component(conditional SOURCES uncertainty/conditional.cpp
                   LINKS conjkit::uncertainty conjkit::digest
-                  TEST_LINKS conjkit::conditional conjkit::io TEST_LABELS review_regression study)
+                  TEST_LINKS conjkit::io TEST_LABELS review_regression study)
 conjkit_component(sequence SOURCES sequence.cpp
                   LINKS conjkit::rates conjkit::sampling conjkit::digest
                   TEST_LABELS review_regression)
@@ -41,16 +41,15 @@ conjkit_component(ephemeris_pc
                           orbital/ephemeris_orbital.cpp orbital/ephemeris_report.cpp
                   LINKS conjkit::rates conjkit::encounter conjkit::uncertainty conjkit::bfmc
                         conjkit::hall conjkit::trajectory
-                  TEST_LINKS conjkit::oem_ephemeris_pc conjkit::ephemeris
+                  TEST_LINKS conjkit::screening
                   TEST_LABELS review_regression)
 # The selector tests also run decoded messages through its adapter.
 conjkit_component(multistep SOURCES multistep.cpp
                   LINKS conjkit::hall conjkit::simulation conjkit::encounter conjkit::bfmc
                         conjkit::uncertainty
-                  TEST_LINKS conjkit::cdm_multistep TEST_LABELS review_regression)
+                  TEST_LINKS conjkit::io TEST_LABELS review_regression)
 
-# Convenience targets add no object code or dependencies to the individual kernels.
-conjkit_domain(probability conjkit::methods conjkit::diagnostics conjkit::multistep
-               conjkit::ephemeris_pc conjkit::credibility conjkit::conditional)
-target_sources(conjkit_probability INTERFACE FILE_SET HEADERS BASE_DIRS include
-               FILES include/conjkit/probability.hpp)
+# One header that gathers the common entry points. Its test is with the cross-component tests.
+conjkit_component(probability NO_TEST
+                  LINKS conjkit::methods conjkit::diagnostics conjkit::multistep
+                        conjkit::ephemeris_pc conjkit::credibility conjkit::conditional)

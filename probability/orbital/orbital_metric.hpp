@@ -6,7 +6,8 @@
 #pragma once
 
 #include <conjkit/rates.hpp>
-#include "../../core/symmetric_eigen.hpp"
+#include <conjkit/errors.hpp>
+#include "core/numerics/symmetric_eigen.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +17,7 @@ namespace conjkit::rates::detail {
 /// @param source Cartesian position covariance in square meters.
 /// @return Original principal variances and axes, or a numerical fault.
 inline std::expected<PositionBasis, Error> principal(const Covariance3& source) noexcept {
-    using namespace encounter::detail;
+    using namespace numerics;
     const auto basis = symmetric_eigen(source);
     if (!basis)
         return std::unexpected(basis.error() == EigenError::covariance ? Error::covariance
@@ -35,7 +36,7 @@ inline std::expected<PositionBasis, Error> orbital_metric(Covariance3& position,
     const double floor = sigma * sigma;
     if (!(radius_m > 0.) || !std::isnormal(floor)) return std::unexpected(Error::invalid_input);
     auto basis = principal(position);
-    if (!basis) return std::unexpected(basis.error());
+    if (!basis) return error_of(basis);
     ++evidence.evaluations;
     evidence.floor_m2 = floor;
     const double smallest = basis->variance_m2[0];

@@ -5,6 +5,7 @@
  */
 #pragma once
 #include <conjkit/pc.hpp>
+#include <conjkit/radius.hpp>
 
 namespace conjkit::pc {
 /// @brief Controls for a bounded second-kind Gauss-Chebyshev rule.
@@ -40,9 +41,9 @@ struct ElrodEstimate {
 };
 /// @brief Integrate disk chords using the reverse Cholesky factor along the nominal miss.
 /// @param plane Projected Gaussian in meters and square meters at closest approach.
-/// @param radius_m Positive combined hard-body radius in meters.
+/// @param radius Positive combined hard-body radius in meters.
 /// @param options Node limits and covariance policy.
 /// @return Converged mass and diagnostics or the input, arithmetic or refinement failure.
-[[nodiscard]] std::expected<ElrodEstimate, Error> elrod(Plane plane, double radius_m,
+[[nodiscard]] std::expected<ElrodEstimate, Error> elrod(Plane plane, HardBodyRadius radius,
                                                         ElrodOptions options = {}) noexcept;
 } // namespace conjkit::pc

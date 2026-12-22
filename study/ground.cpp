@@ -4,8 +4,10 @@
  * @author Watson
  */
 #include <conjkit/ground.hpp>
+#include <conjkit/errors.hpp>
 #include <conjkit/io/multistep.hpp>
-#include "../screening/fleet/orbital_inventory.hpp"
+#include "core/numerics/vec3.hpp"
+#include "screening/fleet/orbital_inventory.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -114,14 +116,13 @@ void encode_delivery(orbital_fleet::detail::Writer& out, const Delivery& d) {
     out.word(d.receipt.creation_offset.count());
     out.word(d.receipt.tca_offset.count());
 }
-/// @brief Propagate a stable, actionable source fault to both replay entry points.
-/// @param request Optional output belongs to the caller.
+/// @brief Refuse an inadmissible archive record and keep the record as the cause.
 /// @param issue Provenance failure.
-/// @return Typed error with no partial calculation.
-std::unexpected<Error> reject(const Request& request, manifest::Issue issue) {
-    if (request.issue) *request.issue = issue;
-    return std::unexpected(issue.reason == manifest::Error::invalid_lineage ? Error::lineage
-                                                                            : Error::revision);
+/// @return The revision or lineage stage with the record at fault.
+std::unexpected<Failure> reject(manifest::Issue issue) {
+    return std::unexpected(
+        Failure{issue.reason == manifest::Error::invalid_lineage ? Error::lineage : Error::revision,
+                issue});
 }
 
 /// @brief Match each nominal and replacement track to a separately received source.
@@ -129,7 +130,7 @@ std::unexpected<Error> reject(const Request& request, manifest::Issue issue) {
 /// @param screening Actual shape and geometry digest.
 /// @param[out] key Verified event and scenario indexes.
 /// @return Success or the mismatched input.
-std::expected<void, Error> bind_products(const Request& r, digest::Hash screening, Binding& key) {
+std::expected<void, Failure> bind_products(const Request& r, digest::Hash screening, Binding& key) {
     using manifest::Kind;
     using manifest::Role;
     using Reason = manifest::Error;
@@ -140,26 +141,26 @@ std::expected<void, Error> bind_products(const Request& r, digest::Hash screenin
     for (const auto& x : r.run.inputs) {
         const auto& rev = *x.revision;
         if (x.from > window.begin || x.through < window.end)
-            return reject(r, {Reason::outside_support, x.kind, x.subject, x.key, rev.id});
+            return reject({Reason::outside_support, x.kind, x.subject, x.key, rev.id});
         if (x.kind == Kind::ephemeris && x.subject) rows.emplace(Key{x.subject, rev.id}, &x);
         if ((x.kind == Kind::frames_time && x.hash != offset_digest(r.table)) ||
             (x.kind == Kind::screening && x.hash != screening))
-            return reject(r, {Reason::mismatched_product, x.kind, x.subject, x.key, rev.id});
+            return reject({Reason::mismatched_product, x.kind, x.subject, x.key, rev.id});
     }
     const auto check = [&](const trajectory::Track& t, Role role,
-                           std::uint64_t parent) -> std::expected<void, Error> {
+                           std::uint64_t parent) -> std::expected<void, Failure> {
         const auto it = rows.find({t.id, t.revision});
         if (it == rows.end())
-            return reject(r, {Reason::missing_revision, Kind::ephemeris, t.id, 0, t.revision});
+            return reject({Reason::missing_revision, Kind::ephemeris, t.id, 0, t.revision});
         const auto& x = *it->second;
         const auto& rev = *x.revision;
         if (rev.role != role || rev.parent != parent)
-            return reject(r, {Reason::invalid_lineage, x.kind, t.id, x.key, t.revision});
+            return reject({Reason::invalid_lineage, x.kind, t.id, x.key, t.revision});
         if (t.created && *t.created > r.run.cutoff)
-            return reject(r, {Reason::future, x.kind, t.id, x.key, t.revision});
+            return reject({Reason::future, x.kind, t.id, x.key, t.revision});
         if (!t.verified || t.created != rev.created || t.producer != rev.producer ||
             t.product != x.hash)
-            return reject(r, {Reason::mismatched_product, x.kind, t.id, x.key, t.revision});
+            return reject({Reason::mismatched_product, x.kind, t.id, x.key, t.revision});
         return {};
     };
     std::map<std::uint64_t, const trajectory::Track*> sources;
@@ -196,8 +197,7 @@ std::expected<void, Error> bind_products(const Request& r, digest::Hash screenin
                     return std::unexpected(Error::screening);
                 alternatives.emplace(scenario.id, &t);
             } else if (t.provenance != old->second->provenance || !t.verified) {
-                return reject(r,
-                              {Reason::mismatched_product, Kind::ephemeris, t.id, 0, t.revision});
+                return reject({Reason::mismatched_product, Kind::ephemeris, t.id, 0, t.revision});
             }
         }
     }
@@ -219,13 +219,13 @@ std::expected<void, Error> bind_products(const Request& r, digest::Hash screenin
 /// @brief Bind supported short-encounter methods to the actual geometric and product inputs.
 /// @param r Frozen input records.
 /// @return Validated independent identity or an input error.
-std::expected<Binding, Error> bind_request(const Request& r) {
+std::expected<Binding, Failure> bind_request(const Request& r) {
     const auto& p = r.policy;
     std::map<std::uint64_t, const Delivery*> archive;
     for (const auto& d : r.messages)
         if (!d.archive || !archive.emplace(d.archive, &d).second)
             return std::unexpected(Error::inventory);
-    if (auto ok = manifest::admit(r.run); !ok) return reject(r, ok.error());
+    if (auto ok = manifest::admit(r.run); !ok) return reject(ok.error());
     const auto bytes = manifest::encode(r.run);
     const auto inventory = orbital_fleet::detail::inventory(r.nominal);
     const auto selected = archive.contains(r.selected) ? archive.at(r.selected) : nullptr;
@@ -241,8 +241,7 @@ std::expected<Binding, Error> bind_request(const Request& r) {
     Binding key{};
     ++key.stats.binds;
     key.stats.manifest_bytes = bytes->size();
-    if (auto valid = bind_products(r, inventory->snapshot, key); !valid)
-        return std::unexpected(valid.error());
+    if (auto valid = bind_products(r, inventory->snapshot, key); !valid) return error_of(valid);
     const auto cdm = digest::sha256(selected->kvn);
     const auto population = artifact(r.run, manifest::Kind::catalog);
     if (population == digest::Hash{} ||
@@ -326,13 +325,14 @@ std::expected<Binding, Error> bind_request(const Request& r) {
     if (candidates.empty() || candidates != dispersed || candidates != reconstructed)
         return std::unexpected(Error::inventory);
     const auto message = io::parse_provider_cdm_kvn(selected->kvn);
-    if (!message || !message->hbr_m) return std::unexpected(Error::message);
+    if (!message) return std::unexpected(Failure{Error::message, message.error()});
+    if (!message->hbr_m) return std::unexpected(Error::message);
     key.radius_m = *message->hbr_m;
     const auto radius = radius_digest(key.radius_m, r.nominal.volume_profile);
     for (const auto& x : r.run.inputs)
         if (x.kind == manifest::Kind::radius && x.hash != radius)
             return reject(
-                r, {manifest::Error::mismatched_product, x.kind, x.subject, x.key, x.revision->id});
+                {manifest::Error::mismatched_product, x.kind, x.subject, x.key, x.revision->id});
     out.append(p.enclosure_provenance);
     key.model = out.state.finish();
     return key;
@@ -371,7 +371,7 @@ bool matches_state(const CartesianState& knot, const io::State& reported,
     if (!limits)
         return knot.position_m == reported.position_m && knot.velocity_mps == reported.velocity_m_s;
     const auto residual = [](const auto& a, const auto& b) {
-        return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        return numerics::norm({a[0] - b[0], a[1] - b[1], a[2] - b[2]});
     };
     return residual(knot.position_m, reported.position_m) <= limits->position_limit_m &&
            residual(knot.velocity_mps, reported.velocity_m_s) <= limits->velocity_limit_m_s;
@@ -408,8 +408,8 @@ bool agrees(const trajectory::Ledger& ledger, std::uint64_t id, const io::CdmObj
 /// @param r Input history.
 /// @param[out] message Active study record.
 /// @return All available receipts or a provenance error.
-std::expected<std::vector<history::Receipt>, Error> decode(const Request& r,
-                                                           std::optional<io::Cdm>& message) {
+std::expected<std::vector<history::Receipt>, Failure> decode(const Request& r,
+                                                             std::optional<io::Cdm>& message) {
     std::vector<history::Receipt> receipts;
     std::map<std::tuple<std::uint64_t, std::uint64_t, std::uint32_t>, digest::Hash> revisions;
     for (const auto& d : r.messages) {
@@ -423,7 +423,7 @@ std::expected<std::vector<history::Receipt>, Error> decode(const Request& r,
             revisions.emplace(std::tuple{d.provider, record.message_id, record.revision}, hash);
         if (!inserted && it->second != hash) return std::unexpected(Error::history);
         auto cdm = io::parse_provider_cdm_kvn(d.kvn);
-        if (!cdm) return std::unexpected(Error::message);
+        if (!cdm) return std::unexpected(Failure{Error::message, cdm.error()});
         const auto tracks = r.nominal.ledger.tracks();
         for (std::size_t i = 0; i < 2; ++i) {
             auto track = std::ranges::find(tracks, i == 0 ? record.primary : record.secondary,
@@ -439,18 +439,18 @@ std::expected<std::vector<history::Receipt>, Error> decode(const Request& r,
             *tca != event->tca->earliest())
             return std::unexpected(Error::message);
         if (!record.received_at || *created > *record.received_at)
-            return reject(r, {record.received_at ? manifest::Error::creation_after_receipt
-                                                 : manifest::Error::missing_receipt,
-                              manifest::Kind::covariance, record.secondary, d.archive,
-                              record.revision});
+            return reject({record.received_at ? manifest::Error::creation_after_receipt
+                                              : manifest::Error::missing_receipt,
+                           manifest::Kind::covariance, record.secondary, d.archive,
+                           record.revision});
         if (d.archive == r.selected) {
             for (const auto& x : r.run.inputs)
                 if (x.kind == manifest::Kind::covariance && !x.subject &&
                     (x.revision->created != *created || x.revision->id != record.revision ||
                      x.revision->producer != digest::sha256(cdm->header.originator) ||
                      x.received != *record.received_at))
-                    return reject(r, {manifest::Error::mismatched_product, x.kind, record.secondary,
-                                      x.key, record.revision});
+                    return reject({manifest::Error::mismatched_product, x.kind, record.secondary,
+                                   x.key, record.revision});
             if (!cdm->hbr_m || !record.cdm_received ||
                 !agrees(r.nominal.ledger, record.primary, cdm->objects[0], *tca,
                         r.policy.association) ||
@@ -496,9 +496,9 @@ std::optional<evidence::Record> supported(const Records& records, const evidence
 /// @param records Independent numerical bounds.
 /// @param d Ordered pair duty.
 /// @return Per-alternative review totals.
-std::expected<Secondary, Error> alternatives(const Request& r, const Binding& key, const Review& v,
-                                             const rescreen::Campaign& campaign,
-                                             const Records& records, Duty d) {
+std::expected<Secondary, Failure> alternatives(const Request& r, const Binding& key,
+                                               const Review& v, const rescreen::Campaign& campaign,
+                                               const Records& records, Duty d) {
     std::vector<evidence::Scope> scopes;
     std::vector<std::uint64_t> required;
     std::vector<audit::Variant> cases;
@@ -531,7 +531,7 @@ std::expected<Secondary, Error> alternatives(const Request& r, const Binding& ke
                                v.independent_check,
                                scopes};
     auto findings = audit::review(policy, required, cases);
-    if (!findings) return std::unexpected(Error::evidence);
+    if (!findings) return std::unexpected(Failure{Error::evidence, findings.error()});
     return Secondary{d, *findings};
 }
 /// @brief Prove that all uncertain sphere cells belong to localized crossings of one visit.
@@ -547,7 +547,7 @@ bool localized_crossings(const orbital_fleet::Pair& pair, const orbital_fleet::P
         if (!volume || volume->dimension_error_m != 0.) return false;
         for (const auto* shape : {&volume->first, &volume->last}) {
             const auto* ball = std::get_if<screen::Sphere>(shape);
-            if (!ball || (radius && radius != ball->radius_m)) return false;
+            if (!ball || (radius != 0. && radius != ball->radius_m)) return false;
             radius = ball->radius_m;
         }
     }
@@ -611,9 +611,37 @@ std::optional<MissMeters> separation(const orbital_fleet::Plan& plan, std::uint6
 }
 } // namespace
 
-std::expected<Prepared, Error> prepare(const Request& request) {
+std::string_view cause_name(const Failure& failure) noexcept {
+    struct Name {
+        std::string_view operator()(std::monostate) const noexcept { return {}; }
+        std::string_view operator()(const manifest::Issue& issue) const noexcept {
+            return manifest::error_name(issue.reason);
+        }
+        std::string_view operator()(const io::ParseError& error) const noexcept {
+            return error.reason;
+        }
+        std::string_view operator()(const rescreen::BoundedFailure& bounded) const noexcept {
+            return std::visit([](auto error) { return error_name(error); }, bounded);
+        }
+        std::string_view operator()(history::Error error) const noexcept {
+            return history::error_name(error);
+        }
+        std::string_view operator()(multistep::Error error) const noexcept {
+            return multistep::error_name(error);
+        }
+        std::string_view operator()(assessment::Error error) const noexcept {
+            return assessment::error_name(error);
+        }
+        std::string_view operator()(audit::Error error) const noexcept {
+            return audit::error_name(error);
+        }
+    };
+    return std::visit(Name{}, failure.cause);
+}
+
+std::expected<Prepared, Failure> prepare(const Request& request) {
     auto key = bind_request(request);
-    if (!key) return std::unexpected(key.error());
+    if (!key) return error_of(key);
     return Prepared{std::make_shared<const Binding>(std::move(*key))};
 }
 PreparationStats Prepared::stats() const noexcept {
@@ -625,10 +653,10 @@ std::expected<evidence::Scope, Error> Prepared::scope(std::uint64_t event,
         return std::unexpected(Error::inventory);
     return context(*index_, event, scenario);
 }
-std::expected<evidence::Scope, Error> scope(const Request& request, std::uint64_t event,
-                                            std::uint64_t scenario) {
+std::expected<evidence::Scope, Failure> scope(const Request& request, std::uint64_t event,
+                                              std::uint64_t scenario) {
     auto index = prepare(request);
-    if (!index) return std::unexpected(index.error());
+    if (!index) return error_of(index);
     return index->scope(event, scenario);
 }
 bool Result::ready_for_review() const noexcept {
@@ -640,14 +668,14 @@ bool Result::ready_for_review() const noexcept {
                return s.findings.ready_for_review();
            });
 }
-std::expected<Result, Error> replay(const Request& r, const Review& v) {
+std::expected<Result, Failure> replay(const Request& r, const Review& v) {
     const auto completion = v.calculated.value_or(v.now);
     if (completion < r.run.cutoff || completion > v.now) return std::unexpected(Error::clock);
     const auto key = bind_request(r);
-    if (!key) return std::unexpected(key.error());
+    if (!key) return error_of(key);
     std::optional<io::Cdm> message;
     auto receipts = decode(r, message);
-    if (!receipts) return std::unexpected(receipts.error());
+    if (!receipts) return error_of(receipts);
     for (const auto& sweep : r.nominal.volumes)
         if (sweep && (!contains(sweep->first, *message->hbr_m, sweep->dimension_error_m) ||
                       !contains(sweep->last, *message->hbr_m, sweep->dimension_error_m)))
@@ -662,9 +690,9 @@ std::expected<Result, Error> replay(const Request& r, const Review& v) {
         objects.push_back(d.secondary);
     auto campaign = rescreen::bounded(r.nominal, {r.nominal.ledger.identity(), objects, r.required},
                                       r.replacements, r.run, r.pairs_per_job);
-    if (!campaign) return std::unexpected(Error::screening);
+    if (!campaign) return std::unexpected(Failure{Error::screening, campaign.error()});
     auto currency = rescreen::current(*campaign, r.run, v.latest, v.now);
-    if (!currency) return std::unexpected(Error::inventory);
+    if (!currency) return std::unexpected(Failure{Error::inventory, currency.error()});
     // Later receipts can invalidate review. They cannot rewrite the cutoff replay.
     if (*currency == manifest::Change::current) {
         for (const auto& d : r.messages) {
@@ -685,7 +713,7 @@ std::expected<Result, Error> replay(const Request& r, const Review& v) {
     const std::array local{history::Local{
         {obs.primary, obs.secondary, selected.provider, r.selected, event}, bracket}};
     auto history = history::replay(*receipts, local, {r.run.cutoff, r.policy.association_ns});
-    if (!history) return std::unexpected(Error::history);
+    if (!history) return std::unexpected(Failure{Error::history, history.error()});
     const auto active = std::ranges::find_if(
         history->rows, [&](const auto& row) { return row.receipt.archive_id == r.selected; });
     if (active == history->rows.end() || !active->active_at(r.run.cutoff))
@@ -730,7 +758,7 @@ std::expected<Result, Error> replay(const Request& r, const Review& v) {
     options.identity = multistep::Binding{obs.primary,  obs.secondary, event, key->run,
                                           r.nominal_id, key->model,    inputs};
     auto calc = multistep::run(*message, r.table, r.policy.dependence, options);
-    if (!calc) return std::unexpected(Error::probability);
+    if (!calc) return std::unexpected(Failure{Error::probability, calc.error()});
     auto estimate =
         evidence::from_trace(expected, calc->trace, completion, r.run.valid_until, key->model);
     estimate.retrospective = completion > r.run.cutoff;
@@ -756,7 +784,7 @@ std::expected<Result, Error> replay(const Request& r, const Review& v) {
     std::size_t unassessed = 0;
     for (auto [secondary, d] : key->duties) {
         auto finding = alternatives(r, *key, v, *campaign, records, d);
-        if (!finding) return std::unexpected(finding.error());
+        if (!finding) return error_of(finding);
         unassessed += finding->findings.unresolved;
         secondaries.push_back(*finding);
         const auto pair = std::ranges::find(pairs, secondary, &orbital_fleet::Pair::secondary);
@@ -788,7 +816,9 @@ std::expected<Result, Error> replay(const Request& r, const Review& v) {
     auto disposition =
         evidence::assess(ctx, expected, support ? *support : estimate, r.policy.planning, v.now);
     auto point = evidence::assess(ctx, estimate.scope, estimate, r.policy.planning, v.now);
-    if (!disposition || !point) return std::unexpected(Error::evidence);
+    if (!disposition || !point)
+        return std::unexpected(
+            Failure{Error::evidence, disposition ? point.error() : disposition.error()});
     if (point->high_estimate) {
         disposition->high_estimate = true;
         disposition->priority = assessment::Priority::plan;
@@ -814,7 +844,7 @@ std::expected<Result, Error> replay(const Request& r, const Review& v) {
     rules.unassessed += unassessed;
     auto audit = audit::verify(v.truth, v.labels, {r.run.cutoff, key->population},
                                std::span{&observation, 1}, rules);
-    if (!audit) return std::unexpected(Error::audit);
+    if (!audit) return std::unexpected(Failure{Error::audit, audit.error()});
     return Result{std::move(*campaign),
                   *currency,
                   std::move(*calc),

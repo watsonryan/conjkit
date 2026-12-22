@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include "ephemeris_interval.hpp"
+#include <conjkit/errors.hpp>
 #include "ephemeris_orbit.hpp"
 #include "ephemeris_orbit_bounds.hpp"
 #include "ephemeris_search.hpp"
@@ -25,14 +26,14 @@ std::optional<double> seed(const Step& a, const Step& b, double duration, double
                            double cutoff, orbit::Exclusion& guard) noexcept {
     using namespace hall::detail;
     const auto x = relative({a, a}, {b, b}, 0.), y = relative({a, a}, {b, b}, 1.);
-    const Vec3 r = x.mean.position_m, delta = minus(y.mean.position_m, r);
+    const Vec3 r = x.mean.position_m, delta = difference(y.mean.position_m, r);
     const double length2 = dot(delta, delta);
     const double f = length2 == 0. ? .5 : std::clamp(-dot(r, delta) / length2, 0., 1.);
-    const double distance = norm(minus(r, scale(delta, -f)));
+    const double distance = norm(difference(r, scale(delta, -f)));
     // Bound the cubic's deviation from its chord by the larger of its
     // two interior Bezier control offsets. Pad for higher-order interpolation.
     const auto bend = [&](Vec3 velocity) {
-        return norm(minus(scale(velocity, duration), delta)) / 3.;
+        return norm(difference(scale(velocity, duration), delta)) / 3.;
     };
     const double error = std::max(bend(x.mean.velocity_mps), bend(y.mean.velocity_mps));
     const auto sigma = [](const rates::Flow& q) {
@@ -56,7 +57,7 @@ std::expected<rates::Window, rates::Error> support(const orbit::Pair& pair, doub
                                                    Segment& cell) noexcept {
     using namespace hall::detail;
     const auto state = orbit::search_flow(pair, center, cell);
-    if (!state) return std::unexpected(state.error());
+    if (!state) return error_of(state);
     const auto& c = state->position_m2;
     const auto& r = state->mean.position_m;
     const auto& v = state->mean.velocity_mps;
@@ -67,7 +68,7 @@ std::expected<rates::Window, rates::Error> support(const orbit::Pair& pair, doub
     const double speed = dot(v, g);
     if (!(determinant > 0. && speed > 0.)) return rates::Window{0., duration};
     const double dt = -dot(g, r) / speed;
-    const auto m = minus(r, scale(v, -dt)), normal = map(adj, m);
+    const auto m = difference(r, scale(v, -dt)), normal = map(adj, m);
     const auto z = pair.options.tail_sigma;
     const double q = dot(m, normal);
     const double along = z * std::sqrt(determinant * speed) + pair.radius * norm(g);
@@ -106,10 +107,11 @@ std::expected<Interpolation, rates::Error> spread(const orbit::Pair& pair,
         for (unsigned k = 0; k < 4; ++k) {
             auto state =
                 orbit::relative((*a)[k / 2], (*b)[k % 2], pair.radius, pair.options, audit);
-            if (!state) return std::unexpected(state.error());
-            const auto rate = rates::instantaneous_orbital(*state, pair.radius, options.surface,
-                                                           pair.options.conditioning, audit);
-            if (!rate) return std::unexpected(rate.error());
+            if (!state) return error_of(state);
+            const auto rate =
+                rates::instantaneous_orbital(*state, HardBodyRadius{pair.radius}, options.surface,
+                                             pair.options.conditioning, audit);
+            if (!rate) return error_of(rate);
             if (rate->nodes > remaining) return std::unexpected(rates::Error::work_limit);
             remaining -= rate->nodes;
             const double q = rate->per_s;
@@ -153,7 +155,7 @@ std::expected<rates::History, rates::Error> orbital_history(Track a, std::size_t
     auto l1 = orbit::anchor(a, i - 1, s.begin, options), r1 = orbit::anchor(a, i, s.begin, options);
     auto l2 = orbit::anchor(b, j - 1, s.begin, options), r2 = orbit::anchor(b, j, s.begin, options);
     for (const auto* q : {&l1, &r1, &l2, &r2})
-        if (!*q) return std::unexpected(q->error());
+        if (!*q) return error_of(*q);
     const orbit::Pair pair{*l1, *r1, *l2, *r2, radius, model};
     rates::Window window{0., duration};
     if (model.tail_sigma > 0.) {
@@ -163,7 +165,7 @@ std::expected<rates::History, rates::Error> orbital_history(Track a, std::size_t
         rates::Window proposed{};
         if (center) {
             const auto range = support(pair, *center, duration, guard, s);
-            if (!range) return std::unexpected(range.error());
+            if (!range) return error_of(range);
             proposed = *range;
         }
         // The cubic seed and local tangent can each miss an interior visit.
@@ -177,17 +179,18 @@ std::expected<rates::History, rates::Error> orbital_history(Track a, std::size_t
     }
     const auto path = [&](double t) -> std::expected<rates::Flow, rates::Error> {
         auto g = pair.at(t, s.remediation);
-        if (!g) return std::unexpected(g.error());
-        return rates::condition_orbital(*g, radius, model.conditioning, s.remediation);
+        if (!g) return error_of(g);
+        return rates::condition_orbital(*g, HardBodyRadius{radius}, model.conditioning,
+                                        s.remediation);
     };
-    auto history = rates::integrate(path, window, radius, options.integration);
+    auto history = rates::integrate(path, window, HardBodyRadius{radius}, options.integration);
     if (history) {
         s.remediation.nonpositive_directions += history->quality.nonpositive_directions;
         s.remediation.negative_directions += history->quality.negative_directions;
     }
     if (history && model.diagnostics) {
         const auto diagnostic = spread(pair, *history, options.integration, s.remediation);
-        if (!diagnostic) return std::unexpected(diagnostic.error());
+        if (!diagnostic) return error_of(diagnostic);
         s.interpolation = *diagnostic;
     }
     return history;
