@@ -26,7 +26,7 @@ cmake --build build/examples --target ground_replay --parallel 2
 build/examples/bin/ground_replay examples/synthetic.cdm
 ```
 
-Use `find_package(conjkit CONFIG REQUIRED)` and link `conjkit::ground`
+Use `find_package(conjkit CONFIG REQUIRED)` and link `conjkit::study`
 (host builds only). The [example](../examples/ground_replay.cpp) creates
 [synthetic CDMs and LINEAR OEMs](../examples/ground_cases.hpp), converts
 km to SI and normalizes each catalog separately. The caller owns file I/O,

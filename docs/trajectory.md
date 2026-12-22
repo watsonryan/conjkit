@@ -82,7 +82,7 @@ as `schedule::ErrorBounds`.
 
 ## OEM and mixed inputs
 
-Link `conjkit::oem_trajectory` and include
+Link `conjkit::io` and include
 [`<conjkit/io/trajectory.hpp>`](../io/include/conjkit/io/trajectory.hpp).
 The adapter converts UTC labels to TAI and records whether the decoded
 product agrees with its archived bytes. The OEM overload of

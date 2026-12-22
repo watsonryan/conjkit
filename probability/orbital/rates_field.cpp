@@ -288,7 +288,6 @@ std::expected<Flow, Error> state_at(const Arc& arc, double time_s) noexcept {
 /// @brief Check the epoch covariance before any propagation, including off-epoch windows.
 std::expected<History, Error> integrate(Arc arc, Window window, HardBodyRadius radius,
                                         Options options) {
-    const double radius_m = radius.meters;
     const auto epoch = condition(arc.epoch);
     if (!epoch) return error_of(epoch);
     if (!finite(arc.acceleration_mps2)) return std::unexpected(Error::invalid_input);

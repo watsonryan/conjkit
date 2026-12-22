@@ -232,7 +232,6 @@ std::expected<History, Error> integrate(const Path& path, Window window, HardBod
 
 std::expected<Coverage, Error> integrate_supported(std::span<const Piece> pieces, Window window,
                                                    HardBodyRadius radius, Options options) {
-    const double radius_m = radius.meters;
     return integrate_supported(pieces, window, radius, options, {});
 }
 

@@ -19,7 +19,7 @@ Use the [trajectory ledger](trajectory.md) with a verified UTC offset
 table when comparing geometry and collision probability, when clipping a
 request across offset changes or when preserving [one-sided states supplied
 in memory](trajectory.md#time-and-support).
-Link `conjkit::ephemeris`. This fragment takes a normalized
+Link `conjkit::screening`. This fragment takes a normalized
 `conjkit::trajectory::Ledger` named `ledger` with two tracks in primary,
 secondary order. Allocate one record per interval.
 

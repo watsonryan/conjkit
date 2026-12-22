@@ -59,6 +59,7 @@ void defining_operations() {
     // in a fixed order, take one root and scale back.
     const auto reference = [](const Vec3& v) {
         const double largest = std::max({std::abs(v[0]), std::abs(v[1]), std::abs(v[2])});
+        if (largest == 0.) return 0.; // The logarithm of zero has no finite exponent.
         const int exponent = std::ilogb(largest);
         const double x = std::scalbn(v[0], -exponent);
         const double y = std::scalbn(v[1], -exponent);

@@ -11,7 +11,7 @@ workers. Each worker screens every closed slab of each assigned pair.
 Pair order and primary orientation follow `fleet::scan`. In all-pairs
 mode, reordering the tracks changes the snapshot and can reverse roles.
 
-Include `<conjkit/shards.hpp>` and link `conjkit::shards`.
+Include `<conjkit/shards.hpp>` and link `conjkit::screening`.
 
 For normalized, bounded product histories with changing shape profiles,
 use [bounded orbital workers](orbital_shards.md). The bounded overload

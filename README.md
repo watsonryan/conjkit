@@ -159,6 +159,21 @@ find_package(conjkit 0.4 CONFIG REQUIRED COMPONENTS probability)
 target_link_libraries(my_app PRIVATE conjkit::probability)
 ```
 
+The package installs one library per domain. Linking one brings in the
+libraries it depends on.
+
+| Target | Contents |
+| --- | --- |
+| `conjkit::probability` | Plane, rate, orbital, sampling and uncertainty methods |
+| `conjkit::screening` | Pair and fleet screening, indexing and partitioned work |
+| `conjkit::trajectory` | Trajectory normalization on one time grid |
+| `conjkit::io` | CDM, OEM, OCM and CSV readers and their adapters to the methods |
+| `conjkit::assessment` | Policy, evidence, history and audit |
+| `conjkit::study` | Study, pair and fleet services and the method catalog |
+| `conjkit::encounter` | Encounter frame and projection |
+| `conjkit::digest` | Content digest |
+| `conjkit::core` | Shared types and reporting rules: `conjkit::types` and `conjkit::reporting` |
+
 ## Guides
 
 Start with the [guide overview](docs/index.md) for what each result means,

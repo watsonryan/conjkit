@@ -12,7 +12,7 @@ else()
   project(conjkit_cli LANGUAGES CXX)
   include(CTest)
   include(GNUInstallDirs)
-  find_package(conjkit CONFIG REQUIRED COMPONENTS study analysis trajectory_readers)
+  find_package(conjkit CONFIG REQUIRED COMPONENTS study io)
   set(CONJKIT_RELEASE "${conjkit_VERSION}")
   include("${conjkit_root}/cmake/components.cmake")
 endif()
@@ -61,8 +61,7 @@ add_executable(conjkit_cli
   viewer/viewer.cpp viewer/visual_data.cpp)
 target_include_directories(conjkit_cli PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(conjkit_cli PRIVATE conjkit::case_io conjkit_archive yaml-cpp::yaml-cpp
-                      conjkit::analysis conjkit::trajectory_readers Threads::Threads ZLIB::ZLIB)
+target_link_libraries(conjkit_cli PRIVATE conjkit::case_io conjkit_archive yaml-cpp::yaml-cpp conjkit::study Threads::Threads ZLIB::ZLIB)
 set_target_properties(conjkit_cli PROPERTIES OUTPUT_NAME conjkit)
 conjkit_configure_target(conjkit_cli)
 install(TARGETS conjkit_cli RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")

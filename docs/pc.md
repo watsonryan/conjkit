@@ -141,7 +141,7 @@ moments unchanged. For separate projected object ellipses use
 
 ## Conjunction diagnostics
 
-Link `conjkit::diagnostics` and include
+Link `conjkit::probability` and include
 [diagnostics.hpp](../probability/include/conjkit/diagnostics.hpp) to evaluate the
 circle and the underlying geometry in a single call. This example assumes
 independent errors, a minimum speed of 0.01 m/s and a maximum absolute

@@ -22,12 +22,14 @@ endif()
 option(CONJKIT_UBSAN "Instrument conjkit with the undefined behavior sanitizer" OFF)
 include(cmake/components.cmake)
 
-# Each directory declares its own libraries and focused tests. The order here is free.
-# cmake/check_domains.cmake decides which components may depend on which.
+# Each directory builds one installed archive from its components and registers their
+# focused tests. The order here is free. cmake/check_domains.cmake decides which components
+# may depend on which.
 add_subdirectory(core)
 add_subdirectory(assessment)
 conjkit_domain(core conjkit::types conjkit::reporting)
 if(NOT CONJKIT_FLIGHT)
+  add_subdirectory(encounter)
   add_subdirectory(trajectory)
   add_subdirectory(io)
   add_subdirectory(probability)
@@ -40,6 +42,9 @@ if(NOT CONJKIT_FLIGHT)
     add_subdirectory(validation)
   endif()
 endif()
+
+# Every component is registered. Link each archive to the archives its components use.
+conjkit_link_libraries()
 
 if(CONJKIT_BUILD_CLI)
   add_subdirectory(apps/conjkit)

@@ -547,7 +547,6 @@ std::expected<Series, Error> maximum(const rates::Arc& arc, std::span<const doub
 
 std::expected<Peak, Error> peak(const Path& path, std::span<const double> times,
                                 HardBodyRadius radius, PeakOptions options) {
-    const double radius_m = radius.meters;
     if (!path || times.size() < 2 || !(options.time_tolerance_s > 0) ||
         !std::isfinite(options.time_tolerance_s))
         return std::unexpected(Error::invalid_input);

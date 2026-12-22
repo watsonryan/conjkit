@@ -11,7 +11,7 @@ the window and searches every accepted step through the end of the window.
 A trial counts as a hit if the objects make contact at least once in that
 window.
 
-Link `conjkit::simulation` and include
+Link `conjkit::probability` and include
 [simulation.hpp](../probability/include/conjkit/simulation.hpp). For trials computed
 elsewhere, see the [external product reader](bfmc.md).
 

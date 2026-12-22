@@ -13,7 +13,7 @@ $k>0$ changes the entire relative position covariance $S$ to $kS$, including
 the off-diagonal entries. Standard deviations scale by $\sqrt{k}$. A factor
 of 0.25 halves each standard deviation.
 
-Link `conjkit::scaling` and include [scaling.hpp](../probability/include/conjkit/scaling.hpp).
+Link `conjkit::probability` and include [scaling.hpp](../probability/include/conjkit/scaling.hpp).
 
 ```cpp
 const conjkit::pc::Plane plane{{5., 0.}, 1., 0., 1.};

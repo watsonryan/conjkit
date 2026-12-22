@@ -1,9 +1,8 @@
 ## @file CMakeLists.txt
-# @brief Build encounter projection, fixed-frame screening, indexing and partitioned fleet work.
+# @brief Build fixed-frame screening, indexing and partitioned fleet work.
 # @author Watson
 
-# Local projection and linear slab screening.
-conjkit_component(encounter SOURCES encounter/encounter.cpp)
+# Linear slab screening.
 conjkit_component(screen SOURCES refinement/screen.cpp)
 conjkit_component(refine SOURCES refinement/refine.cpp LINKS conjkit::screen)
 conjkit_component(fleet SOURCES fleet/fleet.cpp LINKS conjkit::screen)
@@ -18,11 +17,10 @@ conjkit_component(orbital_fleet
                   LINKS conjkit::index conjkit::oem_trajectory)
 conjkit_component(ephemeris SOURCES refinement/ephemeris.cpp
                   LINKS conjkit::io conjkit::refine conjkit::trajectory
-                  TEST_LINKS conjkit::ephemeris conjkit::oem_trajectory)
+                  TEST_LINKS conjkit::screening)
 conjkit_component(shards SOURCES indexing/shards.cpp LINKS conjkit::index conjkit::digest)
 conjkit_component(orbital_shards SOURCES indexing/orbital_shards.cpp
                   LINKS conjkit::orbital_fleet conjkit::shards)
 conjkit_component(orbital_rescreen SOURCES fleet/orbital_rescreen.cpp
                   LINKS conjkit::orbital_shards conjkit::manifest)
 
-conjkit_domain(screening conjkit::rescreen conjkit::ephemeris conjkit::orbital_rescreen)

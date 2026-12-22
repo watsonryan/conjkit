@@ -1,24 +1,22 @@
 ## @file CMakeLists.txt
 # @brief Build the host-only product readers, the adapters to numerical components and their tests.
 # @author Watson
-add_library(conjkit_io STATIC src/products.cpp src/xml.cpp src/transport.cpp)
-target_link_libraries(conjkit_io PUBLIC conjkit::types)
-target_compile_features(conjkit_io PUBLIC cxx_std_23)
-target_sources(conjkit_io PUBLIC FILE_SET HEADERS BASE_DIRS include FILES
-  include/conjkit/io/products.hpp include/conjkit/io/transport.hpp)
-conjkit_library(io)
-
-conjkit_adapter(oem_trajectory src/oem_trajectory.cpp include/conjkit/io/trajectory.hpp
-                conjkit::trajectory conjkit::io)
-add_library(conjkit_trajectory_readers STATIC src/csv_trajectory.cpp src/ocm.cpp)
-target_sources(conjkit_trajectory_readers PUBLIC FILE_SET HEADERS BASE_DIRS include
-               FILES include/conjkit/io/readers.hpp)
-target_link_libraries(conjkit_trajectory_readers PUBLIC conjkit::trajectory conjkit::io)
-conjkit_library(trajectory_readers)
-conjkit_adapter(cdm_multistep src/cdm_multistep.cpp include/conjkit/io/multistep.hpp
-                conjkit::multistep conjkit::io)
-conjkit_adapter(oem_ephemeris_pc src/oem_ephemeris_pc.cpp include/conjkit/io/ephemeris_pc.hpp
-                conjkit::ephemeris_pc conjkit::oem_trajectory)
+# Decoders first, then the adapters that bind a decoded product to a numerical component.
+conjkit_component(io SOURCES src/products.cpp src/xml.cpp src/transport.cpp
+                  ONLY_HEADERS include/conjkit/io/products.hpp include/conjkit/io/transport.hpp
+                  NO_TEST)
+conjkit_component(oem_trajectory SOURCES src/oem_trajectory.cpp
+                  ONLY_HEADERS include/conjkit/io/trajectory.hpp
+                  LINKS conjkit::trajectory conjkit::io NO_TEST)
+conjkit_component(trajectory_readers SOURCES src/csv_trajectory.cpp src/ocm.cpp
+                  ONLY_HEADERS include/conjkit/io/readers.hpp
+                  LINKS conjkit::trajectory conjkit::io NO_TEST)
+conjkit_component(cdm_multistep SOURCES src/cdm_multistep.cpp
+                  ONLY_HEADERS include/conjkit/io/multistep.hpp
+                  LINKS conjkit::multistep conjkit::io NO_TEST)
+conjkit_component(oem_ephemeris_pc SOURCES src/oem_ephemeris_pc.cpp
+                  ONLY_HEADERS include/conjkit/io/ephemeris_pc.hpp
+                  LINKS conjkit::ephemeris_pc conjkit::oem_trajectory NO_TEST)
 
 conjkit_test(conjkit.io SOURCE tests/products.cpp LINKS conjkit::io)
 conjkit_test(conjkit.io.units TARGET test_io_units SOURCE tests/units.cpp LINKS conjkit::io
@@ -26,7 +24,7 @@ conjkit_test(conjkit.io.units TARGET test_io_units SOURCE tests/units.cpp LINKS 
 conjkit_test(conjkit.io.transport TARGET test_io_transport SOURCE tests/transport.cpp
              LINKS conjkit::io)
 conjkit_test(conjkit.readers SOURCE "${PROJECT_SOURCE_DIR}/tests/readers.cpp"
-             LINKS conjkit::trajectory_readers
+             LINKS conjkit::io
              ARGS "${PROJECT_SOURCE_DIR}/examples/tracss/tracks/001.ocm")
 
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)

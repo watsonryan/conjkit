@@ -10,7 +10,7 @@
 combined hard-body radius. Each request produces a result or an error in
 input order. Use [sequence](sequence.md) for conditional selection.
 
-Link `conjkit::methods` and include [methods.hpp](../probability/include/conjkit/methods.hpp).
+Link `conjkit::probability` and include [methods.hpp](../probability/include/conjkit/methods.hpp).
 Use an orthonormal plane, meters for the mean and radius, and square meters
 for the covariance. Choose the epoch and projection and verify that a short
 linear encounter model applies.

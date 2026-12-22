@@ -12,7 +12,7 @@ Mahalanobis distance. For example, a mean inside the disk gives
 \(U_c=1\) even when most of the Gaussian mass lies outside. Use
 [`pc::disk`](pc.md) for the integrated collision probability in the plane.
 
-Link the host target `conjkit::credibility` and include
+Link the host target `conjkit::probability` and include
 [credibility.hpp](../probability/include/conjkit/credibility.hpp).
 
 ```cpp
@@ -157,9 +157,9 @@ width and `spatial.max_samples` covers both the initial and refined
 evaluations. Every state must pass the conditional covariance checks.
 A provider error or exhausted budget fails the entire result.
 
-For a Hall orbital encounter, link `conjkit::hall` alongside
-`conjkit::credibility` and supply the same marginals and cross block
-used for the rate calculation.
+For a Hall orbital encounter, include `<conjkit/hall.hpp>` from the same
+library and supply the same marginals and cross block used for the rate
+calculation.
 
 ```cpp
 #include <conjkit/credibility.hpp>

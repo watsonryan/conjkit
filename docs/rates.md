@@ -13,7 +13,7 @@ of a finite window contributes no entry until it exits and reenters.
 To estimate the probability of any overlap, account for initial occupancy
 and its dependence on later entries.
 
-Link the host target `conjkit::rates` and include [rates.hpp](../probability/include/conjkit/rates.hpp).
+Link the host target `conjkit::probability` and include [rates.hpp](../probability/include/conjkit/rates.hpp).
 
 ```cpp
 #include <conjkit/rates.hpp>

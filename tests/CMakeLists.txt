@@ -7,31 +7,31 @@ set(cdm "${PROJECT_SOURCE_DIR}/examples/synthetic.cdm")
 
 # Partitioned screening against the exhaustive full-history oracle.
 conjkit_test(conjkit.tiles.exact TARGET test_tiles SOURCE tiles.cpp
-             LINKS conjkit::orbital_fleet conjkit::ephemeris_pc ARGS --exact
+             LINKS conjkit::screening ARGS --exact
              LABELS review_regression scale.exact)
 conjkit_test(conjkit.tiles.shards TARGET test_tiles ARGS --shards
              LABELS review_regression scale.shards)
 foreach(name IN ITEMS transition sphere_checks)
   conjkit_test(conjkit.${name} SOURCE ${name}.cpp
-               LINKS conjkit::orbital_rescreen conjkit::oem_ephemeris_pc LABELS review_regression)
+               LINKS conjkit::screening LABELS review_regression)
 endforeach()
 conjkit_test(conjkit.trajectory_consumers SOURCE trajectory_consumers.cpp
-             LINKS conjkit::ephemeris_pc conjkit::ephemeris conjkit::oem_trajectory)
+             LINKS conjkit::screening)
 
 # Ground replay of one decoded message.
-conjkit_test(conjkit.grid SOURCE grid.cpp LINKS conjkit::ground ARGS "${cdm}"
+conjkit_test(conjkit.grid SOURCE grid.cpp LINKS conjkit::study ARGS "${cdm}"
              LABELS review_regression f4.grid)
-conjkit_test(conjkit.revisions_141560e SOURCE revisions_141560e.cpp LINKS conjkit::ground
+conjkit_test(conjkit.revisions_141560e SOURCE revisions_141560e.cpp LINKS conjkit::study
              ARGS "${cdm}" LABELS review_regression)
 conjkit_test(conjkit.replay_linkage TARGET test_units_141560e SOURCE units_141560e.cpp
-             LINKS conjkit::ground ARGS "${cdm}" LABELS review_regression f5.link)
+             LINKS conjkit::study ARGS "${cdm}" LABELS review_regression f5.link)
 conjkit_test(conjkit.preparation_scaling TARGET test_preparation_141560e
-             SOURCE preparation_141560e.cpp LINKS conjkit::ground ARGS "${cdm}"
+             SOURCE preparation_141560e.cpp LINKS conjkit::study ARGS "${cdm}"
              LABELS review_regression scale.preparation)
 
 # Physical scope and numerical comparisons through the installed interfaces.
 conjkit_test(conjkit.scope_141560e SOURCE scope_141560e.cpp
-             LINKS conjkit::ground conjkit::ephemeris_pc conjkit::elrod ARGS "${cdm}"
+             LINKS conjkit::study ARGS "${cdm}"
              LABELS review_regression)
 find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
@@ -41,8 +41,7 @@ if(Python3_Interpreter_FOUND)
 endif()
 conjkit_test(conjkit.probability SOURCE probability.cpp LINKS conjkit::probability)
 conjkit_test(conjkit.error_names SOURCE error_names.cpp
-             LINKS conjkit::study conjkit::ground conjkit::probability conjkit::screening
-                   conjkit::trajectory_readers)
+             LINKS conjkit::study)
 if(Python3_Interpreter_FOUND)
   add_test(NAME conjkit.doc_links COMMAND "${Python3_EXECUTABLE}" -B
            "${CMAKE_CURRENT_SOURCE_DIR}/doc_links.py")

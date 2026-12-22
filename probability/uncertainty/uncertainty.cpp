@@ -5,7 +5,7 @@
  */
 #include <conjkit/uncertainty.hpp>
 #include <conjkit/errors.hpp>
-#include "screening/encounter/encounter_density.hpp"
+#include "encounter/encounter_density.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>

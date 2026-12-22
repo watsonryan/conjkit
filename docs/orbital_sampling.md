@@ -38,7 +38,7 @@ to unit variances and rejects normalized pivots at or below 128 binary64
 epsilons. It rejects failed scaling and performs no clipping. A known
 singular error model requires an explicit factor.
 
-Link `conjkit::orbital_sampling` for the ground study. This example
+Link `conjkit::probability` for the ground study. This example
 represents mirror-image trajectories. The two shared noise coordinates
 perturb both initial X positions equally and the two Y velocities oppositely.
 

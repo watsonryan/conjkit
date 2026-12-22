@@ -10,7 +10,7 @@
 It retains every pair's history, including exclusions, visits and gaps.
 For sparse output, use [tiles](#stream-sparse-catalogs).
 
-Link `conjkit::orbital_fleet` and include `<conjkit/orbital_fleet.hpp>`.
+Link `conjkit::screening` and include `<conjkit/orbital_fleet.hpp>`.
 
 ## Prepare one immutable query
 

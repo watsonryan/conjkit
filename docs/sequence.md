@@ -8,7 +8,7 @@
 
 `sequence::run` selects an estimate from caller-supplied stages and
 records why each stage ran, failed or required review. Link
-`conjkit::sequence` and include [sequence.hpp](../probability/include/conjkit/sequence.hpp).
+`conjkit::probability` and include [sequence.hpp](../probability/include/conjkit/sequence.hpp).
 Use [multistep](multistep.md) to derive diagnostics and run the built-in
 orbital calculations.
 

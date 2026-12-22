@@ -13,7 +13,6 @@ std::expected<Report, Error> evaluate(const io::Oem& primary, const io::Oem& sec
                                       io::OffsetTable offsets, HardBodyRadius radius,
                                       encounter::Independent independent, Options options,
                                       std::uint64_t primary_id, std::uint64_t secondary_id) {
-    const double radius_m = radius.meters;
     if (primary.object_id.empty() || secondary.object_id.empty() ||
         primary.object_id == secondary.object_id || !primary_id || !secondary_id ||
         primary_id == secondary_id)

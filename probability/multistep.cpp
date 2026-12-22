@@ -6,7 +6,7 @@
 #include <conjkit/multistep.hpp>
 #include "core/numerics/state_covariance.hpp"
 #include "core/numerics/symmetric_eigen.hpp"
-#include "screening/encounter/encounter_density.hpp"
+#include "encounter/encounter_density.hpp"
 #include <cmath>
 #include <algorithm>
 #include <numeric>

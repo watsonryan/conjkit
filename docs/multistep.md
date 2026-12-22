@@ -14,7 +14,7 @@ stage fails, the trace can retain an earlier estimate for diagnosis.
 The [CLI's `pc --method auto`](advanced_pc.md#local-selection) selects
 only among local encounter-plane integrals.
 
-Link `conjkit::multistep` and include [multistep.hpp](../probability/include/conjkit/multistep.hpp).
+Link `conjkit::probability` and include [multistep.hpp](../probability/include/conjkit/multistep.hpp).
 The [orbital example](../examples/visualization/orbital_study.cpp) runs the default
 selector, then requests both Hall stages to compare estimates. After
 [building the examples](../examples/README.md), run it from the repository root.
@@ -41,13 +41,13 @@ exact null velocity mode into a rounding-level negative eigenvalue. `run`
 then returns `Error::covariance` where the RTN input gives a reviewed plane
 result.
 
-For an existing CDM, link `conjkit::cdm_multistep` and include
+For an existing CDM, link `conjkit::io` and include
 `<conjkit/io/multistep.hpp>`. Its overload takes the parsed message, a
 covering UTC offset table, and explicit independence or a full inertial
 cross covariance. The CDM needs a combined HBR and both 6×6 RTN covariances.
 This overload builds the RTN study above, so both entry points return
 identical results for the same encounter. Provider scale factors and density
-comments remain unapplied unless the caller opts in. `conjkit::multistep`
+comments remain unapplied unless the caller opts in. `<conjkit/multistep.hpp>`
 itself reads no message format.
 
 Set `Options::covariance_policy` once for the [PcCircle plane](pc.md#fixed-order-and-covariance-policy),

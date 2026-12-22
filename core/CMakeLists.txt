@@ -35,5 +35,5 @@ conjkit_test(conjkit.numerics SOURCE "${PROJECT_SOURCE_DIR}/tests/numerics.cpp"
              LINKS conjkit_numerics)
 
 if(NOT CONJKIT_FLIGHT)
-  conjkit_component(digest SOURCES digest.cpp)
+  conjkit_component(digest LIBRARY digest SOURCES digest.cpp)
 endif()

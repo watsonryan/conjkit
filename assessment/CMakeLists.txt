@@ -1,12 +1,11 @@
 ## @file CMakeLists.txt
 # @brief Build the restricted reporting library and the ground assessment and evidence components.
 # @author Watson
-add_library(conjkit_reporting STATIC reporting/near_earth.cpp)
-target_sources(conjkit_reporting PUBLIC FILE_SET HEADERS BASE_DIRS include FILES
-  include/conjkit/reporting/near_earth.hpp
-  include/conjkit/reporting/bounded.hpp)
-target_link_libraries(conjkit_reporting PUBLIC conjkit::types)
-conjkit_library(reporting)
+# The reporting archive stays on its own. The flight profile installs and audits it alone.
+conjkit_component(reporting LIBRARY reporting SOURCES reporting/near_earth.cpp
+                  ONLY_HEADERS include/conjkit/reporting/near_earth.hpp
+                               include/conjkit/reporting/bounded.hpp
+                  NO_TEST)
 
 foreach(test IN ITEMS contracts reporting bounded)
   conjkit_test(conjkit.${test} SOURCE "${PROJECT_SOURCE_DIR}/tests/reporting/test_${test}.cpp"
@@ -41,9 +40,8 @@ endif()
 
 conjkit_component(assessment SOURCES policy/assessment.cpp)
 conjkit_component(manifest SOURCES evidence/manifest.cpp LINKS conjkit::digest)
-# The assessment boundary test calls audit, which already links evidence.
 conjkit_component(evidence SOURCES evidence/evidence.cpp LINKS conjkit::assessment conjkit::sequence
-                  TEST_LINKS conjkit::audit TEST_LABELS review_regression)
+                  TEST_LABELS review_regression)
 conjkit_component(history SOURCES reporting/history.cpp LINKS conjkit::reporting)
 conjkit_component(audit SOURCES evidence/audit.cpp
                   LINKS conjkit::assessment conjkit::digest conjkit::evidence)

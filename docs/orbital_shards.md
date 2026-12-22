@@ -12,7 +12,7 @@ current analysis manifest and a positive maximum number of pairs per job.
 The returned `BoundedInventory` owns copies of the normalized ledger and
 volume profile. Worker handles share these immutable copies.
 
-Link `conjkit::orbital_shards` and include `<conjkit/orbital_shards.hpp>`.
+Link `conjkit::screening` and include `<conjkit/orbital_shards.hpp>`.
 
 ```cpp
 using namespace conjkit;

@@ -23,11 +23,14 @@ set when the version is tagged.
   every stage's evidence retained.
 - Trajectory normalization on one time grid, pair and fleet screening,
   closest approach and every local minimum of a pair or fleet.
-- Readers for CDM and OEM messages in `conjkit::io` and for CSV and OCM
-  trajectories in `conjkit::trajectory_readers`.
-- Adapters from decoded messages to the numerical methods:
-  `conjkit::cdm_multistep`, `conjkit::oem_ephemeris_pc` and
-  `conjkit::oem_trajectory`. The probability methods read no message format.
+- Readers for CDM and OEM messages and for CSV and OCM trajectories, and
+  adapters from decoded messages to the numerical methods, all in
+  `conjkit::io`. The probability methods read no message format.
+- One installed library per domain: `conjkit::probability`,
+  `conjkit::screening`, `conjkit::trajectory`, `conjkit::io`,
+  `conjkit::assessment`, `conjkit::study`, `conjkit::encounter` and
+  `conjkit::digest`, with `conjkit::types`, `conjkit::reporting` and
+  `conjkit::core` for the restricted reporting build.
 - CARA covariance policies across the plane, orbital and sampling methods,
   with a strict mode that disables clipping.
 - Reporting rules, evidence records and replay of supplied histories.
@@ -48,6 +51,10 @@ Commits before the tag carried the same version number. Compared with those:
   `density_from_cdm` are declared in `<conjkit/io/multistep.hpp>`.
 - The two-product overload of `ephemeris_pc::evaluate` is declared in
   `<conjkit/io/ephemeris_pc.hpp>`.
+- The package installs 11 targets in place of 52. A component such as
+  `conjkit::pc`, `conjkit::multistep` or `conjkit::oem_trajectory` is no
+  longer a target. Link the library of its domain, for example
+  `conjkit::probability` or `conjkit::io`. Headers are unchanged.
 - `methods::registry()` lists executable methods only. The published
   description of each method and the 21 reference identities moved to
   `<conjkit/catalog.hpp>` in the study service: `catalog::descriptions()`,

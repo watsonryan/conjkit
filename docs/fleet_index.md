@@ -11,7 +11,7 @@ prove separation. It can save time on sparse catalogs. When every pair
 overlaps, sorting and retaining the results can make it slower than
 [exhaustive traversal](#verification-and-benchmark).
 
-Link `conjkit::index` and include `<conjkit/index.hpp>`. Supply the same
+Link `conjkit::screening` and include `<conjkit/index.hpp>`. Supply the same
 immutable `fleet::Plan` as for `fleet::scan`. Leave `protected_id` empty
 for all unordered pairs or set it to the primary key. Use a common
 inertial frame, time origin, slab boundaries and fixed screening axes.
@@ -78,7 +78,7 @@ limit can leave cells unresolved. No excluded row is evidence about
 motion outside its supplied bounds.
 
 This exact cubic enters the unit sphere twice although both endpoints
-are outside. The example links only `conjkit::index`.
+are outside. The example links only `conjkit::screening`.
 
 ```cpp
 #include <conjkit/index.hpp>
