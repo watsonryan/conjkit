@@ -109,13 +109,24 @@ enum class Error {
     return "unknown";
 }
 
-/// @brief Location and magnitude of a rejected physical boundary.
-struct BoundaryIssue {
-    std::uint64_t object{}; ///< Object violating the contract.
-    Instant epoch{};        ///< Affected source epoch.
-    Error reason{};         ///< Failure returned by normalize().
-    double residual{};      ///< Euclidean difference in meters or meters per second.
-    double allowance{};     ///< Allowed norm in the same units.
+/// @brief The input that normalization rejects first.
+/// @details The error of normalize(). It compares equal to an Error exactly when that error
+/// is its reason, so a caller that needs only the class of the failure writes
+/// `result == std::unexpected(Error::invalid_product)`.
+struct Issue {
+    Error reason{};                        ///< Contract that the input violates.
+    std::optional<std::uint64_t> object{}; ///< Source at fault, absent for a fault of the request.
+    std::optional<Instant> epoch{};        ///< Boundary between source blocks, for a rejected join.
+    double residual{};  ///< Size of a discontinuity in meters or meters per second, else zero.
+    double allowance{}; ///< Allowed size in the same units, else zero.
+
+    /// @brief Compare the reason of an issue with an error.
+    /// @param issue Rejected input.
+    /// @param error Error to compare with the reason.
+    /// @return True if the issue was raised for that error.
+    [[nodiscard]] friend constexpr bool operator==(const Issue& issue, Error error) noexcept {
+        return issue.reason == error;
+    }
 };
 
 /// @brief Borrow a product together with its archive identity and physical error contract.
@@ -143,7 +154,6 @@ struct Request {
     std::vector<Instant> splits{};   ///< Additional TAI edges for shape changes or aligned studies.
     std::optional<digest::Hash> expected_identity{}; ///< Require this exact frozen input identity.
     Profile default_profile{Profile::cubic}; ///< Only for blocks without an interpolation label.
-    BoundaryIssue* issue{}; ///< Optional failure details, never retained by the ledger.
 };
 
 /// @brief The complete original stencil, even if only part of the span is usable.
@@ -225,8 +235,8 @@ class Ledger {
 /// @brief Freeze a fleet of already propagated SI trajectories on a common TAI grid.
 /// @param sources Native products and their archive and boundary evidence.
 /// @param request TAI interval, interpolation settings and work limits.
-/// @return Owning normalized tracks or a structural error.
-[[nodiscard]] std::expected<Ledger, Error> normalize(std::span<const NativeSource> sources,
+/// @return Owning normalized tracks, or the first input that fails validation.
+[[nodiscard]] std::expected<Ledger, Issue> normalize(std::span<const NativeSource> sources,
                                                      const Request& request);
 
 } // namespace conjkit::trajectory

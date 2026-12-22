@@ -99,7 +99,7 @@ and the longest acceptable original sample interval.
 ```cpp
 #include <conjkit/io/trajectory.hpp>
 
-std::expected<conjkit::trajectory::Ledger, conjkit::trajectory::Error>
+std::expected<conjkit::trajectory::Ledger, conjkit::trajectory::Issue>
 prepare_pair(const conjkit::io::Oem& primary, const conjkit::io::Oem& secondary,
              conjkit::io::OffsetTable table, conjkit::Instant start,
              conjkit::Instant stop) {
@@ -116,6 +116,10 @@ illustrative. Both archive and provider IDs must be distinct, with archive
 IDs and revisions positive. Both source types borrow their products and
 boundary lists for normalization. A successful `Ledger` owns its contents.
 Its read-only views expire when their owner moves or is replaced.
+A failed call returns a `trajectory::Issue`: the reason, the archive ID of
+the source at fault when one is implicated and, for a rejected join, the
+boundary epoch with the size of the break and its allowance. Compare it
+with a `trajectory::Error` to test the reason alone.
 
 ## Time and support
 

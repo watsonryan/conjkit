@@ -32,7 +32,7 @@ struct Indexed {
 /// @param src Borrowed product and declared model.
 /// @param table Pinned UTC conversions.
 /// @param req Validated policy and requested TAI range.
-/// @return Reusable index or source error.
-[[nodiscard]] std::expected<Indexed, Error> bind(const Input& src, io::OffsetTable table,
+/// @return Reusable index, or the first fault of the source.
+[[nodiscard]] std::expected<Indexed, Issue> bind(const Input& src, io::OffsetTable table,
                                                  const Request& req);
 } // namespace conjkit::trajectory::detail

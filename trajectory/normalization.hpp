@@ -244,18 +244,17 @@ void describe_boundary(Identity& hash, const Boundary& edge);
 
 /// @brief Resolve one pair of limits before building clipped controls or relative distributions.
 /// @param src Source representation contract.
-/// @param req Request axes and optional issue output.
+/// @param req Request axes.
 /// @param i Index of the later block.
 /// @param b Declaration for these original source knots.
 /// @param reader State, time and metadata access for this source.
-/// @return Frozen per-object evidence or a structural kinematic error.
-std::expected<Transition, Error> join(const auto& src, const Request& req, std::size_t i,
+/// @return Frozen per-object evidence, or the rejected boundary with the size of its break.
+std::expected<Transition, Issue> join(const auto& src, const Request& req, std::size_t i,
                                       const Boundary& b, const auto& reader) {
     const auto& first = src.product.segments[i - 1];
     const auto& second = src.product.segments[i];
     const auto reject = [&](Error reason, double residual = 0., double allowance = 0.) {
-        if (req.issue) *req.issue = {src.id, b.epoch, reason, residual, allowance};
-        return std::unexpected(reason);
+        return std::unexpected(Issue{reason, src.id, b.epoch, residual, allowance});
     };
     if (b.frame != req.frame || first.frame != b.frame || second.frame != b.frame ||
         b.kind < BoundaryKind::smooth || b.kind > BoundaryKind::gap ||
@@ -311,24 +310,25 @@ std::expected<Transition, Error> join(const auto& src, const Request& req, std::
 /// @param[in,out] grid Union of all relevant TAI instants.
 /// @param[out] track Destination for the frozen source identity.
 /// @param reader State, time and metadata access for this source.
-/// @return Original time axes and profile for each validated block or a structural fault.
+/// @return Original time axes and profile for each validated block, or the first fault of
+/// this source.
 template <class Product>
-std::expected<std::vector<Block>, Error> prepare(const ProductSource<Product>& src,
+std::expected<std::vector<Block>, Issue> prepare(const ProductSource<Product>& src,
                                                  const auto& reader, Grid& grid, Track& track) {
-    if (src.product.segments.empty()) return std::unexpected(Error::invalid_product);
+    const auto reject = [&](Error reason) { return std::unexpected(Issue{reason, src.id}); };
+    if (src.product.segments.empty()) return reject(Error::invalid_product);
     if (src.error) {
         const double p = src.error->position_m, d = src.error->derivative_m.value_or(0.);
         if (!(p >= 0.) || !std::isfinite(p) || !(d >= 0.) || !std::isfinite(d) ||
             src.bounds_provenance == digest::Hash{})
-            return std::unexpected(Error::invalid_bounds);
+            return reject(Error::invalid_bounds);
     }
     if (src.validity &&
         (!grid.insert(src.validity->earliest()) || !grid.insert(src.validity->latest())))
-        return std::unexpected(Error::interval_limit);
+        return reject(Error::interval_limit);
     Identity hash = reader.policy(grid.req);
     describe(hash, src, reader);
-    if (!src.impulses.empty() && !src.boundaries.empty())
-        return std::unexpected(Error::invalid_boundary);
+    if (!src.impulses.empty() && !src.boundaries.empty()) return reject(Error::invalid_boundary);
     hash.integer(src.boundaries.size());
     for (const auto& edge : src.boundaries)
         describe_boundary(hash, edge);
@@ -337,13 +337,13 @@ std::expected<std::vector<Block>, Error> prepare(const ProductSource<Product>& s
     std::size_t burn = 0;
     std::uint64_t history = 0;
     for (const auto& s : src.product.segments) {
-        if (s.samples.empty()) return std::unexpected(Error::invalid_product);
+        if (s.samples.empty()) return reject(Error::invalid_product);
         Block b{};
         b.profile = reader.profile(s);
-        if (b.profile == Profile::invalid) return std::unexpected(Error::invalid_product);
+        if (b.profile == Profile::invalid) return reject(Error::invalid_product);
         if (b.profile == Profile::unspecified) b.profile = grid.req.default_profile;
         const auto states = axis(s.samples, reader, grid, b.state);
-        if (!states) return error_of(states);
+        if (!states) return reject(states.error());
         for (const auto& knot : s.covariances) {
             if (std::holds_alternative<Covariance3>(knot.matrix_si))
                 ++track.position_covariances;
@@ -351,21 +351,21 @@ std::expected<std::vector<Block>, Error> prepare(const ProductSource<Product>& s
                 ++track.state_covariances;
         }
         const auto cov = axis(s.covariances, reader, grid, b.covariance);
-        if (!cov) return error_of(cov);
+        if (!cov) return reject(cov.error());
         const auto start = b.state.front(), stop = b.state.back();
         if (!blocks.empty()) {
             const auto last = blocks.back().state.back();
-            if (start < last) return std::unexpected(Error::invalid_product);
+            if (start < last) return reject(Error::invalid_product);
             if (start == last) {
                 if (start == stop || blocks.back().state.size() < 2)
-                    return std::unexpected(Error::invalid_product);
+                    return reject(Error::invalid_product);
                 Boundary edge{start, BoundaryKind::impulse, grid.req.frame};
                 if (!src.boundaries.empty()) {
                     if (burn >= src.boundaries.size() || src.boundaries[burn].epoch != start)
-                        return std::unexpected(Error::invalid_boundary);
+                        return reject(Error::invalid_boundary);
                     edge = src.boundaries[burn];
                 } else if (burn >= src.impulses.size() || src.impulses[burn] != start) {
-                    return std::unexpected(Error::invalid_product);
+                    return reject(Error::invalid_product);
                 }
                 auto transition = join(src, grid.req, blocks.size(), edge, reader);
                 if (!transition) return error_of(transition);
@@ -381,7 +381,7 @@ std::expected<std::vector<Block>, Error> prepare(const ProductSource<Product>& s
             } else {
                 if (burn < src.boundaries.size() && src.boundaries[burn].epoch == start) {
                     if (src.boundaries[burn].kind != BoundaryKind::gap)
-                        return std::unexpected(Error::invalid_boundary);
+                        return reject(Error::invalid_boundary);
                     ++burn;
                 }
                 history = 0;
@@ -390,11 +390,11 @@ std::expected<std::vector<Block>, Error> prepare(const ProductSource<Product>& s
         }
         const auto lo = reader.instant(s.usable_start.value_or(s.samples.front().epoch));
         const auto hi = reader.instant(s.usable_stop.value_or(s.samples.back().epoch));
-        if (!lo || !hi) return std::unexpected(Error::invalid_epoch);
+        if (!lo || !hi) return reject(Error::invalid_epoch);
         if (*lo < start || *lo > *hi || *hi > stop ||
             (!b.covariance.empty() && (b.covariance.front() < start || b.covariance.back() > stop)))
-            return std::unexpected(Error::invalid_product);
-        if (!grid.insert(*lo) || !grid.insert(*hi)) return std::unexpected(Error::interval_limit);
+            return reject(Error::invalid_product);
+        if (!grid.insert(*lo) || !grid.insert(*hi)) return reject(Error::interval_limit);
         b.low = *lo;
         b.high = *hi;
         // A clipped bracket can be the only pair inside the requested time window.
@@ -419,11 +419,10 @@ std::expected<std::vector<Block>, Error> prepare(const ProductSource<Product>& s
             for (auto it = right + 1; it < b.state.end() && it - right <= 3; ++it)
                 keep(it);
         }
-        if (!record(s, b, hash, reader)) return std::unexpected(Error::invalid_product);
+        if (!record(s, b, hash, reader)) return reject(Error::invalid_product);
         blocks.push_back(std::move(b));
     }
-    if (burn != src.impulses.size() + src.boundaries.size())
-        return std::unexpected(Error::invalid_product);
+    if (burn != src.impulses.size() + src.boundaries.size()) return reject(Error::invalid_product);
     track.id = src.id;
     track.revision = src.revision;
     track.object_id = src.product.object_id;
@@ -539,26 +538,25 @@ struct Builder {
     /// @param req Common numerical and grid limits.
     /// @param visit Apply an operation to a source and its reader by index.
     /// @param catalog Identity prefix for the complete catalog.
-    /// @return A fully owned ledger, or the first structural error.
-    static std::expected<Ledger, Error> build(std::size_t count, const Request& req,
+    /// @return A fully owned ledger, or the first rejected input.
+    static std::expected<Ledger, Issue> build(std::size_t count, const Request& req,
                                               const auto& visit, const auto& catalog) {
         volatile const double tiny = std::numeric_limits<double>::denorm_min();
         if (std::fegetround() != FE_TONEAREST || !(tiny + tiny > tiny))
-            return std::unexpected(Error::unsupported_environment);
+            return std::unexpected(Issue{Error::unsupported_environment});
         if (!count || req.begin >= req.end || req.max_spacing.count() <= 0 || !req.max_intervals ||
             (req.frame != Frame::eme2000 && req.frame != Frame::gcrf) ||
             (req.default_profile != Profile::linear && req.default_profile != Profile::cubic))
-            return std::unexpected(Error::invalid_request);
+            return std::unexpected(Issue{Error::invalid_request});
         Grid grid{req};
         grid.insert(req.begin);
         grid.insert(req.end);
         for (auto t : req.splits) {
-            if (t < req.begin || t > req.end) return std::unexpected(Error::invalid_request);
-            if (!grid.insert(t)) return std::unexpected(Error::interval_limit);
+            if (t < req.begin || t > req.end) return std::unexpected(Issue{Error::invalid_request});
+            if (!grid.insert(t)) return std::unexpected(Issue{Error::interval_limit});
         }
         Ledger result;
         result.request_ = req;
-        result.request_.issue = nullptr;
         result.tracks_.reserve(count);
         std::vector<std::vector<Block>> timing;
         timing.reserve(count);
@@ -568,11 +566,13 @@ struct Builder {
         for (std::size_t i = 0; i < count; ++i) {
             const auto bind_source =
                 [&](const auto& source,
-                    const auto& reader) -> std::expected<std::vector<Block>, Error> {
+                    const auto& reader) -> std::expected<std::vector<Block>, Issue> {
                 native_only &= std::is_same_v<std::remove_cvref_t<decltype(source)>, NativeSource>;
                 if (!source.id || !source.revision || source.product.object_id.empty() ||
                     !ids.insert(source.id).second || !names.insert(source.product.object_id).second)
-                    return std::unexpected(Error::invalid_identity);
+                    return std::unexpected(
+                        Issue{Error::invalid_identity,
+                              source.id ? std::optional{source.id} : std::nullopt});
                 return prepare(source, reader, grid, result.tracks_.emplace_back());
             };
             auto prepared = visit(i, bind_source);
@@ -598,7 +598,7 @@ struct Builder {
         }
         result.identity_ = hash.finish();
         if (req.expected_identity && *req.expected_identity != result.identity_)
-            return std::unexpected(Error::stale);
+            return std::unexpected(Issue{Error::stale});
         return result;
     }
 };

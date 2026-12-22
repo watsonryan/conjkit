@@ -114,7 +114,6 @@ std::expected<Source, Error> gaussian(const trajectory::Ledger& nominal, std::ve
     }
     auto request = nominal.request();
     request.expected_identity.reset();
-    request.issue = nullptr;
     const auto bounds = digest::sha256("joint-gaussian-interpolant/v1");
     return [base = std::move(base), modes = std::move(modes), ids, request,
             bounds](const Draw& draw) -> std::expected<tr::Ledger, Error> {

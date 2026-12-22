@@ -92,6 +92,12 @@ Commits before the tag carried the same version number. Compared with those:
   `study::Error` when that error is its reason, so
   `result == std::unexpected(Error::invalid_input)` still compiles.
   `PreparationIssue::reason` is an `Error` and no longer optional.
+- `trajectory::normalize` and `normalize_mixed` return
+  `std::expected<Ledger, trajectory::Issue>`. The issue gives the reason,
+  the ID of the source at fault and, for a rejected join, the boundary
+  epoch with the size of the break and its allowance. It replaces
+  `BoundaryIssue` and the `Request::issue` pointer, and compares equal to a
+  `trajectory::Error` when that error is its reason.
 - `--explain` chooses its advice from the kind of failure, set where the
   failure is raised, and no longer from words in the message. An invalid
   option value gets usage advice.

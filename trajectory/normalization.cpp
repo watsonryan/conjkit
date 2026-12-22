@@ -42,7 +42,7 @@ void describe_boundary(Identity& hash, const Boundary& b) {
 
 } // namespace detail
 
-std::expected<Ledger, Error> normalize(std::span<const NativeSource> sources, const Request& req) {
+std::expected<Ledger, Issue> normalize(std::span<const NativeSource> sources, const Request& req) {
     const detail::NativeReader reader;
     return detail::Builder::build(
         sources.size(), req,

@@ -229,7 +229,6 @@ Checked<PreparedStudy> prepare(StudySpec spec) {
     }
     if (detail::specialized(data->spec)) return PreparedStudy{std::move(data)};
     auto& c = std::get<Campaign>(data->spec.source);
-    c.window.issue = nullptr;
     if (c.catalog.size() < 2 || c.scenarios.empty() || c.window.begin >= c.window.end ||
         c.window.max_spacing.count() <= 0 || !c.window.max_intervals ||
         c.window.expected_identity || !std::isfinite(c.screen_m) ||

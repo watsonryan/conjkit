@@ -84,14 +84,14 @@ void position(double jump, double dv = 1. / 1024., bool extra = false) {
     const std::array times{at(3s)};
     const std::array sources{trajectory::Source{a, 10, 2, {}, exact, bounds_id, times},
                              trajectory::Source{b, 20, 1, {}, exact, bounds_id}};
-    trajectory::BoundaryIssue issue{};
-    trajectory::Request request{at(0s), at(6s), io::Frame::gcrf, 6s};
-    request.issue = &issue;
+    const trajectory::Request request{at(0s), at(6s), io::Frame::gcrf, 6s};
     const auto l = trajectory::normalize(sources, table, request);
+    // The error of a rejected join names the object, the boundary and the size of the break.
     if (jump != 0.)
-        CHECK(!l && l.error() == trajectory::Error::position_discontinuity && issue.object == 10 &&
-              issue.epoch == at(3s) && issue.residual == jump);
-    if (l) CHECK(!l->request().issue);
+        CHECK(!l && l.error() == trajectory::Error::position_discontinuity &&
+              l.error().reason == trajectory::Error::position_discontinuity &&
+              l.error().object == 10 && l.error().epoch == at(3s) && l.error().residual == jump &&
+              l.error().allowance < jump);
     CHECK(bool(l) == (jump == 0.));
     if (!l) return;
     const auto baseline = pair(polynomial("A", first), b);

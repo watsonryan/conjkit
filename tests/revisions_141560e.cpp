@@ -146,13 +146,12 @@ void ground_jump() {
         const std::array burns{Instant{epoch}};
         const std::array tracks{
             trajectory::Source{a, 1, 1, {}, schedule::ErrorBounds{1.e-6, 1.e-6}, {1}, burns}};
-        trajectory::BoundaryIssue issue{};
-        trajectory::Request request{{epoch - 10000000}, {epoch + 10000000}, io::Frame::gcrf, 10ms};
-        request.issue = &issue;
+        const trajectory::Request request{
+            {epoch - 10000000}, {epoch + 10000000}, io::Frame::gcrf, 10ms};
         const auto result = trajectory::normalize(tracks, table, request);
         if (shift) {
             CHECK(!result && result.error() == trajectory::Error::position_discontinuity);
-            CHECK(issue.object == 1 && issue.epoch == Instant{epoch});
+            CHECK(!result && result.error().object == 1 && result.error().epoch == Instant{epoch});
         } else {
             CHECK(result && result->tracks().front().arcs.size() == 2);
         }

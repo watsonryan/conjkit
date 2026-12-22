@@ -324,7 +324,6 @@ std::expected<Inventory, Error> prepare(const Plan& plan) {
         return std::unexpected(Error::budget);
     auto data = std::make_shared<Inventory::Data>();
     data->request = r;
-    data->request.issue = nullptr;
     data->offsets.assign(plan.offsets.changes.begin(), plan.offsets.changes.end());
     data->until = plan.offsets.end;
     data->edges.assign(plan.edges.begin(), plan.edges.end());
