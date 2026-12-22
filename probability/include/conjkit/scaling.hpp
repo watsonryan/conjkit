@@ -6,6 +6,7 @@
 #pragma once
 
 #include <conjkit/pc.hpp>
+#include <conjkit/radius.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -87,23 +88,24 @@ struct Bound {
 /**
  * @brief Evaluate ordered disk estimates under common scaling of a combined covariance.
  * @param plane Fixed mean in meters and unscaled projected covariance in square meters.
- * @param radius_m Positive combined hard-body radius in meters.
+ * @param radius Positive combined hard-body radius in meters.
  * @param multipliers Dimensionless covariance factors. Invalid factors produce failed rows.
  * @param output Caller storage for one result per input factor in the original order.
  * @return Study summary or a request fault before any output is written.
  * @note Only requested scales participate in the sampled peak. The unscaled estimate is separate.
  */
-[[nodiscard]] std::expected<Study, Error> sweep(pc::Plane plane, double radius_m,
+[[nodiscard]] std::expected<Study, Error> sweep(pc::Plane plane, HardBodyRadius radius,
                                                 std::span<const double> multipliers,
                                                 std::span<Sample> output) noexcept;
 
 /**
  * @brief Bound Gaussian disk mass for all positive multiples of a fixed covariance.
  * @param plane Exact binary64 mean in meters and positive-definite covariance in square meters.
- * @param radius_m Exact positive binary64 disk radius in meters.
+ * @param radius Exact positive binary64 disk radius in meters.
  * @return Model envelope in (0,1] or a validation fault.
  * @note The bound covers a fixed circular region and common scaling of both eigenvalues.
  */
-[[nodiscard]] std::expected<Bound, Error> global_bound(pc::Plane plane, double radius_m) noexcept;
+[[nodiscard]] std::expected<Bound, Error> global_bound(pc::Plane plane,
+                                                       HardBodyRadius radius) noexcept;
 
 } // namespace conjkit::scaling

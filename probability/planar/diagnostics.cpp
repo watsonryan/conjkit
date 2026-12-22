@@ -87,12 +87,14 @@ void directions(Circle& out) noexcept {
 std::expected<Circle, Failure> circle(const encounter::Object& primary,
                                       const encounter::Object& secondary,
                                       const encounter::Dependence& model, encounter::Limits limits,
-                                      double radius_m, pc::PrincipalOptions options) noexcept {
-    if (options.mode < 1 || !options.valid()) return std::unexpected(pc::Error::invalid_input);
+                                      HardBodyRadius radius,
+                                      pc::PrincipalOptions options) noexcept {
+    const double radius_m = radius.meters;
+    if (!options.mode.disk() || !options.valid()) return std::unexpected(pc::Error::invalid_input);
     limits.allow_semidefinite = options.covariance_policy == pc::CovariancePolicy::cara;
     auto projected = encounter::prepare(primary, secondary, model, limits);
     if (!projected) return error_of(projected);
-    auto result = pc::principal_circle(projected->plane, radius_m, options);
+    auto result = pc::principal_circle(projected->plane, radius, options);
     if (!result) return error_of(result);
     Circle out{};
     out.geometry = *projected;

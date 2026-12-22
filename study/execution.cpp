@@ -26,7 +26,7 @@ using ScalarResult = std::expected<Measurement, Status>;
 ScalarResult plane_row(Row& row, const Plane& p, const Method& m, methods::Budget budget,
                        Workspace& w) {
     auto& r = row.plane.emplace();
-    auto done = methods::evaluate(p.moments, p.radius_m, {&m.request, 1},
+    auto done = methods::evaluate(p.moments, HardBodyRadius{p.radius_m}, {&m.request, 1},
                                   {1, budget.max_trials - w.trials}, {&r, 1});
     if (!done) return std::unexpected(Status::calculation_failure);
     w.plane_calls += done->attempted;
@@ -225,7 +225,8 @@ ScalarResult rate(Row& row, const Campaign& c, const trajectory::Ledger& ledger,
     if (method.orbital)
         options.orbital = ephemeris_pc::Orbital{.tail_sigma = 0., .conditioning = *method.orbital};
     ++w.rate_calls;
-    auto result = ephemeris_pc::evaluate(ledger, c.radius_m, encounter::Independent{}, options);
+    auto result = ephemeris_pc::evaluate(ledger, HardBodyRadius{c.radius_m},
+                                         encounter::Independent{}, options);
     if (!result) return std::unexpected(Status::rate_failure);
     auto& report = row.history.emplace(std::move(*result));
     row.intervals = report.segments.size();

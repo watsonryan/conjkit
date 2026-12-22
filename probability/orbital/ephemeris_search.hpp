@@ -114,7 +114,7 @@ inline std::expected<rates::Flow, rates::Error> search_flow(const Pair& pair, do
         for (int j = 0; j < 3; ++j)
             state.position_m2[i][j] = a->covariance[i][j] + b->covariance[i][j];
     }
-    return rates::condition_orbital(state, pair.radius, pair.options.conditioning,
+    return rates::condition_orbital(state, HardBodyRadius{pair.radius}, pair.options.conditioning,
                                     cell.remediation);
 }
 } // namespace conjkit::ephemeris_pc::orbit

@@ -609,9 +609,10 @@ methods::Options plane_options(const methods::Entry& entry, const Field& o) {
         opts.covariance_policy = covariance_policy(o);
         if (!pc::valid_policy(opts.covariance_policy, floor))
             o["minimum_variance_m2"].fail("conflicting_covariance_policy");
+        // The case file keeps CARA's integer. Only the two disk rules are plane requests.
         if (o.keys.contains("mode"))
-            opts.mode = int(o["mode"].integer(pc::PrincipalOptions::min_disk_mode,
-                                              pc::PrincipalOptions::max_mode));
+            opts.mode = *pc::PrincipalMode::from_cara(
+                int(o["mode"].integer(1, pc::PrincipalMode::max_order)));
         if (o.keys.contains("adaptive_fallback"))
             opts.adaptive_fallback = o["adaptive_fallback"].flag();
         return opts;

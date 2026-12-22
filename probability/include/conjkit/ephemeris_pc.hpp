@@ -9,6 +9,7 @@
 #include <conjkit/encounter.hpp>
 #include <conjkit/rates.hpp>
 #include <conjkit/trajectory.hpp>
+#include <conjkit/radius.hpp>
 
 #include <array>
 #include <chrono>
@@ -246,7 +247,7 @@ struct Report {
  * @param primary First object's inertial samples.
  * @param secondary Second object's inertial samples.
  * @param window Positive-duration TAI study window.
- * @param radius_m Combined hard-body radius in meters.
+ * @param radius Combined hard-body radius in meters.
  * @param independent Declare the two objects' errors independent at each time.
  * @param options Source spacing, model assumptions and work limits.
  * @return Ordered report retaining gaps and numerical faults, or a structural fault.
@@ -256,35 +257,36 @@ struct Report {
  *       This assumes linear covariance and deterministic conditional velocity at each position.
  */
 [[nodiscard]] std::expected<Report, Error> evaluate(Track primary, Track secondary,
-                                                    TcaWindow window, double radius_m,
+                                                    TcaWindow window, HardBodyRadius radius,
                                                     encounter::Independent independent,
                                                     Options options);
 
 /// @brief Evaluate the entire intersection of the two sampled time domains.
 /// @param primary First ordered ephemeris.
 /// @param secondary Second ordered ephemeris.
-/// @param radius_m Positive combined hard-body radius in meters.
+/// @param radius Positive combined hard-body radius in meters.
 /// @param independent Explicit independent-error declaration.
 /// @param options Integration and model controls.
 /// @return Full overlap report or invalid coverage.
-[[nodiscard]] std::expected<Report, Error> evaluate(Track primary, Track secondary, double radius_m,
+[[nodiscard]] std::expected<Report, Error> evaluate(Track primary, Track secondary,
+                                                    HardBodyRadius radius,
                                                     encounter::Independent independent,
                                                     Options options);
 /// @brief Integrate over the exact same two-track source domain used for geometric contacts.
 /// @param ledger Frozen trajectory, including all original state and covariance brackets.
-/// @param radius_m Positive combined hard-body radius.
+/// @param radius Positive combined hard-body radius.
 /// @param independent Explicit independence between the two state distributions.
 /// @param options Numerical controls, with spacing equal to the frozen request.
 /// @return Ordered coverage, typed failures and any completed entry-count evidence.
 [[nodiscard]] std::expected<Report, Error> evaluate(const trajectory::Ledger& ledger,
-                                                    double radius_m,
+                                                    HardBodyRadius radius,
                                                     encounter::Independent independent,
                                                     Options options);
 /// @brief Check the controls shared by every evaluation before building its inputs.
-/// @param radius_m Combined hard-body radius in meters.
+/// @param radius Combined hard-body radius in meters.
 /// @param options Requested physical and numerical controls.
 /// @return True for a positive finite radius and a consistent set of options.
-[[nodiscard]] bool valid(double radius_m, const Options& options) noexcept;
+[[nodiscard]] bool valid(HardBodyRadius radius, const Options& options) noexcept;
 
 /// @brief Diagnostic comparison of a verified fixed-trial product with a completed report.
 /// @note This does not join an event or manifest. Use bfmc::requested and evidence::matches

@@ -57,6 +57,12 @@ Commits before the tag carried the same version number. Compared with those:
   only identity and dispatch fields. `methods::Family`, `Access`, `Input`,
   `Workspace`, `Comparator`, `executable()` and `references()` were removed.
 - A study requests a reference identity through `study::Method::reference`.
+- The probability methods take the combined radius as `HardBodyRadius`
+  from `<conjkit/radius.hpp>` in place of a `double`. Brace the value at
+  the call, for example `pc::disk(plane, {30.})`.
+- `pc::PrincipalOptions::mode` is a `pc::PrincipalMode` with a named rule in
+  place of an integer. `PrincipalMode::from_cara()` and `cara()` convert
+  CARA's integer, which a YAML case still uses.
 - Every public error type has `error_name()`, which gives a stable identifier
   for each value. `error_of(result)` in `<conjkit/errors.hpp>` hands the
   error of a failed result to a caller with another value type.

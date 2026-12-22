@@ -16,15 +16,18 @@ that a short, linear encounter with Gaussian uncertainty describes the case.
 #include <conjkit/pc.hpp>
 
 const conjkit::pc::Plane plane{{137, 0}, 900, 0, 961};
-const auto circle = conjkit::pc::disk(plane, 30);
-const auto square = conjkit::pc::principal_square(plane, 30);
+const auto circle = conjkit::pc::disk(plane, {30});
+const auto square = conjkit::pc::principal_square(plane, {30});
 ```
 
 The mean is in meters. The three entries of the symmetric covariance are
 `xx_m2`, `xy_m2` and `yy_m2` in square meters. Both functions take the combined
-positive hard-body radius in meters. Check the returned `std::expected` before
-reading `probability`. A failure supplies an error code and leaves the probability
-unknown. Store successful values as point estimates.
+positive hard-body radius in meters as a `conjkit::HardBodyRadius`. Brace the
+value, as above, or write `HardBodyRadius{30}`. A bare number does not convert,
+so a radius cannot be swapped with a variance floor or a tolerance. Check the
+returned `std::expected` before reading `probability`. A failure supplies an
+error code and leaves the probability unknown. Store successful values as
+point estimates.
 
 ## Interpreting the region
 
@@ -105,10 +108,13 @@ nodes. A centered isotropic disk uses the closed-form Rayleigh CDF.
 
 ## Fixed order and covariance policy
 
-`principal_circle` accepts a signed mode. Use −1 for the circumscribed
-square, 0 for the equal-area principal square and 1 for adaptive disk
-integration. Positive orders above one use a second-kind Gauss–Chebyshev
-rule up to 65,536 nodes. The default order is 64.
+`principal_circle` takes a `pc::PrincipalMode`. Use
+`PrincipalMode::circumscribed_square()`, `PrincipalMode::equal_area_square()`,
+`PrincipalMode::adaptive()` for adaptive disk integration, or
+`PrincipalMode::fixed(n)` for a second-kind Gauss–Chebyshev rule of 2 to
+65,536 nodes. The default is `fixed(64)`. CARA writes the same choice as
+one integer: −1, 0, 1 or the order. `PrincipalMode::from_cara` and
+`cara()` convert, and a YAML case keeps that integer in `mode`.
 
 The [fixed rule](../probability/planar/pc.cpp) skips its quadrature when the major-axis
 width test sets `clip_bound`. Otherwise it compares orders \(n\) and

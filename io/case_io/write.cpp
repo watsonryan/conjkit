@@ -45,7 +45,7 @@ std::string descriptor(const st::Method& m) {
     } else if (e && e->options == methods::OptionKind::principal) {
         const auto* typed = std::get_if<pc::PrincipalOptions>(&m.request.options);
         const auto o = typed ? *typed : pc::PrincipalOptions{};
-        options = {{"mode", number(o.mode)},
+        options = {{"mode", number(o.mode.cara())},
                    {"covariance_policy", q(policy_name(o.covariance_policy))},
                    {"minimum_variance_m2", number(o.minimum_variance_m2)},
                    {"adaptive_fallback", flag(o.adaptive_fallback)}};

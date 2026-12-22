@@ -229,11 +229,12 @@ void integrate(const Model& model, const Grid& grid, unsigned level,
 } // namespace
 
 /** @brief Perform bounded double-exponential quadrature without a fallback kernel. */
-Result foster(Plane plane, double radius_m, FosterOptions options) noexcept {
+Result foster(Plane plane, HardBodyRadius radius, FosterOptions options) noexcept {
+    const double radius_m = radius.meters;
     const double tolerance = options.relative_tolerance;
     if (!FosterOptions::valid_tolerance(tolerance))
         return std::unexpected(FosterError::invalid_input);
-    const auto c = condition(plane, radius_m, Conditioning::foster, options.covariance_policy,
+    const auto c = condition(plane, radius, Conditioning::foster, options.covariance_policy,
                              options.minimum_variance_m2);
     if (!c)
         return std::unexpected(c.error() == Error::invalid_input ? FosterError::invalid_input

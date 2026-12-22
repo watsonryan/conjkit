@@ -90,7 +90,8 @@ std::string entries(const trajectory::Ledger& ledger, double radius, const Optio
         << (orbital   ? " (CARA orbital covariance transport)"
             : reduced ? " (position-only transport)"
                       : " (full-state transport)");
-    const auto report = ep::evaluate(ledger, radius, encounter::Independent{}, options);
+    const auto report =
+        ep::evaluate(ledger, HardBodyRadius{radius}, encounter::Independent{}, options);
     if (!report) return unavailable(row, ep::error_name(report.error()), finished, out);
     if (orbital) {
         row["covariance"] = orbital_json(*report);

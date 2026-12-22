@@ -41,7 +41,7 @@ void sweep_visit(Value& visit, double radius, Document::AllocatorType& pool) {
     for (std::size_t i = 0; i < factors.size(); ++i)
         factors[i] = std::exp2(double(i) / 4. - 4.);
     std::array<scaling::Sample, 33> samples{};
-    const auto study = scaling::sweep(model, radius, factors, samples);
+    const auto study = scaling::sweep(model, HardBodyRadius{radius}, factors, samples);
     if (!study) return;
     if (study->nominal) {
         Value sigma(rapidjson::kArrayType);

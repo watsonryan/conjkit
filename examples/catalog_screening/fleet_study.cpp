@@ -64,7 +64,7 @@ bool study_disk(double miss_m) {
     const std::array requests{methods::Request{Method::disk},
                               methods::Request{Method::foster_circle}};
     std::array<methods::Record, 2> rows{};
-    const auto report = methods::evaluate(plane, 0.1, requests, {2, 0}, rows);
+    const auto report = methods::evaluate(plane, HardBodyRadius{0.1}, requests, {2, 0}, rows);
     if (!report || report->succeeded != 2) return false;
     const auto disk = std::get<pc::Estimate>(*rows[0].outcome).probability;
     const auto foster = std::get<pc::FosterEstimate>(*rows[1].outcome).probability;

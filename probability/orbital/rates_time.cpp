@@ -223,20 +223,23 @@ std::optional<CountBounds> enclose(const History& h, Variation v) noexcept {
 }
 } // namespace
 
-std::expected<History, Error> integrate(const Path& path, Window window, double radius_m,
+std::expected<History, Error> integrate(const Path& path, Window window, HardBodyRadius radius,
                                         Options options) {
+    const double radius_m = radius.meters;
     Work work;
     return integrate_piece(path, window, radius_m, options, work);
 }
 
 std::expected<Coverage, Error> integrate_supported(std::span<const Piece> pieces, Window window,
-                                                   double radius_m, Options options) {
-    return integrate_supported(pieces, window, radius_m, options, {});
+                                                   HardBodyRadius radius, Options options) {
+    const double radius_m = radius.meters;
+    return integrate_supported(pieces, window, radius, options, {});
 }
 
 std::expected<Coverage, Error> integrate_supported(std::span<const Piece> pieces, Window window,
-                                                   double radius_m, Options options,
+                                                   HardBodyRadius radius, Options options,
                                                    std::span<const Omission> omissions) {
+    const double radius_m = radius.meters;
     if (!valid(options) || !(radius_m > 0.) || !std::isfinite(radius_m) ||
         !std::isfinite(window.end_s - window.begin_s) || !(window.begin_s < window.end_s))
         return std::unexpected(Error::invalid_input);

@@ -19,8 +19,8 @@ Link `conjkit::scaling` and include [scaling.hpp](../probability/include/conjkit
 const conjkit::pc::Plane plane{{5., 0.}, 1., 0., 1.};
 constexpr std::array factors{1., 4., 8., 12., 16., 64.};
 std::array<conjkit::scaling::Sample, factors.size()> rows{};
-auto study = conjkit::scaling::sweep(plane, 1., factors, rows);
-auto envelope = conjkit::scaling::global_bound(plane, 1.);
+auto study = conjkit::scaling::sweep(plane, {1.}, factors, rows);
+auto envelope = conjkit::scaling::global_bound(plane, {1.});
 ```
 
 ## Sampled estimates

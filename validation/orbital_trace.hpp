@@ -198,7 +198,7 @@ inline int trace(const io::Cdm& message, const io::OffsetTable& table, std::stri
                 absent("plane", "encounter", static_cast<int>(g.error()));
                 continue;
             }
-            auto p = pc::disk(g->plane, *message.hbr_m);
+            auto p = pc::disk(g->plane, {*message.hbr_m});
             if (!p) {
                 absent("plane", "pc", static_cast<int>(p.error()));
                 continue;

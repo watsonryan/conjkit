@@ -22,10 +22,10 @@ Link the host target `conjkit::credibility` and include
 namespace c = conjkit::credibility;
 constexpr conjkit::Covariance3 unit{{{1,0,0}, {0,1,0}, {0,0,1}}};
 constexpr conjkit::rates::Gaussian state{{{3,0,0}, {-2,0,0}}, unit, {}, unit};
-const auto plane = c::disk({{3,4}, 4,0,4}, 1.);
-const auto epoch = c::sphere(state, 1.);
+const auto plane = c::disk({{3,4}, 4,0,4}, {1.});
+const auto epoch = c::sphere(state, {1.});
 constexpr std::array offsets{0., .5, 1.};
-const auto series = c::maximum(conjkit::rates::Arc{state}, offsets, 1.);
+const auto series = c::maximum(conjkit::rates::Arc{state}, offsets, {1.});
 ```
 
 Check each `std::expected`. The disk and single-epoch sphere examples
@@ -173,7 +173,7 @@ std::expected<c::Peak, c::Error> orbital_peak(const conjkit::hall::Encounter& pa
         if (!local) return std::unexpected(c::Error::state_failure);
         return local->state;
     };
-    return c::peak(path, offsets, pair.radius_m);
+    return c::peak(path, offsets, {pair.radius_m});
 }
 ```
 

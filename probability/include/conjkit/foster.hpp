@@ -6,6 +6,7 @@
 #pragma once
 
 #include <conjkit/pc.hpp>
+#include <conjkit/radius.hpp>
 
 #include <array>
 #include <cstdint>
@@ -104,12 +105,12 @@ struct FosterEstimate {
 /**
  * @brief Integrate the conditional Gaussian over a disk or a miss-aligned square.
  * @param plane Projected mean and symmetric covariance in one orthonormal plane.
- * @param radius_m Positive combined hard-body radius in meters.
+ * @param radius Positive combined hard-body radius in meters.
  * @param options Shape, zero-miss policy and integration budget.
  * @return Point estimate and diagnostics, or explicit failure without method substitution.
  * @note At zero miss the circle always uses the supplied plane axes. Both square modes
  *       require explicit selection of plane axes for that case.
  */
 [[nodiscard]] std::expected<FosterEstimate, FosterError>
-foster(Plane plane, double radius_m, FosterOptions options = {}) noexcept;
+foster(Plane plane, HardBodyRadius radius, FosterOptions options = {}) noexcept;
 } // namespace conjkit::pc

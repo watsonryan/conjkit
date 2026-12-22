@@ -463,8 +463,9 @@ std::expected<Series, Error> sequence(std::size_t count, Time time, At at, doubl
 } // namespace
 
 /// @brief Solve the radial constraint using monotonicity of the shifted system.
-std::expected<Planar, Error> disk(pc::Plane plane, double radius_m,
+std::expected<Planar, Error> disk(pc::Plane plane, HardBodyRadius radius,
                                   unsigned max_iterations) noexcept {
+    const double radius_m = radius.meters;
     const auto [x, y] = plane.mean_m;
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(radius_m) || radius_m <= 0 ||
         !std::isfinite(plane.xx_m2) || !std::isfinite(plane.xy_m2) || !std::isfinite(plane.yy_m2) ||
@@ -520,13 +521,16 @@ std::expected<Planar, Error> disk(pc::Plane plane, double radius_m,
 }
 
 /// @brief Validate the supplied joint distribution before searching its sphere.
-std::expected<Spatial, Error> sphere(rates::Gaussian state, double radius_m, Options options) {
+std::expected<Spatial, Error> sphere(rates::Gaussian state, HardBodyRadius radius,
+                                     Options options) {
+    const double radius_m = radius.meters;
     return solve(rates::condition(state), radius_m, options);
 }
 
 /// @brief Evaluate every supplied sample with no skipped failure.
-std::expected<Series, Error> maximum(std::span<const Sample> samples, double radius_m,
+std::expected<Series, Error> maximum(std::span<const Sample> samples, HardBodyRadius radius,
                                      Options options) {
+    const double radius_m = radius.meters;
     return sequence(
         samples.size(), [&](std::size_t i) { return samples[i].time_s; },
         [&](std::size_t i) { return rates::condition(samples[i].state); }, radius_m, options);
@@ -534,14 +538,16 @@ std::expected<Series, Error> maximum(std::span<const Sample> samples, double rad
 
 /// @brief Propagate the arc at every requested sample time.
 std::expected<Series, Error> maximum(const rates::Arc& arc, std::span<const double> times_s,
-                                     double radius_m, Options options) {
+                                     HardBodyRadius radius, Options options) {
+    const double radius_m = radius.meters;
     return sequence(
         times_s.size(), [&](std::size_t i) { return times_s[i]; },
         [&](std::size_t i) { return rates::state_at(arc, times_s[i]); }, radius_m, options);
 }
 
-std::expected<Peak, Error> peak(const Path& path, std::span<const double> times, double radius_m,
-                                PeakOptions options) {
+std::expected<Peak, Error> peak(const Path& path, std::span<const double> times,
+                                HardBodyRadius radius, PeakOptions options) {
+    const double radius_m = radius.meters;
     if (!path || times.size() < 2 || !(options.time_tolerance_s > 0) ||
         !std::isfinite(options.time_tolerance_s))
         return std::unexpected(Error::invalid_input);
@@ -558,7 +564,7 @@ std::expected<Peak, Error> peak(const Path& path, std::span<const double> times,
         if (result.evaluations >= budget) return std::unexpected(Error::sample_limit);
         const auto state = path(time);
         if (!state) return error_of(state);
-        const auto q = sphere(*state, radius_m, options.spatial);
+        const auto q = sphere(*state, radius, options.spatial);
         if (!q) return error_of(q);
         if (!result.evaluations || q->minimum_squared < result.sample.minimum_squared ||
             (q->minimum_squared == result.sample.minimum_squared && time < result.time_s)) {

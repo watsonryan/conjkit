@@ -259,7 +259,7 @@ Risk measure(const trajectory::Ledger& ledger) {
     controls.integration.max_step_s = 6.;
     controls.integration.surface.max_order = 128;
     const auto report =
-        ephemeris_pc::evaluate(ledger, 1., encounter::Independent{}, controls).value();
+        ephemeris_pc::evaluate(ledger, {1.}, encounter::Independent{}, controls).value();
     CHECK(report.identity == ledger.identity() && report.primary == ledger.tracks()[0].id &&
           report.secondary == ledger.tracks()[1].id);
     CHECK(report.segments.size() + 1 == ledger.edges().size());

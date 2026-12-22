@@ -144,11 +144,11 @@ std::optional<double> alternative(const Local& point, double radius, rates::Cond
     const auto x = scale(tangent, 1. / norm(tangent)), y = cross(z, x);
     const auto a = map(g.position_m2, x), b = map(g.position_m2, y);
     const auto conditioned =
-        pc::condition({{dot(x, r), dot(y, r)}, dot(x, a), dot(y, a), dot(y, b)}, radius,
-                      pc::Conditioning::principal, policy);
+        pc::condition({{dot(x, r), dot(y, r)}, dot(x, a), dot(y, a), dot(y, b)},
+                      HardBodyRadius{radius}, pc::Conditioning::principal, policy);
     if (!conditioned) return {};
     audit = conditioned->audit;
-    const auto mass = pc::disk(conditioned->plane, radius);
+    const auto mass = pc::disk(conditioned->plane, HardBodyRadius{radius});
     if (!mass) return {};
     return mass->probability;
 }

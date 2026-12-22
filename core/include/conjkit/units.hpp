@@ -6,6 +6,7 @@
 #pragma once
 
 #include <conjkit/errors.hpp>
+#include <conjkit/radius.hpp>
 
 #include <compare>
 #include <cstdint>
@@ -141,11 +142,6 @@ struct CollisionProbability {
     /// @param other Probability for the same event.
     /// @return True for equal binary64 values.
     constexpr bool operator==(const CollisionProbability& other) const noexcept = default;
-};
-
-/// @brief Combined hard-body radius of both objects.
-struct HardBodyRadius {
-    double meters; ///< Positive, finite length in meters. Checked by the estimator.
 };
 
 /// Dimensionless probability of collision in the closed interval [0, 1].

@@ -137,8 +137,7 @@ bool matches(const Entry& entry, const Options& options) noexcept {
     if (std::holds_alternative<std::monostate>(options))
         return entry.options != OptionKind::sampling;
     if (const auto* p = std::get_if<pc::PrincipalOptions>(&options))
-        return entry.options == OptionKind::principal &&
-               p->mode >= pc::PrincipalOptions::min_disk_mode;
+        return entry.options == OptionKind::principal && p->mode.disk();
     if (std::holds_alternative<pc::ElrodOptions>(options))
         return entry.options == OptionKind::elrod;
     if (std::holds_alternative<FosterSettings>(options)) return entry.options == OptionKind::foster;
@@ -163,11 +162,11 @@ pc::FosterRegion region(const Entry& entry) noexcept {
  * @param[in,out] trials Total trials completed, including any with failed limits.
  * @return Complete fraction and endpoints, or a typed fault with any completed counts.
  */
-Outcome sample(pc::Plane plane, double radius, SampleSettings settings, std::uint64_t allowance,
-               std::uint64_t& trials) noexcept {
+Outcome sample(pc::Plane plane, HardBodyRadius radius, SampleSettings settings,
+               std::uint64_t allowance, std::uint64_t& trials) noexcept {
     if (settings.trials > allowance) return std::unexpected(Error::trial_budget);
     const auto shard =
-        sampling::disk({plane, radius, settings.seed, settings.trials}, 0, settings.trials);
+        sampling::disk({plane, radius.meters, settings.seed, settings.trials}, 0, settings.trials);
     if (!shard) return error_of(shard);
     const sampling::Counts counts{shard->count, shard->hits};
     trials += counts.trials;
@@ -186,8 +185,8 @@ Outcome sample(pc::Plane plane, double radius, SampleSettings settings, std::uin
  * @param[in,out] trials Total trials completed so far.
  * @return Native result, native error or reason the row was denied.
  */
-Outcome run(pc::Plane plane, double radius, const Request& request, std::uint64_t max_trials,
-            std::uint64_t& trials) noexcept {
+Outcome run(pc::Plane plane, HardBodyRadius radius, const Request& request,
+            std::uint64_t max_trials, std::uint64_t& trials) noexcept {
     const auto* entry = describe(request.method);
     if (!entry) return std::unexpected(Error::unknown_method);
     if (entry->adapter != Adapter::plane) return std::unexpected(Error::wrong_input);
@@ -266,7 +265,7 @@ bool valid_plane_request(const Request& request) noexcept {
 }
 
 /// @brief Validate storage before any evaluation and retain failed rows in order.
-std::expected<Summary, PlanError> evaluate(pc::Plane plane, double radius_m,
+std::expected<Summary, PlanError> evaluate(pc::Plane plane, HardBodyRadius radius,
                                            std::span<const Request> requests, Budget budget,
                                            std::span<Record> output) noexcept {
     if (requests.empty()) return std::unexpected(PlanError::empty_plan);
@@ -275,7 +274,7 @@ std::expected<Summary, PlanError> evaluate(pc::Plane plane, double radius_m,
     Summary summary{};
     for (const auto& request : requests) {
         auto& row = output[summary.used++];
-        row = {request, run(plane, radius_m, request, budget.max_trials, summary.trials)};
+        row = {request, run(plane, radius, request, budget.max_trials, summary.trials)};
         if (row.outcome) ++summary.succeeded;
         if (row.outcome || !std::holds_alternative<Error>(row.outcome.error())) ++summary.attempted;
     }

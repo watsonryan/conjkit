@@ -48,17 +48,19 @@ std::expected<Evidence, Error> interpret(double nc, Probability interpretation) 
 }
 
 /// @brief Condition the supplied velocity distribution and integrate inward flux.
-std::expected<Rate, Error> instantaneous(Gaussian state, double radius_m,
+std::expected<Rate, Error> instantaneous(Gaussian state, HardBodyRadius radius,
                                          Surface surface) noexcept {
+    const double radius_m = radius.meters;
     Work work;
     Remediation diagnostics{};
     return detail::measure(state, radius_m, surface, work, Conditioning::strict, diagnostics);
 }
 
 /// @brief Integrate the ephemeris field over the sphere and preserve radial limit counts.
-std::expected<Rate, Error> instantaneous_orbital(const Gaussian& state, double radius_m,
+std::expected<Rate, Error> instantaneous_orbital(const Gaussian& state, HardBodyRadius radius,
                                                  Surface surface, Conditioning policy,
                                                  Remediation& diagnostics) noexcept {
+    const double radius_m = radius.meters;
     Work work;
     return detail::measure(state, radius_m, surface, work, policy, diagnostics);
 }
@@ -66,7 +68,7 @@ std::expected<Rate, Error> instantaneous_orbital(const Gaussian& state, double r
 std::expected<Rate, Error> detail::measure(Gaussian state, double radius_m, Surface surface,
                                            Work& work, Conditioning policy,
                                            Remediation& diagnostics) noexcept {
-    const auto flow = condition_orbital(state, radius_m, policy, diagnostics);
+    const auto flow = condition_orbital(state, HardBodyRadius{radius_m}, policy, diagnostics);
     if (!flow) return error_of(flow);
     const auto field = prepare(*flow, radius_m, nullptr);
     if (!field) return error_of(field);
@@ -78,8 +80,9 @@ std::expected<Rate, Error> detail::measure(Gaussian state, double radius_m, Surf
 }
 
 /// @brief Approximate the time integral with the local quadratic exponent about epoch zero.
-std::expected<Approximation, Error> hall_2d(Arc arc, double radius_m, Surface surface,
+std::expected<Approximation, Error> hall_2d(Arc arc, HardBodyRadius radius, Surface surface,
                                             Probability probability) noexcept {
+    const double radius_m = radius.meters;
     const auto flow = condition(arc.epoch);
     if (!flow) return error_of(flow);
     const auto field = detail::prepare(*flow, radius_m, &arc);
@@ -103,7 +106,7 @@ std::expected<detail::Reduced, Error> detail::reduce(const std::array<Gaussian, 
                                                      Remediation& diagnostics) noexcept {
     std::array<Field, 3> fields{};
     for (int i = 0; i < 3; ++i) {
-        auto flow = condition_orbital(triple[i], radius_m, policy, diagnostics);
+        auto flow = condition_orbital(triple[i], HardBodyRadius{radius_m}, policy, diagnostics);
         if (!flow) return error_of(flow);
         const auto field = prepare(*flow, radius_m, nullptr, true);
         if (!field) return error_of(field);

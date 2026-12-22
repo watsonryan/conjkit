@@ -21,9 +21,9 @@ Link the host target `conjkit::rates` and include [rates.hpp](../probability/inc
 namespace r = conjkit::rates;
 constexpr conjkit::Covariance3 unit{{{1,0,0}, {0,1,0}, {0,0,1}}};
 constexpr r::Arc arc{{{{0,0,0}, {1,0,0}}, unit}};
-const auto rate = r::instantaneous(arc.epoch, 1.);
-const auto all_time = r::hall_2d(arc, 1., {}, r::Probability::single_entry);
-const auto window = r::integrate(arc, {-.5,.5}, 1., {.max_step_s=.25});
+const auto rate = r::instantaneous(arc.epoch, {1.});
+const auto all_time = r::hall_2d(arc, {1.}, {}, r::Probability::single_entry);
+const auto window = r::integrate(arc, {-.5,.5}, {1.}, {.max_step_s=.25});
 ```
 
 Check each returned `std::expected`. In this example the relative mean

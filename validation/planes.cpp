@@ -46,14 +46,14 @@ int main() {
         if (!c) return 3;
         std::cout << row;
         const auto& p = c->plane;
-        emit(pc::disk(p, r));
-        emit(pc::elrod(p, r));
-        emit(pc::principal_circle(p, r));
-        emit(pc::foster(p, r, {pc::FosterRegion::circle}));
-        emit(pc::principal_square(p, r));
-        emit(pc::principal_equal_area_square(p, r));
-        emit(pc::foster(p, r, {pc::FosterRegion::square}));
-        emit(pc::foster(p, r, {pc::FosterRegion::equal_area_square}));
+        emit(pc::disk(p, {r}));
+        emit(pc::elrod(p, {r}));
+        emit(pc::principal_circle(p, {r}));
+        emit(pc::foster(p, {r}, {pc::FosterRegion::circle}));
+        emit(pc::principal_square(p, {r}));
+        emit(pc::principal_equal_area_square(p, {r}));
+        emit(pc::foster(p, {r}, {pc::FosterRegion::square}));
+        emit(pc::foster(p, {r}, {pc::FosterRegion::equal_area_square}));
         std::cout << '\n';
     }
     return !std::cin.eof() || !std::cout;

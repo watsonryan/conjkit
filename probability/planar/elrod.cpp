@@ -59,7 +59,9 @@ Wide determinant(Plane p, double scale) noexcept {
 } // namespace
 
 /// @brief Form the reverse factor using the invariant determinant and refine the paired rule.
-std::expected<ElrodEstimate, Error> elrod(Plane p, double radius_m, ElrodOptions options) noexcept {
+std::expected<ElrodEstimate, Error> elrod(Plane p, HardBodyRadius radius,
+                                          ElrodOptions options) noexcept {
+    const double radius_m = radius.meters;
     const auto [mx, my] = p.mean_m;
     const double floor = options.minimum_variance_m2;
     if (!std::isfinite(radius_m) || radius_m <= 0 || !std::isfinite(mx) || !std::isfinite(my) ||
@@ -67,7 +69,7 @@ std::expected<ElrodEstimate, Error> elrod(Plane p, double radius_m, ElrodOptions
         !options.valid())
         return std::unexpected(Error::invalid_input);
     const auto conditioned =
-        condition(p, radius_m, Conditioning::elrod, options.covariance_policy, floor);
+        condition(p, radius, Conditioning::elrod, options.covariance_policy, floor);
     if (!conditioned) return error_of(conditioned);
     p = conditioned->plane;
     const double scale = std::scalbn(1., std::ilogb(std::max(p.xx_m2, p.yy_m2)));

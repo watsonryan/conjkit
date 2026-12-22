@@ -9,6 +9,7 @@ target_sources(conjkit_types INTERFACE FILE_SET HEADERS BASE_DIRS include FILES
   include/conjkit/errors.hpp
   include/conjkit/time.hpp
   include/conjkit/units.hpp
+  include/conjkit/radius.hpp
   include/conjkit/contracts.hpp
   include/conjkit/profiles.hpp
   include/conjkit/geometry.hpp

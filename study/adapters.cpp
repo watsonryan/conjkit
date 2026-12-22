@@ -12,7 +12,7 @@ namespace {
 /// @param source Input plane, radius and applicability.
 /// @return Native probability or a retained numerical failure.
 sequence::Outcome<double> disk_provider(const Sequence& source) {
-    const auto result = pc::disk(source.plane, source.radius_m);
+    const auto result = pc::disk(source.plane, HardBodyRadius{source.radius_m});
     if (result) return {result->probability, result->rounded_one};
     using enum pc::Error;
     using S = sequence::State;
@@ -71,20 +71,20 @@ std::expected<Outcome, Error> evaluate(const Request& request) {
     case diagnostics_circle:
         if (auto x = std::get_if<Circle>(in))
             return diagnostics::circle(x->primary, x->secondary, x->dependence, x->limits,
-                                       x->radius_m, x->options);
+                                       HardBodyRadius{x->radius_m}, x->options);
         break;
     case rates_instantaneous:
         if (auto x = std::get_if<Instantaneous>(in))
-            return rates::instantaneous(x->state, x->radius_m, x->surface);
+            return rates::instantaneous(x->state, HardBodyRadius{x->radius_m}, x->surface);
         break;
     case rates_hall_2d:
         if (auto x = std::get_if<Reduction>(in))
-            return rates::hall_2d(x->arc, x->radius_m, x->surface, x->probability);
+            return rates::hall_2d(x->arc, HardBodyRadius{x->radius_m}, x->surface, x->probability);
         break;
     case rates_integrate:
         if (auto x = std::get_if<Integration>(in)) {
             if (x->provider != entry.provider) return std::unexpected(Error::unknown_provider);
-            return rates::integrate(x->arc, x->window, x->radius_m, x->options);
+            return rates::integrate(x->arc, x->window, HardBodyRadius{x->radius_m}, x->options);
         }
         break;
     case sequence_run:
@@ -128,36 +128,39 @@ std::expected<Outcome, Error> evaluate(const Request& request) {
         break;
     case uncertainty_correlate:
         if (auto x = std::get_if<Correlation>(in))
-            return uncertainty::correlate(x->primary, x->secondary, x->limits, x->radius_m,
-                                          x->first, x->second, x->rho);
+            return uncertainty::correlate(x->primary, x->secondary, x->limits,
+                                          HardBodyRadius{x->radius_m}, x->first, x->second, x->rho);
         break;
     case uncertainty_frisbee:
-        if (auto x = std::get_if<Marginals>(in)) return uncertainty::frisbee(x->pair, x->radius_m);
+        if (auto x = std::get_if<Marginals>(in))
+            return uncertainty::frisbee(x->pair, HardBodyRadius{x->radius_m});
         break;
     case uncertainty_maximum:
         if (auto x = std::get_if<Maximum>(in))
-            return uncertainty::maximum(x->input.pair, x->input.radius_m, x->options);
+            return uncertainty::maximum(x->input.pair, HardBodyRadius{x->input.radius_m},
+                                        x->options);
         break;
     case uncertainty_dcp:
         if (auto x = std::get_if<Density>(in))
-            return uncertainty::dcp(x->primary, x->secondary, x->limits, x->radius_m, x->first,
-                                    x->second, x->rho);
+            return uncertainty::dcp(x->primary, x->secondary, x->limits,
+                                    HardBodyRadius{x->radius_m}, x->first, x->second, x->rho);
         break;
     case uncertainty_dilution:
         if (auto x = std::get_if<Dilution>(in))
-            return uncertainty::dilution(x->input.pair, x->input.radius_m, x->options);
+            return uncertainty::dilution(x->input.pair, HardBodyRadius{x->input.radius_m},
+                                         x->options);
         break;
     case credibility_disk:
         if (auto x = std::get_if<DiskScore>(in))
-            return credibility::disk(x->plane, x->radius_m, x->iterations);
+            return credibility::disk(x->plane, HardBodyRadius{x->radius_m}, x->iterations);
         break;
     case credibility_sphere:
         if (auto x = std::get_if<SphereScore>(in))
-            return credibility::sphere(x->state, x->radius_m, x->options);
+            return credibility::sphere(x->state, HardBodyRadius{x->radius_m}, x->options);
         break;
     case credibility_maximum:
         if (auto x = std::get_if<Scores>(in))
-            return credibility::maximum(x->samples, x->radius_m, x->options);
+            return credibility::maximum(x->samples, HardBodyRadius{x->radius_m}, x->options);
         break;
     case credibility_peak:
         if (auto x = std::get_if<Peak>(in)) {
@@ -167,7 +170,7 @@ std::expected<Outcome, Error> evaluate(const Request& request) {
                 if (!state) return std::unexpected(credibility::Error::state_failure);
                 return *state;
             };
-            return credibility::peak(path, x->offsets_s, x->radius_m, x->options);
+            return credibility::peak(path, x->offsets_s, HardBodyRadius{x->radius_m}, x->options);
         }
         break;
     default:

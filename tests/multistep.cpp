@@ -298,7 +298,7 @@ void shared_mode() {
     if (!result || !result->geometry || !result->trace.first) return;
     const auto& plane = result->geometry->plane;
     CHECK(std::min(plane.xx_m2, plane.yy_m2) == 8. - 0x1p-27);
-    const auto expected = pc::disk({{0., 0.}, 8. - 0x1p-27, 0., 8.}, e.radius_m);
+    const auto expected = pc::disk({{0., 0.}, 8. - 0x1p-27, 0., 8.}, {e.radius_m});
     CHECK(expected && std::abs(*result->trace.first / expected->probability - 1.) < 1e-12);
 }
 

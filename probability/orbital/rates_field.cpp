@@ -240,9 +240,10 @@ std::expected<Flow, Error> condition(const Gaussian& state) noexcept {
 }
 
 /// @brief Preserve the velocity blocks and floor only the relative position eigenvalues.
-std::expected<Flow, Error> condition_orbital(const Gaussian& state, double radius_m,
+std::expected<Flow, Error> condition_orbital(const Gaussian& state, HardBodyRadius radius,
                                              Conditioning policy,
                                              Remediation& diagnostics) noexcept {
+    const double radius_m = radius.meters;
     if (!(radius_m > 0.) || !std::isfinite(radius_m)) return std::unexpected(Error::invalid_input);
     if (policy == Conditioning::strict) return condition(state);
     if (policy != Conditioning::cara || !finite(state.mean.position_m) ||
@@ -285,11 +286,13 @@ std::expected<Flow, Error> state_at(const Arc& arc, double time_s) noexcept {
 }
 
 /// @brief Check the epoch covariance before any propagation, including off-epoch windows.
-std::expected<History, Error> integrate(Arc arc, Window window, double radius_m, Options options) {
+std::expected<History, Error> integrate(Arc arc, Window window, HardBodyRadius radius,
+                                        Options options) {
+    const double radius_m = radius.meters;
     const auto epoch = condition(arc.epoch);
     if (!epoch) return error_of(epoch);
     if (!finite(arc.acceleration_mps2)) return std::unexpected(Error::invalid_input);
-    return integrate([&arc](double t) { return condition(propagate(arc, t)); }, window, radius_m,
+    return integrate([&arc](double t) { return condition(propagate(arc, t)); }, window, radius,
                      options);
 }
 } // namespace conjkit::rates

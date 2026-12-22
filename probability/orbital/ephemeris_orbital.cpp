@@ -108,8 +108,9 @@ std::expected<Interpolation, rates::Error> spread(const orbit::Pair& pair,
             auto state =
                 orbit::relative((*a)[k / 2], (*b)[k % 2], pair.radius, pair.options, audit);
             if (!state) return error_of(state);
-            const auto rate = rates::instantaneous_orbital(*state, pair.radius, options.surface,
-                                                           pair.options.conditioning, audit);
+            const auto rate =
+                rates::instantaneous_orbital(*state, HardBodyRadius{pair.radius}, options.surface,
+                                             pair.options.conditioning, audit);
             if (!rate) return error_of(rate);
             if (rate->nodes > remaining) return std::unexpected(rates::Error::work_limit);
             remaining -= rate->nodes;
@@ -179,9 +180,10 @@ std::expected<rates::History, rates::Error> orbital_history(Track a, std::size_t
     const auto path = [&](double t) -> std::expected<rates::Flow, rates::Error> {
         auto g = pair.at(t, s.remediation);
         if (!g) return error_of(g);
-        return rates::condition_orbital(*g, radius, model.conditioning, s.remediation);
+        return rates::condition_orbital(*g, HardBodyRadius{radius}, model.conditioning,
+                                        s.remediation);
     };
-    auto history = rates::integrate(path, window, radius, options.integration);
+    auto history = rates::integrate(path, window, HardBodyRadius{radius}, options.integration);
     if (history) {
         s.remediation.nonpositive_directions += history->quality.nonpositive_directions;
         s.remediation.negative_directions += history->quality.negative_directions;

@@ -45,8 +45,9 @@ void covariance(bool compatible) {
     const auto l = trajectory::normalize(sources, table, {at(0s), at(2s), io::Frame::gcrf, 1s});
     CHECK(l.has_value());
     if (!l) return;
-    const auto result = ephemeris_pc::evaluate(
-        *l, 1., encounter::Independent{}, {.max_spacing = 1s, .integration = {.max_step_s = .25}});
+    const auto result =
+        ephemeris_pc::evaluate(*l, {1.}, encounter::Independent{},
+                               {.max_spacing = 1s, .integration = {.max_step_s = .25}});
     CHECK(result && result->segments.size() == 2);
     if (!result) return;
     constexpr double pi = std::numbers::pi;
@@ -321,7 +322,7 @@ void history_chain() {
         CHECK(l && l->tracks()[0].transitions.size() == 2);
         if (!l) continue;
         const auto result =
-            ephemeris_pc::evaluate(*l, 1., encounter::Independent{},
+            ephemeris_pc::evaluate(*l, {1.}, encounter::Independent{},
                                    {.max_spacing = 1s, .integration = {.max_step_s = .25}});
         CHECK(result && result->transitions.size() == 2 && result->segments.size() == 3);
         if (!result) continue;
@@ -409,7 +410,7 @@ void conditioning() {
         const auto ledger = resolve();
         CHECK(ledger.has_value());
         if (!ledger) return;
-        const auto result = ephemeris_pc::evaluate(*ledger, 1., encounter::Independent{}, opts);
+        const auto result = ephemeris_pc::evaluate(*ledger, {1.}, encounter::Independent{}, opts);
         CHECK(result && result->transitions.size() == 1 &&
               result->transitions[0].status == status && bool(result->total) == eligible);
         if (result && !eligible)
@@ -437,7 +438,7 @@ void conditioning() {
     edge.kind = BoundaryKind::estimate_reset;
     std::get<conjkit::Covariance6>(a.segments[1].covariances.front().matrix_si)[0][0] = 1.25;
     verify(Continuity::different_history, false);
-    CHECK(!ephemeris_pc::evaluate(a, b, table, 1., encounter::Independent{}, opts));
+    CHECK(!ephemeris_pc::evaluate(a, b, table, {1.}, encounter::Independent{}, opts));
     edge.after = 1;
     edge.kind = BoundaryKind::gap;
     verify(Continuity::gap, false);

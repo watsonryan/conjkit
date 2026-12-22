@@ -7,6 +7,7 @@
 
 #include <conjkit/plane.hpp>
 #include <conjkit/rates.hpp>
+#include <conjkit/radius.hpp>
 
 #include <array>
 #include <cstddef>
@@ -99,44 +100,44 @@ struct Series {
 /**
  * @brief Minimize Mahalanobis distance on the closed disk and compute the 2D credibility.
  * @param plane Relative Gaussian mean and covariance in the encounter plane.
- * @param radius_m Positive combined radius in meters.
+ * @param radius Positive combined radius in meters.
  * @param max_iterations Maximum secular equation bisections, one through 256.
  * @return Credibility and optimizer diagnostics or an explicit failure.
  */
-[[nodiscard]] std::expected<Planar, Error> disk(pc::Plane plane, double radius_m,
+[[nodiscard]] std::expected<Planar, Error> disk(pc::Plane plane, HardBodyRadius radius,
                                                 unsigned max_iterations = 128) noexcept;
 
 /**
  * @brief Minimize the effective squared distance on the sphere at one instant.
  * @param state Joint Gaussian of relative position and velocity in common inertial axes.
- * @param radius_m Positive combined radius in meters.
+ * @param radius Positive combined radius in meters.
  * @param options Numerical search controls.
  * @return Credibility, selected normal and numerical diagnostics or a typed failure.
  */
-[[nodiscard]] std::expected<Spatial, Error> sphere(rates::Gaussian state, double radius_m,
+[[nodiscard]] std::expected<Spatial, Error> sphere(rates::Gaussian state, HardBodyRadius radius,
                                                    Options options = {});
 
 /**
  * @brief Evaluate all supplied distributions and return the first sampled maximum.
  * @param samples Strictly time-ordered Gaussian distributions.
- * @param radius_m Positive combined radius in meters.
+ * @param radius Positive combined radius in meters.
  * @param options Numerical search controls and sample budget.
  * @return Full series or an explicit failure without a partial maximum.
  */
-[[nodiscard]] std::expected<Series, Error> maximum(std::span<const Sample> samples, double radius_m,
-                                                   Options options = {});
+[[nodiscard]] std::expected<Series, Error> maximum(std::span<const Sample> samples,
+                                                   HardBodyRadius radius, Options options = {});
 
 /**
  * @brief Compute credibility at supplied offsets of a ballistic error model.
  * @param arc Epoch state error distribution and deterministic acceleration.
  * @param times_s Strictly increasing offsets in seconds.
- * @param radius_m Positive combined radius in meters.
+ * @param radius Positive combined radius in meters.
  * @param options Numerical search controls and sample budget.
  * @return Full series or an explicit failure without a partial maximum.
  */
 [[nodiscard]] std::expected<Series, Error> maximum(const rates::Arc& arc,
-                                                   std::span<const double> times_s, double radius_m,
-                                                   Options options = {});
+                                                   std::span<const double> times_s,
+                                                   HardBodyRadius radius, Options options = {});
 
 /// @brief Relative Gaussian for a supplied physical time offset in seconds.
 using Path = std::function<std::expected<rates::Gaussian, Error>(double)>;
@@ -157,9 +158,9 @@ struct Peak {
 /// @brief Refine every sampled local maximum on a nonlinear Gaussian trajectory.
 /// @param path Provider of the relative state at each requested time, e.g. Hall peak overlap.
 /// @param times_s Two or more increasing initial offsets in seconds, including both bounds.
-/// @param radius_m Positive combined radius in meters.
+/// @param radius Positive combined radius in meters.
 /// @param options Spatial, temporal and work controls.
 /// @return Initial series and refined peak, or the failing model or search stage.
 [[nodiscard]] std::expected<Peak, Error> peak(const Path& path, std::span<const double> times_s,
-                                              double radius_m, PeakOptions options = {});
+                                              HardBodyRadius radius, PeakOptions options = {});
 } // namespace conjkit::credibility

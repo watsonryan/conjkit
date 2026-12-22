@@ -345,8 +345,9 @@ std::expected<Result, Error> run(const Study& s, const Options& options) {
             return r.geometry.error() == encounter::Error::bad_covariance ? S::invalid_covariance
                                                                           : S::unsupported;
         const auto estimate =
-            pc::principal_circle(r.geometry->plane, e.radius_m,
-                                 {.mode = 1, .covariance_policy = options.covariance_policy});
+            pc::principal_circle(r.geometry->plane, HardBodyRadius{e.radius_m},
+                                 {.mode = pc::PrincipalMode::adaptive(),
+                                  .covariance_policy = options.covariance_policy});
         if (estimate) {
             r.covariance = estimate->covariance.audit;
             r.plane = estimate->estimate;

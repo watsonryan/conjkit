@@ -18,7 +18,7 @@ or either in-plane axis leaves the disk probability unchanged.
 #include <conjkit/elrod.hpp>
 
 const conjkit::pc::Plane plane{{3., 4.}, 9., 2., 5.};
-const auto result = conjkit::pc::elrod(plane, 1., {.order = 63});
+const auto result = conjkit::pc::elrod(plane, {1.}, {.order = 63});
 ```
 
 Check the returned `std::expected` before reading `probability`.

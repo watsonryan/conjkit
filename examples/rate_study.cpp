@@ -22,7 +22,7 @@ int main(int argc, char** argv) {
     if (argc != 1 && !csv) return 2;
     constexpr Covariance3 identity{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
     constexpr rates::Arc arc{{{{0, 0, 0}, {1, 0, 0}}, identity}};
-    constexpr double radius = 1.;
+    constexpr HardBodyRadius radius{1.};
     constexpr auto model = rates::Probability::single_entry;
     const double exact = -std::expm1(-.5);
     std::optional<double> plane;

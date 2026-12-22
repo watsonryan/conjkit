@@ -19,9 +19,9 @@ with Gaussian uncertainty is a useful model.
 
 namespace pc = conjkit::pc;
 const pc::Plane plane{{3., -1.}, 4., .5, 1.};
-const auto circle = pc::foster(plane, 1.5);
-const auto square = pc::foster(plane, 1.5, {pc::FosterRegion::square});
-const auto equal = pc::foster(plane, 1.5, {pc::FosterRegion::equal_area_square});
+const auto circle = pc::foster(plane, {1.5});
+const auto square = pc::foster(plane, {1.5}, {pc::FosterRegion::square});
+const auto equal = pc::foster(plane, {1.5}, {pc::FosterRegion::equal_area_square});
 ```
 
 Check each returned `std::expected` before reading `probability`. An error

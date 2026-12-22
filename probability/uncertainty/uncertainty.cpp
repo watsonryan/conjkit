@@ -185,7 +185,7 @@ std::expected<ScaleSample, Failure> sample(Pair p, double r, Object change, doub
     const double d = std::hypot(p.mean_m[0], p.mean_m[1]);
     if (f == 0 && plane.xx_m2 == 0 && plane.yy_m2 == 0)
         return ScaleSample{0., d < r ? 1. : d > r ? 0. : .5, Source::limit};
-    const auto estimate = pc::disk(plane, r);
+    const auto estimate = pc::disk(plane, HardBodyRadius{r});
     if (estimate)
         return ScaleSample{f, estimate->probability,
                            estimate->rounded_one ? Source::rounded : Source::disk};
@@ -322,8 +322,9 @@ std::expected<Result, Failure> integrate(const std::expected<Modification, Failu
 }
 } // namespace
 std::expected<Correction, Failure> correlate(const encounter::Object& a, const encounter::Object& b,
-                                             encounter::Limits limits, double r, Driver first,
-                                             Driver second, double rho) noexcept {
+                                             encounter::Limits limits, HardBodyRadius radius,
+                                             Driver first, Driver second, double rho) noexcept {
+    const double r = radius.meters;
     if (!(std::abs(rho) <= 1 && r > 0) || !std::isfinite(r)) return std::unexpected(Error::invalid);
     const auto x = response(a, first), y = response(b, second);
     if (!x || !y) return std::unexpected(!x ? x.error() : y.error());
@@ -344,8 +345,8 @@ std::expected<Correction, Failure> correlate(const encounter::Object& a, const e
                       second,
                       rho,
                       cross,
-                      {*raw, pc::disk(raw->plane, r)},
-                      {*adjusted, pc::disk(adjusted->plane, r)}};
+                      {*raw, pc::disk(raw->plane, radius)},
+                      {*adjusted, pc::disk(adjusted->plane, radius)}};
 }
 std::expected<Matrix6, Failure> cross_covariance(const Matrix6& primary, const Matrix6& secondary,
                                                  StateDriver first, StateDriver second,
@@ -417,8 +418,9 @@ std::expected<rates::Gaussian, Failure> relative(const rates::Gaussian& primary,
 }
 
 std::expected<DensityStudy, Failure> dcp(const State& a, const State& b, encounter::Limits limits,
-                                         double r, StateDriver first, StateDriver second,
-                                         double rho) noexcept {
+                                         HardBodyRadius radius, StateDriver first,
+                                         StateDriver second, double rho) noexcept {
+    const double r = radius.meters;
     if (!(r > 0 && std::isfinite(r))) return std::unexpected(Error::invalid);
     const auto cross =
         cross_covariance(pack(a.distribution), pack(b.distribution), first, second, rho);
@@ -445,17 +447,17 @@ std::expected<DensityStudy, Failure> dcp(const State& a, const State& b, encount
                         *cross,
                         *baseline,
                         *adjusted,
-                        {*raw, pc::disk(raw->plane, r)},
-                        {*corrected, pc::disk(corrected->plane, r)}};
+                        {*raw, pc::disk(raw->plane, radius)},
+                        {*corrected, pc::disk(corrected->plane, radius)}};
 }
-std::expected<Replacement, Failure> frisbee(Pair pair, double r) noexcept {
+std::expected<Replacement, Failure> frisbee(Pair pair, HardBodyRadius radius) noexcept {
     return integrate<Replacement>(replace(pair),
-                                  [&](pc::Plane plane) { return pc::disk(plane, r); });
+                                  [&](pc::Plane plane) { return pc::disk(plane, radius); });
 }
-std::expected<RegionReplacement, Failure> frisbee(Pair pair, double r,
+std::expected<RegionReplacement, Failure> frisbee(Pair pair, HardBodyRadius radius,
                                                   pc::FosterOptions options) noexcept {
     return integrate<RegionReplacement>(
-        replace(pair), [&](pc::Plane plane) { return pc::foster(plane, r, options); });
+        replace(pair), [&](pc::Plane plane) { return pc::foster(plane, radius, options); });
 }
 std::expected<Pair, Failure> project(const encounter::Object& a, const encounter::Object& b,
                                      encounter::Limits limits) noexcept {
@@ -488,16 +490,21 @@ std::expected<pc::Plane, Failure> project(encounter::Object known, const Cartesi
     if (!valid({plane.xx_m2, plane.xy_m2, plane.yy_m2})) return std::unexpected(Error::numerical);
     return plane;
 }
-std::expected<Replacement, Failure> frisbee(pc::Plane known, double r, Object missing) noexcept {
+std::expected<Replacement, Failure> frisbee(pc::Plane known, HardBodyRadius radius,
+                                            Object missing) noexcept {
     return integrate<Replacement>(replace(known, missing),
-                                  [&](pc::Plane plane) { return pc::disk(plane, r); });
+                                  [&](pc::Plane plane) { return pc::disk(plane, radius); });
 }
-std::expected<RegionReplacement, Failure> frisbee(pc::Plane known, double r, Object missing,
+std::expected<RegionReplacement, Failure> frisbee(pc::Plane known, HardBodyRadius radius,
+                                                  Object missing,
                                                   pc::FosterOptions options) noexcept {
-    return integrate<RegionReplacement>(
-        replace(known, missing), [&](pc::Plane plane) { return pc::foster(plane, r, options); });
+    return integrate<RegionReplacement>(replace(known, missing), [&](pc::Plane plane) {
+        return pc::foster(plane, radius, options);
+    });
 }
-std::expected<Dilution, Failure> dilution(Pair pair, double r, DilutionOptions options) {
+std::expected<Dilution, Failure> dilution(Pair pair, HardBodyRadius radius,
+                                          DilutionOptions options) {
+    const double r = radius.meters;
     if (!(r > 0 && std::isfinite(r) && std::isfinite(std::hypot(pair.mean_m[0], pair.mean_m[1])) &&
           options.scales >= Scaling::common && options.scales <= Scaling::separate &&
           options.tolerance > 0 && options.tolerance < 1 && options.threshold >= 0 &&
@@ -536,14 +543,14 @@ std::expected<Dilution, Failure> dilution(Pair pair, double r, DilutionOptions o
     }
     return result;
 }
-std::expected<Maximum, Failure> maximum(Pair p, double r, Search s) {
+std::expected<Maximum, Failure> maximum(Pair p, HardBodyRadius radius, Search s) {
     if (!valid(p.primary) || !valid(p.secondary)) return std::unexpected(Error::covariance);
     if (!(s.minimum > 0 && s.minimum <= 1 && s.maximum >= 1 && s.minimum < s.maximum &&
           std::isnormal(s.minimum * s.minimum) && std::isfinite(s.maximum * s.maximum) &&
           s.tolerance > 0 && std::isfinite(s.tolerance) && s.budget >= 17 && s.budget <= 4096 &&
           s.change >= Object::primary && s.change <= Object::both))
         return std::unexpected(Error::invalid);
-    const auto nominal = pc::disk(combined(p, s.change, 1), r);
+    const auto nominal = pc::disk(combined(p, s.change, 1), radius);
     if (!nominal) return error_of(nominal);
     Maximum out{*nominal, {{1, *nominal}}};
     out.trials.reserve(s.budget);
@@ -556,7 +563,7 @@ std::expected<Maximum, Failure> maximum(Pair p, double r, Search s) {
         const bool valid_scale = (s.change == Object::secondary || representable(p.primary)) &&
                                  (s.change == Object::primary || representable(p.secondary));
         std::expected<pc::Estimate, pc::Error> q = std::unexpected(pc::Error::numerical_range);
-        if (valid_scale) q = pc::disk(combined(p, s.change, f), r);
+        if (valid_scale) q = pc::disk(combined(p, s.change, f), radius);
         out.trials.push_back({f, q});
         if (!q) {
             failure = true;

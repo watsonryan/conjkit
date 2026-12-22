@@ -150,7 +150,7 @@ inline std::string_view integrate(const pc::Plane& plane, double radius, const R
             break;
         }
     }
-    if (!methods::evaluate(plane, radius, std::span{plan}.first(selected.size()),
+    if (!methods::evaluate(plane, HardBodyRadius{radius}, std::span{plan}.first(selected.size()),
                            {selected.size(), 0}, rows))
         return "invalid_method";
     if (request.method) return extract(rows[0], visit.pc, visit.covariance);

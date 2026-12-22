@@ -40,7 +40,7 @@ int main() {
         m::Request{m::Method::foster_circle},
         m::Request{m::Method::sample_disk, m::SampleSettings{7, 8192, .95}}};
     std::array<m::Record, requests.size()> rows{};
-    const auto run = m::evaluate(plane, 1.5, requests, {4, 8192}, rows);
+    const auto run = m::evaluate(plane, {1.5}, requests, {4, 8192}, rows);
     if (!run || run->used != 4 || run->succeeded != 3) return 1;
     if (rows[1].outcome) return 2;
     const auto* reason = std::get_if<m::Error>(&rows[1].outcome.error());
@@ -127,7 +127,7 @@ methods below run sequentially with fixed local storage.
 | Registered name | Request options | Evidence returned |
 | --- | --- | --- |
 | `conjkit.pc.disk` | Empty | [Disk mass](pc.md) and principal-coordinate diagnostics |
-| `conjkit.pc.principal_circle` | Optional `pc::PrincipalOptions` with positive mode | [Checked principal disk rule](pc.md) and fallback diagnostics |
+| `conjkit.pc.principal_circle` | Optional `pc::PrincipalOptions` with a disk mode | [Checked principal disk rule](pc.md) and fallback diagnostics |
 | `conjkit.pc.elrod` | Optional `pc::ElrodOptions` | [Paired disk quadrature](elrod.md) and reverse Cholesky factor |
 | `conjkit.pc.principal_equal_area_square` | Empty | Equal-area square in principal axes |
 | `conjkit.pc.principal_square` | Empty | [Circumscribed square mass](pc.md) in the covariance eigenbasis |

@@ -65,7 +65,7 @@ void unregistered_requests() {
     constexpr std::array plan{Request{Method::unknown}, Request{static_cast<Method>(255)},
                               Request{Method::unknown, FosterSettings{}}};
     std::array<Record, plan.size()> rows{};
-    const auto result = evaluate(unit, 1., plan, {plan.size(), 0}, rows);
+    const auto result = evaluate(unit, {1.}, plan, {plan.size(), 0}, rows);
     CHECK(result && result->used == plan.size() && result->attempted == 0 &&
           result->succeeded == 0 && result->trials == 0);
     for (std::size_t i = 0; i < rows.size(); ++i)
@@ -78,7 +78,7 @@ void native_registry() {
         Request{Method::elrod}, Request{Method::elrod, pc::ElrodOptions{.order = 33}},
         Request{Method::principal_equal_area_square}, Request{Method::elrod, FosterSettings{}}};
     std::array<Record, 4> rows{};
-    auto report = evaluate(unit, 1., methods, {4, 0}, rows);
+    auto report = evaluate(unit, {1.}, methods, {4, 0}, rows);
     CHECK(report && report->attempted == 3 && report->succeeded == 3);
     CHECK(value<pc::ElrodEstimate>(rows[0]) && value<pc::ElrodEstimate>(rows[1]));
     CHECK(value<pc::Estimate>(rows[2]) && failed(rows[3], Error::wrong_options));
@@ -134,7 +134,7 @@ void native_registry() {
               !e->provider.empty());
         const std::array plan{Request{*id}};
         std::array<Record, 1> output{};
-        auto r = evaluate(unit, 1., plan, {1, 0}, output);
+        auto r = evaluate(unit, {1.}, plan, {1, 0}, output);
         CHECK(r && r->attempted == 0 && failed(output[0], Error::wrong_input));
     }
     CHECK(native_revision == "conjkit-study-v2");
@@ -216,9 +216,16 @@ void contracts() {
 /// @brief Validate physical settings before any expensive study work.
 void option_boundaries() {
     using enum Method;
-    CHECK(!valid_plane_request({principal_circle, pc::PrincipalOptions{0}}));
-    CHECK(valid_plane_request({principal_circle, pc::PrincipalOptions{65536}}));
-    CHECK(!valid_plane_request({principal_circle, pc::PrincipalOptions{65537}}));
+    using pc::PrincipalMode;
+    CHECK(!valid_plane_request(
+        {principal_circle, pc::PrincipalOptions{PrincipalMode::equal_area_square()}}));
+    CHECK(!valid_plane_request(
+        {principal_circle, pc::PrincipalOptions{PrincipalMode::circumscribed_square()}}));
+    CHECK(valid_plane_request({principal_circle, pc::PrincipalOptions{PrincipalMode::adaptive()}}));
+    CHECK(
+        valid_plane_request({principal_circle, pc::PrincipalOptions{PrincipalMode::fixed(65536)}}));
+    CHECK(!valid_plane_request(
+        {principal_circle, pc::PrincipalOptions{PrincipalMode::fixed(65537)}}));
     CHECK(valid_plane_request({elrod, pc::ElrodOptions{5, 6}}));
     CHECK(!valid_plane_request({elrod, pc::ElrodOptions{5, 5}}));
     CHECK(!valid_plane_request({elrod, pc::ElrodOptions{65536, 65537}}));
@@ -245,8 +252,8 @@ void ordered_study() {
                               Request{principal_square},   Request{global_bound},
                               Request{foster_circle},      Request{disk}};
     std::array<Record, plan.size() + 1> rows{};
-    static_assert(noexcept(evaluate(correlated, 1.5, plan, {8, 8192}, rows)));
-    const auto result = evaluate(correlated, 1.5, plan, {8, 8192}, rows);
+    static_assert(noexcept(evaluate(correlated, {1.5}, plan, {8, 8192}, rows)));
+    const auto result = evaluate(correlated, {1.5}, plan, {8, 8192}, rows);
     CHECK(result && result->used == plan.size() && result->attempted == 8 &&
           result->succeeded == 8 && result->trials == 8192);
     for (std::size_t i = 0; i < plan.size(); ++i)
@@ -268,10 +275,10 @@ void ordered_study() {
           original->probability == repeat->probability &&
           std::abs(original->probability - .09191080184716927) < 1e-13);
     const auto* principal = value<pc::Estimate>(rows[4]);
-    const auto direct = pc::principal_square(correlated, 1.5);
+    const auto direct = pc::principal_square(correlated, {1.5});
     CHECK(principal && direct && principal->probability == direct->probability);
     const auto* bound = value<scaling::Bound>(rows[5]);
-    const auto envelope = scaling::global_bound(correlated, 1.5);
+    const auto envelope = scaling::global_bound(correlated, {1.5});
     CHECK(bound && envelope && bound->probability_upper == envelope->probability_upper &&
           bound->source == envelope->source);
     const auto* settings = std::get_if<SampleSettings>(&rows[2].request.options);
@@ -295,7 +302,7 @@ void mixed_status() {
         Request{global_bound, FosterSettings{}},
         Request{global_bound}};
     std::array<Record, plan.size()> rows{};
-    const auto r = evaluate({{1., 0.}, 1., 0., 1.}, 1., plan, {plan.size(), 2'000'000}, rows);
+    const auto r = evaluate({{1., 0.}, 1., 0., 1.}, {1.}, plan, {plan.size(), 2'000'000}, rows);
     CHECK(r && r->used == plan.size() && r->attempted == 5 && r->succeeded == 2 && r->trials == 0);
     CHECK(failed(rows[0], pc::Error::ambiguous_axes));
     CHECK(value<pc::Estimate>(rows[1]));
@@ -309,7 +316,7 @@ void mixed_status() {
     constexpr std::array zero{Request{foster_square},
                               Request{foster_square, FosterSettings{pc::ZeroMiss::plane_axes}},
                               Request{sample_disk, draws}, Request{global_bound}};
-    const auto centered = evaluate(unit, 1., zero, {4, 8192}, rows);
+    const auto centered = evaluate(unit, {1.}, zero, {4, 8192}, rows);
     CHECK(centered && centered->attempted == 4 && centered->succeeded == 3 &&
           centered->trials == 8192);
     CHECK(failed(rows[0], pc::FosterError::undefined_axis));
@@ -323,7 +330,7 @@ void mixed_status() {
     strict[0].options = FosterSettings{.covariance_policy = pc::CovariancePolicy::strict};
     strict[1].options = FosterSettings{.zero_miss = pc::ZeroMiss::plane_axes,
                                        .covariance_policy = pc::CovariancePolicy::strict};
-    const auto malformed = evaluate({{1., 0.}, 1., 1., 1.}, 1., strict, {4, 8192}, rows);
+    const auto malformed = evaluate({{1., 0.}, 1., 1., 1.}, {1.}, strict, {4, 8192}, rows);
     CHECK(malformed && malformed->attempted == 4 && !malformed->succeeded && !malformed->trials);
     CHECK(failed(rows[0], pc::FosterError::covariance));
     CHECK(failed(rows[1], pc::FosterError::covariance));
@@ -341,7 +348,7 @@ void budget() {
                               Request{sample_disk, draws}, Request{sample_disk, small},
                               Request{sample_disk, small}, Request{global_bound}};
     std::array<Record, plan.size()> rows{};
-    const auto r = evaluate({{100., 0.}, 1., 0., 1.}, 1., plan, {plan.size(), 20}, rows);
+    const auto r = evaluate({{100., 0.}, 1., 0., 1.}, {1.}, plan, {plan.size(), 20}, rows);
     CHECK(r && r->used == 6 && r->attempted == 3 && r->succeeded == 3 && r->trials == 20);
     for (auto i : {1, 2, 4})
         CHECK(failed(rows[i], Error::trial_budget));
@@ -353,11 +360,11 @@ void budget() {
     }
     CHECK(value<scaling::Bound>(rows[5]));
 
-    auto fault = evaluate(unit, 1., {}, {0, 0}, rows);
+    auto fault = evaluate(unit, {1.}, {}, {0, 0}, rows);
     CHECK(!fault && fault.error() == PlanError::empty_plan);
-    fault = evaluate(unit, 1., plan, {5, 20}, rows);
+    fault = evaluate(unit, {1.}, plan, {5, 20}, rows);
     CHECK(!fault && fault.error() == PlanError::request_budget);
-    fault = evaluate(unit, 1., plan, {6, 20}, std::span{rows}.first(5));
+    fault = evaluate(unit, {1.}, plan, {6, 20}, std::span{rows}.first(5));
     CHECK(!fault && fault.error() == PlanError::insufficient_storage);
     const auto* previous = value<Sample>(rows[0]);
     CHECK(previous && previous->counts.hits == 0 && value<scaling::Bound>(rows[5]));
@@ -369,7 +376,7 @@ void confidence_failure() {
         Request{Method::sample_disk, SampleSettings{draws.seed, draws.trials, 1.}},
         Request{Method::sample_disk, draws}};
     std::array<Record, 2> rows{};
-    const auto r = evaluate(unit, 1., plan, {2, 8192}, rows);
+    const auto r = evaluate(unit, {1.}, plan, {2, 8192}, rows);
     CHECK(r && r->attempted == 1 && r->succeeded == 0 && r->trials == 8192);
     const auto* limits =
         rows[0].outcome ? nullptr : std::get_if<LimitFailure>(&rows[0].outcome.error());
@@ -383,7 +390,7 @@ void denied_middle() {
     constexpr std::array plan{Request{Method::disk}, Request{Method::hall_three},
                               Request{Method::foster_circle}};
     std::array<Record, 3> rows{};
-    const auto r = evaluate(unit, 1., plan, {3, 0}, rows);
+    const auto r = evaluate(unit, {1.}, plan, {3, 0}, rows);
     CHECK(r && r->used == 3 && r->attempted == 2 && r->succeeded == 2);
     CHECK(value<pc::Estimate>(rows[0]) && failed(rows[1], Error::wrong_input) &&
           value<pc::FosterEstimate>(rows[2]));

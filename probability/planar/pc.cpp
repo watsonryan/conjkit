@@ -231,17 +231,21 @@ Result integrate_square(double radius_m, Result result) noexcept {
 }
 } // namespace
 
-Result disk(Plane plane, double radius_m) noexcept {
+Result disk(Plane plane, HardBodyRadius radius) noexcept {
+    const double radius_m = radius.meters;
     return integrate_disk(plane, radius_m, axes(plane, radius_m));
 }
 
-Result principal_square(Plane plane, double radius_m) noexcept {
+Result principal_square(Plane plane, HardBodyRadius radius) noexcept {
+    const double radius_m = radius.meters;
     return integrate_square(radius_m, axes(plane, radius_m));
 }
 
 /// @brief Match the disk area by changing the half-width before projecting.
-std::expected<Estimate, Error> principal_equal_area_square(Plane plane, double radius_m) noexcept {
-    return principal_square(plane, radius_m * (std::sqrt(std::numbers::pi) * .5));
+std::expected<Estimate, Error> principal_equal_area_square(Plane plane,
+                                                           HardBodyRadius radius) noexcept {
+    const double radius_m = radius.meters;
+    return principal_square(plane, HardBodyRadius{radius_m * (std::sqrt(std::numbers::pi) * .5)});
 }
 namespace {
 /// @brief Compute the principal variances without cancellation in the smaller magnitude root.
@@ -314,9 +318,10 @@ std::expected<Conditioned, Error> condition(Plane p, double floor) noexcept {
     return Conditioned{p, positive, repair, audit};
 }
 
-std::expected<Conditioned, Error> condition(Plane p, double radius, Conditioning method,
+std::expected<Conditioned, Error> condition(Plane p, HardBodyRadius radius, Conditioning method,
                                             CovariancePolicy policy, double floor) noexcept {
-    if (!(radius > 0.) || !std::isfinite(radius) || !valid_policy(policy, floor) ||
+    const double radius_m = radius.meters;
+    if (!(radius_m > 0.) || !std::isfinite(radius_m) || !valid_policy(policy, floor) ||
         method > Conditioning::elrod)
         return std::unexpected(Error::invalid_input);
     if (policy == CovariancePolicy::strict || floor > 0.) return condition(p, floor);
@@ -334,7 +339,7 @@ std::expected<Conditioned, Error> condition(Plane p, double radius, Conditioning
     // algorithms apply the first threshold even to positive but narrow distributions.
     constexpr std::array factors{1.e-4, 3.e-4, 1.e-3, 3.e-3, 1.e-2, 3.e-2};
     for (double factor : factors) {
-        const double sigma = factor * radius;
+        const double sigma = factor * radius_m;
         const double threshold = sigma * sigma;
         if (!std::isfinite(threshold)) return std::unexpected(Error::numerical_range);
         auto adjusted = condition(p, threshold);
@@ -373,39 +378,43 @@ double fixed_circle(const Estimate& e, double radius, int n) noexcept {
 } // namespace
 
 /// @brief Report every rejected fixed rule even if the adaptive calculation succeeds.
-std::expected<PrincipalEstimate, Error> principal_circle(Plane p, double radius,
+std::expected<PrincipalEstimate, Error> principal_circle(Plane p, HardBodyRadius radius,
                                                          PrincipalOptions options) noexcept {
-    const int mode = options.mode;
+    const double radius_m = radius.meters;
     if (!options.valid()) return std::unexpected(Error::invalid_input);
+    // The integration below follows CARA's integer: -1 and 0 are squares, 1 is the adaptive
+    // disk and a larger value is the order of the fixed rule.
+    const PrincipalMode requested = options.mode;
+    const int mode = requested.cara();
     const auto c = condition(p, radius, Conditioning::principal, options.covariance_policy,
                              options.minimum_variance_m2);
     if (!c) return error_of(c);
     p = c->plane;
-    if (mode < PrincipalOptions::min_disk_mode) {
-        const double width = mode == 0 ? radius * (std::sqrt(std::numbers::pi) * .5) : radius;
+    if (!requested.disk()) {
+        const double width = mode == 0 ? radius_m * (std::sqrt(std::numbers::pi) * .5) : radius_m;
         auto square = integrate_square(width, axes(p, width, &c->audit));
         if (!square) return error_of(square);
-        return PrincipalEstimate{*square, *c, mode, mode, false, false};
+        return PrincipalEstimate{*square, *c, requested, requested, false, false};
     }
-    auto e = axes(p, radius, &c->audit);
+    auto e = axes(p, radius_m, &c->audit);
     if (!e) return error_of(e);
     const double m = e->absolute_mean_m[0], sigma = e->sigma_m[0];
     const bool clip =
-        (m - radius) / sigma <= -4 || (m + radius - std::max(0., m - radius)) / sigma >= 4;
+        (m - radius_m) / sigma <= -4 || (m + radius_m - std::max(0., m - radius_m)) / sigma >= 4;
     if (mode > 1 && !clip) {
-        const double coarse = fixed_circle(*e, radius, mode / 2);
-        const double fine = fixed_circle(*e, radius, mode);
+        const double coarse = fixed_circle(*e, radius_m, mode / 2);
+        const double fine = fixed_circle(*e, radius_m, mode);
         e->evaluations = static_cast<unsigned>(mode + mode / 2);
         e->refinement_delta = std::abs(coarse - fine);
         if (std::isnormal(fine) && fine > 0 && fine < 1 && e->refinement_delta <= 2e-13 * fine &&
-            mode >= 4 * (radius / e->sigma_m[1])) {
+            mode >= 4 * (radius_m / e->sigma_m[1])) {
             e->probability = fine;
-            return PrincipalEstimate{*e, *c, mode, mode, false, false};
+            return PrincipalEstimate{*e, *c, requested, requested, false, false};
         }
     }
     if (mode > 1 && !options.adaptive_fallback) return std::unexpected(Error::no_convergence);
-    auto adaptive = integrate_disk(p, radius, e);
+    auto adaptive = integrate_disk(p, radius_m, e);
     if (!adaptive) return error_of(adaptive);
-    return PrincipalEstimate{*adaptive, *c, mode, 1, mode > 1, clip};
+    return PrincipalEstimate{*adaptive, *c, requested, PrincipalMode::adaptive(), mode > 1, clip};
 }
 } // namespace conjkit::pc

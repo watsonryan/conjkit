@@ -10,6 +10,7 @@
 #include <conjkit/pc.hpp>
 #include <conjkit/sampling.hpp>
 #include <conjkit/scaling.hpp>
+#include <conjkit/radius.hpp>
 
 #include <array>
 #include <cstddef>
@@ -412,14 +413,14 @@ struct Summary {
 /**
  * @brief Execute all requests in caller order on the same projected Gaussian.
  * @param plane Mean in meters and symmetric covariance in square meters.
- * @param radius_m Combined hard-body radius in meters.
+ * @param radius Combined hard-body radius in meters.
  * @param requests Methods to compare, including any intentional repetitions.
  * @param budget Request and trial limits across this comparison.
  * @param output Caller-owned storage for at least one row per request.
  * @return Complete summary or a plan fault with the output untouched.
  * @note Every admitted request yields one record. No method is adopted automatically.
  */
-[[nodiscard]] std::expected<Summary, PlanError> evaluate(pc::Plane plane, double radius_m,
+[[nodiscard]] std::expected<Summary, PlanError> evaluate(pc::Plane plane, HardBodyRadius radius,
                                                          std::span<const Request> requests,
                                                          Budget budget,
                                                          std::span<Record> output) noexcept;

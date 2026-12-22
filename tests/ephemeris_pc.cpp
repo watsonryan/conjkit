@@ -70,7 +70,7 @@ Sample knot(int t, double x, double speed, double variance = .5) {
  */
 auto run(std::span<const Sample> a, std::span<const Sample> b, TcaWindow window,
          Options options = reduced) {
-    return evaluate({1, frame, a}, {2, frame, b}, window, 1., encounter::Independent{}, options);
+    return evaluate({1, frame, a}, {2, frame, b}, window, {1.}, encounter::Independent{}, options);
 }
 
 /// @brief Compare drift on unequal grids with closed form and clipped-window integrals.
@@ -251,7 +251,7 @@ void position_ledger() {
             .value();
     };
     const auto study = [&](Options options) {
-        return evaluate(ledger(), 1., encounter::Independent{}, options);
+        return evaluate(ledger(), {1.}, encounter::Independent{}, options);
     };
     auto options = settings;
     for (auto transport : {Transport::sampled, Transport::ballistic}) {
@@ -288,7 +288,7 @@ void position_ledger() {
         sample.state.position_m[0] = 2. * sample.state.position_m[0] - 7e6 - 2.;
     const auto drift = study(reduced);
     const rates::Arc reference{{{{-1.5, 0., 0.}, {1., 0., 0.}}, isotropic(1.)}};
-    const auto analytic = rates::integrate(reference, {0., 3.}, 1., reduced.integration);
+    const auto analytic = rates::integrate(reference, {0., 3.}, {1.}, reduced.integration);
     CHECK(drift && drift->total && analytic &&
           std::abs(drift->total->nc - analytic->evidence.nc) < 1e-7);
     Covariance6 deterministic{};
@@ -327,7 +327,7 @@ void ballistic() {
     const std::array coarse{sample(0.), sample(1.)};
     const double lower = occupancy(c) - occupancy(1.);
     const rates::Arc arc{{{}, isotropic(1.), isotropic(-.5), isotropic(c)}};
-    const auto reference = rates::integrate(arc, {0., 1.}, 1., options.integration);
+    const auto reference = rates::integrate(arc, {0., 1.}, {1.}, options.integration);
     CHECK(reference && std::abs(reference->evidence.nc - lower) < 1.e-8);
     if (!reference) return;
     for (int n : {1, 2, 4, 8, 16, 32}) {
@@ -433,7 +433,7 @@ void coupled() {
     const std::array coarse{sample(0), sample(2)};
     const std::array split{sample(0), sample(1), sample(2)};
     const auto reference =
-        rates::integrate(rates::Arc{{{}, a, b, c}}, {.25, 1.75}, 1., options.integration);
+        rates::integrate(rates::Arc{{{}, a, b, c}}, {.25, 1.75}, {1.}, options.integration);
     const auto window = *TcaWindow::between({epoch + 250'000'000}, {epoch + 1'750'000'000});
     const auto report = run(coarse, split, window, options);
     CHECK(reference && report && report->total &&
@@ -472,7 +472,7 @@ void full_state() {
         q.velocity = Velocity{{}, *q.position_m2};
     auto options = settings;
     options.integration.probability = rates::Probability::count_only;
-    auto result = evaluate({1, frame, a}, {2, frame, a}, 1., encounter::Independent{}, options);
+    auto result = evaluate({1, frame, a}, {2, frame, a}, {1.}, encounter::Independent{}, options);
     // Surface area times a 3-D Gaussian density times E[(-v_r)+].
     const double rate = std::exp(-.5) / std::numbers::pi;
     CHECK(result && result->total && std::abs(result->total->nc / (2 * rate) - 1.) < 1.e-12);
@@ -487,17 +487,17 @@ void full_state() {
     auto second = a;
     second[1].velocity.reset();
     const auto missing =
-        evaluate({1, frame, a}, {2, frame, second}, 1., encounter::Independent{}, options);
+        evaluate({1, frame, a}, {2, frame, second}, {1.}, encounter::Independent{}, options);
     CHECK(missing && !missing->total && missing->unavailable == 2 && missing->curve.empty());
     second[2].velocity.reset();
     const auto mixed =
-        evaluate({1, frame, second}, {2, frame, second}, 1., encounter::Independent{}, options);
+        evaluate({1, frame, second}, {2, frame, second}, {1.}, encounter::Independent{}, options);
     CHECK(mixed && !mixed->total && mixed->unavailable == 2 && !mixed->segments.back().history &&
           mixed->segments.back().status == Status::missing_velocity_covariance);
     auto bad = a;
     bad[0].velocity->cross_m2ps[0][0] = 8.;
     const auto invalid =
-        evaluate({1, frame, a}, {2, frame, bad}, 1., encounter::Independent{}, options);
+        evaluate({1, frame, a}, {2, frame, bad}, {1.}, encounter::Independent{}, options);
     CHECK(invalid && !invalid->total && invalid->segments[0].status == Status::invalid_sample);
     bfmc::Product external{};
     external.scope = {1, 2, 3, {}, time_at(0), time_at(1), time_at(2), 1'000'000, 100};
@@ -532,7 +532,7 @@ void products() {
     auto b = a;
     b.object_id = "second";
     const auto run_oem = [&] {
-        return evaluate(a, b, table, 1., encounter::Independent{}, settings);
+        return evaluate(a, b, table, {1.}, encounter::Independent{}, settings);
     };
     auto result = run_oem();
     CHECK(result && result->total &&
@@ -557,7 +557,7 @@ void products() {
     auto path = [](double t) -> std::expected<rates::Flow, rates::Error> {
         return rates::Flow{{{2. * t - 2., 0., 0.}, {2., 0., 0.}}, isotropic(1.), {}, isotropic(1.)};
     };
-    const auto direct = rates::integrate(path, {0., 2.}, 1., settings.integration);
+    const auto direct = rates::integrate(path, {0., 2.}, {1.}, settings.integration);
     CHECK(linear && linear->total && direct &&
           std::abs(linear->total->nc - direct->evidence.nc) < 1.e-7);
     moving.interpolation = "LAGRANGE";
@@ -662,7 +662,7 @@ void crossing_covariance(bool emit = false) {
         auto controls = settings;
         controls.integration.probability = rates::Probability::count_only;
         const auto run = [&] {
-            return evaluate({1, frame, a}, {2, frame, b}, window, 5., encounter::Independent{},
+            return evaluate({1, frame, a}, {2, frame, b}, window, {5.}, encounter::Independent{},
                             controls);
         };
         const auto sampled = run();
@@ -719,7 +719,7 @@ void orbital_stencil() {
         integration.relative_tolerance = 1.e-4;
         integration.max_nodes = 750'000;
         integration.absolute_tolerance = 1.e-8;
-        return evaluate({1, frame, p}, {2, frame, q}, window, 3., encounter::Independent{},
+        return evaluate({1, frame, p}, {2, frame, q}, window, {3.}, encounter::Independent{},
                         options);
     };
     for (double cutoff : {0., 12.}) {
@@ -794,7 +794,8 @@ void orbital() {
         auto options = settings;
         options.orbital = Orbital{};
         options.single_entry_per_passage = true;
-        auto result = evaluate({1, frame, a}, {2, frame, b}, 1., encounter::Independent{}, options);
+        auto result =
+            evaluate({1, frame, a}, {2, frame, b}, {1.}, encounter::Independent{}, options);
         CHECK(result && result->total && result->passages.size() == 1);
         CHECK(result && result->segments[0].screened && !result->segments[2].screened);
         CHECK(result && !result->omitted.empty() && !result->quality.omitted_upper &&
@@ -811,7 +812,7 @@ void orbital() {
               result->interpolation->minimum_nc <= result->total->nc &&
               result->interpolation->maximum_nc >= result->total->nc);
         options.orbital->tail_sigma = -1.;
-        CHECK(!evaluate({1, frame, a}, {2, frame, b}, 1., encounter::Independent{}, options));
+        CHECK(!evaluate({1, frame, a}, {2, frame, b}, {1.}, encounter::Independent{}, options));
     }
 }
 /// @brief Evaluate the two pinned high-speed LEO input files with no external runtime.
@@ -848,7 +849,7 @@ int reference(const char* primary, const char* secondary, bool refined) {
         options.integration.max_step_s = .05;
         options.orbital->tail_sigma = 18.;
     }
-    auto result = evaluate(*a, *b, table, 20., encounter::Independent{}, options);
+    auto result = evaluate(*a, *b, table, {20.}, encounter::Independent{}, options);
     if (!result) return 3;
     if (!result->total) {
         std::cerr << "unavailable " << result->unavailable << " of " << result->segments.size()
@@ -879,9 +880,9 @@ void invalid() {
     const std::array b{knot(-1, -1, 1), knot(0, 0, 1), knot(1, 1, 1)};
     const auto window = *TcaWindow::between(time_at(-1), time_at(1));
     const Track first{1, frame, a};
-    CHECK(!evaluate(first, first, window, 1., encounter::Independent{}, settings));
-    CHECK(!evaluate(first, {2, encounter::Frame::eme2000, b}, window, 1., encounter::Independent{},
-                    settings));
+    CHECK(!evaluate(first, first, window, {1.}, encounter::Independent{}, settings));
+    CHECK(!evaluate(first, {2, encounter::Frame::eme2000, b}, window, {1.},
+                    encounter::Independent{}, settings));
     CHECK(!run(a, b, TcaWindow::point(time_at(0))));
     CHECK(!run(a, std::array{b[1], b[1]}, window));
     CHECK(!run(a, b, window, {}));

@@ -137,7 +137,7 @@ void planes() {
         const methods::Request invalid{*id, i == 8 ? methods::Options{methods::FosterSettings{}}
                                                    : methods::Options{plan}};
         methods::Record denied;
-        const auto bad = methods::evaluate(input, radius, {&invalid, 1}, {1, 16}, {&denied, 1});
+        const auto bad = methods::evaluate(input, {radius}, {&invalid, 1}, {1, 16}, {&denied, 1});
         CHECK(bad && !denied.outcome && std::get_if<methods::Error>(&denied.outcome.error()) &&
               std::get<methods::Error>(denied.outcome.error()) == methods::Error::wrong_options);
     }
@@ -164,23 +164,23 @@ void planes() {
         CHECK(value && direct && direct->probability == probability(i) &&
               value->probability == direct->probability);
     };
-    regular(0, pc::disk(input, radius));
-    const auto principal = pc::principal_circle(input, radius);
+    regular(0, pc::disk(input, {radius}));
+    const auto principal = pc::principal_circle(input, {radius});
     const auto* projected = std::get_if<pc::PrincipalEstimate>(&*rows[1].plane->outcome);
     CHECK(principal && projected && projected->effective_mode == principal->effective_mode &&
           principal->estimate.probability == probability(1));
-    const auto elrod = pc::elrod(input, radius);
+    const auto elrod = pc::elrod(input, {radius});
     const auto* reverse = std::get_if<pc::ElrodEstimate>(&*rows[2].plane->outcome);
     CHECK(elrod && reverse && reverse->reverse_cholesky_m == elrod->reverse_cholesky_m &&
           elrod->probability == probability(2));
-    regular(3, pc::principal_equal_area_square(input, radius));
-    regular(4, pc::principal_square(input, radius));
+    regular(3, pc::principal_equal_area_square(input, {radius}));
+    regular(4, pc::principal_square(input, {radius}));
     const std::array shapes{pc::FosterRegion::circle, pc::FosterRegion::square,
                             pc::FosterRegion::equal_area_square};
     for (std::size_t i = 0; i < shapes.size(); ++i) {
         const auto& row = rows[5 + i];
         const auto* foster = std::get_if<pc::FosterEstimate>(&*row.plane->outcome);
-        const auto direct = pc::foster(input, radius, {shapes[i]});
+        const auto direct = pc::foster(input, {radius}, {shapes[i]});
         CHECK(foster && direct && foster->region == shapes[i] &&
               direct->miss_axis == foster->miss_axis && direct->probability == probability(5 + i));
     }
@@ -190,7 +190,7 @@ void planes() {
           counts->limits.confidence == plan.confidence &&
           std::get<study::SampleFraction>(*rows[8].measurement()).value == counts->fraction &&
           rows[8].quantity() == study::Quantity::sample_fraction);
-    const auto envelope = scaling::global_bound(input, radius);
+    const auto envelope = scaling::global_bound(input, {radius});
     const auto* bound = std::get_if<scaling::Bound>(&*rows[9].plane->outcome);
     CHECK(bound && envelope &&
           envelope->probability_upper ==
@@ -244,7 +244,7 @@ void order() {
     const std::array requests{methods::Request{M::sample_disk, invalid},
                               methods::Request{M::sample_disk, second}};
     std::array<methods::Record, 2> records;
-    const auto status = methods::evaluate(input, 1.5, requests, {2, 16}, records);
+    const auto status = methods::evaluate(input, {1.5}, requests, {2, 16}, records);
     const auto* failed = records[0].outcome
                              ? nullptr
                              : std::get_if<methods::LimitFailure>(&records[0].outcome.error());
@@ -318,7 +318,7 @@ void ephemerides() {
     if (!prepared) return;
     constexpr auto frame = encounter::Frame::gcrf;
     const auto direct = ephemeris_pc::evaluate(
-        {1, frame, tracks[0]}, {2, frame, tracks[1]}, 1., encounter::Independent{},
+        {1, frame, tracks[0]}, {2, frame, tracks[1]}, {1.}, encounter::Independent{},
         {.max_spacing = 1ms, .max_intervals = 64, .integration = options});
     study::Workspace w;
     const auto via = study::execute(*prepared, w);
@@ -451,7 +451,7 @@ void encounters() {
     second.state.position_m[0] += 2.;
     const encounter::Limits limits{.1, 1.};
     route(native[15], a::Circle{first, second, encounter::Independent{}, limits, 1.},
-          diagnostics::circle(first, second, encounter::Independent{}, limits, 1.),
+          diagnostics::circle(first, second, encounter::Independent{}, limits, {1.}),
           [](const auto& x, const auto& y) {
               return x.principal.estimate.probability == y.principal.estimate.probability &&
                      x.geometry.miss_m == y.geometry.miss_m &&
@@ -459,7 +459,7 @@ void encounters() {
           });
     const uncertainty::Driver d{.1, {1., 0., 0.}};
     route(native[25], a::Correlation{first, second, limits, 1., d, d, 1.},
-          uncertainty::correlate(first, second, limits, 1., d, d, 1.),
+          uncertainty::correlate(first, second, limits, {1.}, d, d, 1.),
           [](const auto& x, const auto& y) {
               return x.corrected.disk && y.corrected.disk &&
                      x.corrected.disk->probability == y.corrected.disk->probability &&
@@ -469,7 +469,7 @@ void encounters() {
         q{{second.state, unit, {}, unit}, second.epoch, second.frame};
     const uncertainty::StateDriver response{.1, {1., 0., 0., 0., 0., 0.}};
     route(native[28], a::Density{p, q, limits, 1., response, response, 1.},
-          uncertainty::dcp(p, q, limits, 1., response, response, 1.),
+          uncertainty::dcp(p, q, limits, {1.}, response, response, 1.),
           [](const auto& x, const auto& y) {
               return x.cross == y.cross && x.adjusted.position_m2 == y.adjusted.position_m2 &&
                      x.corrected.disk && y.corrected.disk &&
@@ -480,14 +480,14 @@ void encounters() {
 /// @brief Compare flow, arc and selector diagnostics and reject unknown providers before dispatch.
 void rates_and_sequence() {
     const rates::Arc arc{{{{0., 0., 0.}, {1., 0., 0.}}, unit}};
-    route(native[16], a::Instantaneous{arc.epoch, 1.}, rates::instantaneous(arc.epoch, 1.),
+    route(native[16], a::Instantaneous{arc.epoch, 1.}, rates::instantaneous(arc.epoch, {1.}),
           [](const auto& x, const auto& y) { return x.per_s == y.per_s && x.nodes == y.nodes; });
-    route(native[17], a::Reduction{arc, 1.}, rates::hall_2d(arc, 1.),
+    route(native[17], a::Reduction{arc, 1.}, rates::hall_2d(arc, {1.}),
           [](const auto& x, const auto& y) {
               return x.evidence.nc == y.evidence.nc && !x.evidence.pc && x.order == y.order;
           });
     a::Integration integral{"ballistic", arc, {-5., 5.}, 1., {.max_step_s = .25}};
-    route(native[18], integral, rates::integrate(arc, integral.window, 1., integral.options),
+    route(native[18], integral, rates::integrate(arc, integral.window, {1.}, integral.options),
           [](const auto& x, const auto& y) {
               return x.evidence.nc == y.evidence.nc && !x.evidence.pc && x.nodes == y.nodes &&
                      x.samples.front().time_s == -5. && x.samples.back().time_s == 5.;
@@ -497,7 +497,7 @@ void rates_and_sequence() {
     sequence::Plan plan;
     plan.usage = sequence::Indicators{};
     sequence::Engines engines;
-    engines.plane = []() { return pc::disk(disk_plane, 1.).value().probability; };
+    engines.plane = []() { return pc::disk(disk_plane, {1.}).value().probability; };
     a::Sequence selector{"disk", disk_plane, 1., plan};
     route(native[19], selector, sequence::run(plan, engines), [](const auto& x, const auto& y) {
         return x.pc && x.pc == y.pc && x.adopted == y.adopted && x.review == y.review;
@@ -634,16 +634,16 @@ void trials() {
 void uncertainty_cases() {
     const uncertainty::Pair pair{{2., 0.}, {4., 0., 4.}, {1., 0., 1.}};
     const a::Marginals input{pair, 1.};
-    route(native[26], input, uncertainty::frisbee(pair, 1.), [](const auto& x, const auto& y) {
+    route(native[26], input, uncertainty::frisbee(pair, {1.}), [](const auto& x, const auto& y) {
         return x.estimate.probability == y.estimate.probability;
     });
     const uncertainty::Search options{uncertainty::Object::both, .1, 10., 1.e-8, 128};
-    route(native[27], a::Maximum{input, options}, uncertainty::maximum(pair, 1., options),
+    route(native[27], a::Maximum{input, options}, uncertainty::maximum(pair, {1.}, options),
           [](const auto& x, const auto& y) {
               return x.nominal.probability == y.nominal.probability && x.peak == y.peak &&
                      x.trials.size() == y.trials.size() && x.converged == y.converged;
           });
-    route(native[29], a::Dilution{input}, uncertainty::dilution(pair, 1.),
+    route(native[29], a::Dilution{input}, uncertainty::dilution(pair, {1.}),
           [](const auto& x, const auto& y) {
               return x.maximum_pc && x.maximum_pc == y.maximum_pc && x.flags == y.flags;
           });
@@ -671,18 +671,18 @@ void ballistic() {
 /// @brief Compare credibility on the disk, sphere, initial grid and a time-refined peak.
 void credibility_cases() {
     const rates::Gaussian approach{{{3., 0., 0.}, {-2., 0., 0.}}, unit, {}, unit};
-    route(native[30], a::DiskScore{disk_plane, 1.}, credibility::disk(disk_plane, 1.),
+    route(native[30], a::DiskScore{disk_plane, 1.}, credibility::disk(disk_plane, {1.}),
           [](const auto& x, const auto& y) {
               return x.minimum_squared == y.minimum_squared && x.uc == y.uc;
           });
-    route(native[31], a::SphereScore{approach, 1.}, credibility::sphere(approach, 1.),
+    route(native[31], a::SphereScore{approach, 1.}, credibility::sphere(approach, {1.}),
           [](const auto& x, const auto& y) {
               return x.uc == y.uc && x.velocity_penalty == y.velocity_penalty && x.cells == y.cells;
           });
     auto second = approach;
     second.mean.position_m[0] = 2.;
     const std::array grid{credibility::Sample{0., approach}, credibility::Sample{.5, second}};
-    route(native[32], a::Scores{grid, 1.}, credibility::maximum(grid, 1.),
+    route(native[32], a::Scores{grid, 1.}, credibility::maximum(grid, {1.}),
           [](const auto& x, const auto& y) {
               return x.peak_index == y.peak_index && x.max_uc == y.max_uc && x.times_s == y.times_s;
           });
@@ -694,16 +694,17 @@ void credibility_cases() {
         state.mean.position_m[0] = 3. - 2. * t;
         return state;
     };
-    route(native[33], peak, credibility::peak(path, offsets, 1.), [](const auto& x, const auto& y) {
-        return x.time_s == y.time_s && x.sample.uc == y.sample.uc &&
-               x.evaluations == y.evaluations && x.boundary == y.boundary;
-    });
+    route(native[33], peak, credibility::peak(path, offsets, {1.}),
+          [](const auto& x, const auto& y) {
+              return x.time_s == y.time_s && x.sample.uc == y.sample.uc &&
+                     x.evaluations == y.evaluations && x.boundary == y.boundary;
+          });
     peak.options.spatial.max_samples = offsets.size();
     const auto result = a::evaluate({native[33], revision, peak});
     const auto* limited =
         result ? std::get_if<std::expected<credibility::Peak, credibility::Error>>(&*result)
                : nullptr;
-    const auto expected = credibility::peak(path, offsets, 1., peak.options);
+    const auto expected = credibility::peak(path, offsets, {1.}, peak.options);
     CHECK(limited && !*limited && !expected && limited->error() == expected.error());
     peak.provider = "executable";
     reject({native[33], revision, peak}, a::Error::unknown_provider);

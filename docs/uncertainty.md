@@ -106,7 +106,7 @@ square axes follow the projected miss, with an explicit zero-miss policy.
 
 namespace u = conjkit::uncertainty;
 const u::Pair pair{{2., 0.}, {4., 0., 4.}, {1., 0., 1.}};
-const auto study = u::dilution(pair, 1., {.scales = u::Scaling::separate});
+const auto study = u::dilution(pair, {1.}, {.scales = u::Scaling::separate});
 ```
 
 `dilution` runs common, primary-only, secondary-only or two separate

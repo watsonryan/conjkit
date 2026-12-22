@@ -84,7 +84,7 @@ disk(const encounter::Object& primary, const encounter::Object& secondary, HardB
         }
         return std::unexpected(Failure{input, primary.epoch, secondary.epoch, error});
     }
-    const auto integral = pc::disk(geometry->plane, radius.meters);
+    const auto integral = pc::disk(geometry->plane, radius);
     if (!integral) {
         const auto input =
             integral.error() == pc::Error::invalid_input ? Input::radius : Input::plane;

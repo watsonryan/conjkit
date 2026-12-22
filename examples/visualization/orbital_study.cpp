@@ -78,7 +78,8 @@ int main(int argc, char** argv) {
     const auto automatic = multistep::run(study, compare);
     if (!automatic || automatic->trace.review || !automatic->trace.pc || !automatic->geometry)
         return 3;
-    const auto paired = pc::elrod(automatic->geometry->plane, study.encounter.radius_m);
+    const auto paired =
+        pc::elrod(automatic->geometry->plane, HardBodyRadius{study.encounter.radius_m});
     compare.plan.integral = sequence::Mode::force;
     const auto all = multistep::run(study, compare);
     if (!paired || !all || !all->trace.reduction || !all->trace.integral || !all->integral ||
