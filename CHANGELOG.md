@@ -85,6 +85,13 @@ Commits before the tag carried the same version number. Compared with those:
   `fleet_minima::Issue::reason`. `Reason::none` replaces the empty string.
   `reason_name()` returns the identifier that reports print, which is
   unchanged, and `find_reason()` reads one back.
+- `study::prepare`, `Product::from_oem`, `from_native` and `rebind` return
+  `std::expected<T, PreparationIssue>`, named `study::Checked<T>`, and no
+  longer take a pointer to an issue. Read the field, object and epoch of a
+  rejection from `result.error()`. An issue compares equal to a
+  `study::Error` when that error is its reason, so
+  `result == std::unexpected(Error::invalid_input)` still compiles.
+  `PreparationIssue::reason` is an `Error` and no longer optional.
 - `--explain` chooses its advice from the kind of failure, set where the
   failure is raised, and no longer from words in the message. An invalid
   option value gets usage advice.

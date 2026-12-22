@@ -78,10 +78,9 @@ int main() {
     c.refinement = {1.e-7, 40, 8191};
     c.dependence = st::Dependence::independent;
     using M = methods::Method;
-    st::PreparationIssue issue;
     auto prepare = [&] {
         return st::prepare(
-            {c, {{{M::ephemeris_pc_evaluate}, true, {.max_step_s = 5.e-6}}, {{M::disk}}}}, &issue);
+            {c, {{{M::ephemeris_pc_evaluate}, true, {.max_step_s = 5.e-6}}, {{M::disk}}}});
     };
     auto& first = c.catalog.front();
     CHECK(first.object_id() == "A" && std::holds_alternative<tr::NativeProduct>(first.input()));
@@ -90,32 +89,38 @@ int main() {
     CHECK(st::Product::from_native(first.metadata(), altered) ==
           std::unexpected(st::Error::unavailable_revision));
     altered.object_id.clear();
-    CHECK(st::Product::from_native(first.metadata(), altered, &issue) ==
-          std::unexpected(st::Error::invalid_inventory));
-    CHECK(issue.input == "object_id" && issue.object == first->id && issue.reason &&
-          st::error_name(*issue.reason) == "invalid_inventory");
+    const auto unnamed = st::Product::from_native(first.metadata(), altered);
+    CHECK(unnamed == std::unexpected(st::Error::invalid_inventory));
+    CHECK(!unnamed && unnamed.error().input == "object_id" && unnamed.error().object == first->id &&
+          !unnamed.error().epoch && st::error_name(unnamed.error().reason) == "invalid_inventory");
+    // An issue equals an error exactly when that error is its reason.
+    static_assert(st::PreparationIssue{st::Error::invalid_lineage, "scenario"} ==
+                  st::Error::invalid_lineage);
+    static_assert(st::PreparationIssue{st::Error::invalid_lineage, "scenario"} !=
+                  st::Error::invalid_input);
     // An edited record goes back through the factory, which rejects a creation time that
     // contradicts the trajectory. The product in the catalog is unchanged.
     const auto original = first.metadata();
     auto edited = original;
     edited.created = Instant{-3'000'000};
-    const auto inconsistent = first.rebind(edited, &issue);
+    const auto inconsistent = first.rebind(edited);
     CHECK(inconsistent == std::unexpected(st::Error::unavailable_revision));
-    CHECK(!inconsistent && issue.reason == inconsistent.error() && issue.object == first->id &&
-          issue.epoch == Instant{-2'000'000} && issue.input == "native.created");
+    CHECK(!inconsistent && inconsistent.error().object == first->id &&
+          inconsistent.error().epoch == Instant{-2'000'000} &&
+          inconsistent.error().input == "native.created");
     CHECK(first->created == original.created);
     // The factory has no campaign. Preparation still checks receipt against the cutoff.
     edited = original;
     edited.received = Instant{c.cutoff.tai_ns + 1};
     first = first.rebind(edited).value();
     CHECK(first->received == edited.received && first->revision == original.revision);
-    CHECK(prepare() == std::unexpected(st::Error::unavailable_revision));
-    CHECK(issue.reason == st::Error::unavailable_revision && issue.object == first->id &&
-          issue.epoch == first->received && issue.input == "received");
+    const auto late = prepare();
+    CHECK(late == std::unexpected(st::Error::unavailable_revision));
+    CHECK(!late && late.error().object == first->id && late.error().epoch == first->received &&
+          late.error().input == "received");
     first = first.rebind(original).value();
     const auto frozen = prepare();
     CHECK(frozen && frozen->duties().size() == 1);
-    CHECK(!issue.reason && issue.input.empty() && !issue.object && !issue.epoch);
     c.catalog.clear();
     if (!frozen) return finish();
     st::Workspace w;

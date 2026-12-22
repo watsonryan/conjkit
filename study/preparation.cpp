@@ -41,52 +41,48 @@ namespace {
 using Id = std::uint64_t;      ///< Positive object identity.
 using Key = std::pair<Id, Id>; ///< Canonical primary and secondary.
 
-/// @brief Report the same failure through the result and the optional context.
-/// @param[out] issue Destination owned by the caller.
+/// @brief Describe the first rejected input as the error of the result.
 /// @param reason First violated contract.
 /// @param input Field or input group with static storage.
 /// @param object Affected catalog object, if any.
 /// @param epoch Relevant TAI epoch, if known.
-/// @return The original typed error.
-std::unexpected<Error> reject(PreparationIssue* issue, Error reason, std::string_view input,
-                              std::optional<Id> object = {}, std::optional<Instant> epoch = {}) {
-    if (issue) *issue = {reason, input, object, epoch};
-    return std::unexpected(reason);
+/// @return The issue as an error.
+std::unexpected<PreparationIssue> reject(Error reason, std::string_view input,
+                                         std::optional<Id> object = {},
+                                         std::optional<Instant> epoch = {}) {
+    return std::unexpected(PreparationIssue{reason, input, object, epoch});
 }
 
 /// @brief Validate a supplied product's availability and disjoint uncertainty owners.
 /// @param p Individual product, never repropagated.
 /// @param c Campaign clocks, absent until the caller assembles the full study.
-/// @param[out] issue Optional context for a rejected product.
-/// @return A typed rejection for invalid provenance.
-Result<void> admissible(const Product& p, const Campaign* c, PreparationIssue* issue) {
-    if (!p->id) return reject(issue, Error::invalid_inventory, "id", p->id);
-    if (!p->revision) return reject(issue, Error::invalid_inventory, "revision", p->id);
-    if (p.object_id().empty()) return reject(issue, Error::invalid_inventory, "object_id", p->id);
+/// @return The first field with invalid provenance, if any.
+Checked<void> admissible(const Product& p, const Campaign* c) {
+    if (!p->id) return reject(Error::invalid_inventory, "id", p->id);
+    if (!p->revision) return reject(Error::invalid_inventory, "revision", p->id);
+    if (p.object_id().empty()) return reject(Error::invalid_inventory, "object_id", p->id);
     if (p->conditioning.find_first_not_of(" \r\n\t") == std::string::npos)
-        return reject(issue, Error::invalid_inventory, "conditioning", p->id);
-    if (p->source == digest::Hash{})
-        return reject(issue, Error::invalid_inventory, "source", p->id);
+        return reject(Error::invalid_inventory, "conditioning", p->id);
+    if (p->source == digest::Hash{}) return reject(Error::invalid_inventory, "source", p->id);
     if (!p->trusted || p->canceled)
-        return reject(issue, Error::unavailable_revision, p->canceled ? "canceled" : "trusted",
-                      p->id, p->received);
+        return reject(Error::unavailable_revision, p->canceled ? "canceled" : "trusted", p->id,
+                      p->received);
     if (p->created > p->received || (c && p->received > c->cutoff))
-        return reject(issue, Error::unavailable_revision, "received", p->id, p->received);
+        return reject(Error::unavailable_revision, "received", p->id, p->received);
     if (const auto* native = std::get_if<trajectory::NativeProduct>(&p.input())) {
         if (native->created && *native->created != p->created)
-            return reject(issue, Error::unavailable_revision, "native.created", p->id,
-                          native->created);
+            return reject(Error::unavailable_revision, "native.created", p->id, native->created);
     } else {
         const auto& oem = std::get<io::Oem>(p.input());
-        if (c && c->offsets.empty()) return reject(issue, Error::invalid_input, "offsets", p->id);
+        if (c && c->offsets.empty()) return reject(Error::invalid_input, "offsets", p->id);
         if (!oem.raw.empty() && digest::sha256(oem.raw) != p->source)
-            return reject(issue, Error::invalid_inventory, "oem.raw", p->id);
+            return reject(Error::invalid_inventory, "oem.raw", p->id);
         const auto& header = oem.header;
         if (c &&
             (!oem.raw.empty() || !header.originator.empty() || header.creation_date != io::Utc{})) {
             const auto created = io::resolve(header.creation_date, {c->offsets, c->offsets_end});
             if (!created || *created != p->created)
-                return reject(issue, Error::unavailable_revision, "oem.creation_date", p->id,
+                return reject(Error::unavailable_revision, "oem.creation_date", p->id,
                               created ? *created : p->created);
         }
     }
@@ -94,7 +90,7 @@ Result<void> admissible(const Product& p, const Campaign* c, PreparationIssue* i
     for (const auto* list : {&p->marginalized, &p->perturbed})
         for (const auto& id : *list)
             if (id.empty() || !owners.insert(id).second)
-                return reject(issue, Error::duplicate_uncertainty,
+                return reject(Error::duplicate_uncertainty,
                               list == &p->marginalized ? "marginalized" : "perturbed", p->id);
     return {};
 }
@@ -204,36 +200,31 @@ digest::Hash dependencies(const Campaign& c, const Scenario& s, const Product& a
 }
 } // namespace
 
-Result<Product> Product::from_oem(ProductMetadata metadata, io::Oem oem, PreparationIssue* issue) {
-    if (issue) *issue = {};
+Checked<Product> Product::from_oem(ProductMetadata metadata, io::Oem oem) {
     Product p{std::move(metadata), std::move(oem)};
-    if (auto ok = admissible(p, nullptr, issue); !ok) return error_of(ok);
+    if (auto ok = admissible(p, nullptr); !ok) return error_of(ok);
     return p;
 }
 
-Result<Product> Product::from_native(ProductMetadata metadata, trajectory::NativeProduct native,
-                                     PreparationIssue* issue) {
-    if (issue) *issue = {};
+Checked<Product> Product::from_native(ProductMetadata metadata, trajectory::NativeProduct native) {
     Product p{std::move(metadata), std::move(native)};
-    if (auto ok = admissible(p, nullptr, issue); !ok) return error_of(ok);
+    if (auto ok = admissible(p, nullptr); !ok) return error_of(ok);
     return p;
 }
 
-Result<Product> Product::rebind(ProductMetadata metadata, PreparationIssue* issue) const {
-    if (const auto* oem = std::get_if<io::Oem>(&input_))
-        return from_oem(std::move(metadata), *oem, issue);
-    return from_native(std::move(metadata), std::get<trajectory::NativeProduct>(input_), issue);
+Checked<Product> Product::rebind(ProductMetadata metadata) const {
+    if (const auto* oem = std::get_if<io::Oem>(&input_)) return from_oem(std::move(metadata), *oem);
+    return from_native(std::move(metadata), std::get<trajectory::NativeProduct>(input_));
 }
 
-Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
-    if (issue) *issue = {};
+Checked<PreparedStudy> prepare(StudySpec spec) {
     const auto valid = validate(spec);
-    if (!valid) return reject(issue, valid.error(), "methods");
+    if (!valid) return reject(valid.error(), "methods");
     auto data = std::make_shared<PreparedStudy::Data>();
     data->spec = std::move(spec);
     if (const auto* p = std::get_if<Plane>(&data->spec.source)) {
         if (!(p->radius_m > 0.) || !std::isfinite(p->radius_m) || !pc::condition(p->moments, 0.))
-            return reject(issue, Error::invalid_input, "plane");
+            return reject(Error::invalid_input, "plane");
         return PreparedStudy{std::move(data)};
     }
     if (detail::specialized(data->spec)) return PreparedStudy{std::move(data)};
@@ -247,17 +238,17 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
         c.refinement.max_depth > screen::max_refinement_depth || !c.refinement.max_nodes ||
         c.dependence < Dependence::unknown || c.dependence > Dependence::correlated ||
         (c.window.frame != io::Frame::gcrf && c.window.frame != io::Frame::eme2000))
-        return reject(issue, Error::invalid_input, "campaign");
+        return reject(Error::invalid_input, "campaign");
 
     std::map<Id, const Product*> baseline;
     std::set<std::string> names;
     for (const auto& p : c.catalog) {
-        if (auto ok = admissible(p, &c, issue); !ok) return error_of(ok);
+        if (auto ok = admissible(p, &c); !ok) return error_of(ok);
         if (!names.insert(p.object_id()).second || !baseline.emplace(p->id, &p).second)
-            return reject(issue, Error::invalid_inventory, "catalog", p->id);
+            return reject(Error::invalid_inventory, "catalog", p->id);
     }
     if (!baseline.contains(c.protected_id))
-        return reject(issue, Error::invalid_inventory, "protected_id", c.protected_id);
+        return reject(Error::invalid_inventory, "protected_id", c.protected_id);
     struct Overlay {
         const Scenario* scenario{};           ///< Resolved case.
         std::map<Id, const Product*> changed; ///< Effective sparse override by object.
@@ -267,14 +258,14 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
     const auto& nominal = c.scenarios.front();
     if (nominal.execution || nominal.maneuver_history != digest::Hash{} ||
         c.workflow < Workflow::pre_execution || c.workflow > Workflow::historical_replay)
-        return reject(issue, Error::invalid_lineage, "scenario");
+        return reject(Error::invalid_lineage, "scenario");
     std::set<Id> flown;
     if (nominal.role != Role::nominal || !nominal.parent.empty() || !nominal.overlay.empty())
-        return reject(issue, Error::invalid_lineage, "scenario");
+        return reject(Error::invalid_lineage, "scenario");
     std::size_t planned = 0;
     for (const auto& s : c.scenarios) {
         if (s.id.empty() || inventory.contains(s.id))
-            return reject(issue, Error::invalid_inventory, "scenario.id");
+            return reject(Error::invalid_inventory, "scenario.id");
         auto& work = inventory[s.id];
         work.scenario = &s;
         if (&s == &nominal) continue;
@@ -284,9 +275,9 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
             s.maneuver_history == digest::Hash{} ||
             (s.role == Role::candidate ? parent->second.scenario->role != Role::nominal
                                        : parent->second.scenario->role != Role::candidate))
-            return reject(issue, Error::invalid_lineage, "scenario");
+            return reject(Error::invalid_lineage, "scenario");
         if ((s.role == Role::reconstruction) != s.execution.has_value())
-            return reject(issue, Error::invalid_lineage, "scenario");
+            return reject(Error::invalid_lineage, "scenario");
         if (const auto& e = s.execution) {
             const auto& plan = *parent->second.scenario;
             const auto planned_product = parent->second.changed.find(e->object);
@@ -305,53 +296,52 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
                 e->created > s.overlay.front()->created ||
                 s.overlay.front()->revision <= planned_product->second->metadata().revision ||
                 s.overlay.front()->source == planned_product->second->metadata().source)
-                return reject(issue, Error::invalid_lineage, "execution", e->object, e->epoch);
+                return reject(Error::invalid_lineage, "execution", e->object, e->epoch);
         } else {
             work.changed = parent->second.changed;
         }
         std::set<Id> seen;
         for (const auto& p : s.overlay) {
-            if (auto ok = admissible(p, &c, issue); !ok) return error_of(ok);
+            if (auto ok = admissible(p, &c); !ok) return error_of(ok);
             if (!seen.insert(p->id).second || !baseline.contains(p->id) ||
                 baseline.at(p->id)->object_id() != p.object_id())
-                return reject(issue, Error::invalid_inventory, "overlay", p->id);
+                return reject(Error::invalid_inventory, "overlay", p->id);
             const auto* prior =
                 work.changed.contains(p->id) ? work.changed.at(p->id) : baseline.at(p->id);
             if (p->revision <= prior->metadata().revision ||
                 p->source == prior->metadata().source || p->created < prior->metadata().created ||
                 p->received < prior->metadata().received)
-                return reject(issue, Error::invalid_lineage, "overlay", p->id, p->received);
+                return reject(Error::invalid_lineage, "overlay", p->id, p->received);
             work.changed[p->id] = &p;
         }
     }
     if (c.workflow == Workflow::post_execution && flown.empty())
-        return reject(issue, Error::invalid_lineage, "scenario");
+        return reject(Error::invalid_lineage, "scenario");
     if (c.required_executions) {
         const auto& roster = *c.required_executions;
         if (roster.cutoff != c.cutoff || roster.begin != c.window.begin ||
             roster.end != c.window.end || roster.protected_id != c.protected_id ||
             roster.cases.size() != inventory.size())
-            return reject(issue, Error::inconsistent_inventory, "required_executions");
+            return reject(Error::inconsistent_inventory, "required_executions");
         std::set<std::string_view> cases;
         for (const auto& expected : roster.cases) {
             const auto item = inventory.find(expected.id);
             if (item == inventory.end() || !cases.insert(expected.id).second)
-                return reject(issue, Error::inconsistent_inventory, "required_executions");
+                return reject(Error::inconsistent_inventory, "required_executions");
             const auto& actual = *item->second.scenario;
             if (actual.role != expected.role || actual.parent != expected.parent ||
                 actual.maneuver_history != expected.maneuver_history)
-                return reject(issue, Error::inconsistent_inventory, "required_executions");
+                return reject(Error::inconsistent_inventory, "required_executions");
             const auto& products = actual.role == Role::nominal ? baseline : item->second.changed;
             if (products.size() != expected.products.size())
-                return reject(issue, Error::inconsistent_inventory, "required_executions");
+                return reject(Error::inconsistent_inventory, "required_executions");
             std::set<Id> seen;
             for (const auto& product : expected.products) {
                 const auto entry = products.find(product.id);
                 if (entry == products.end() || !seen.insert(product.id).second ||
                     entry->second->metadata().revision != product.revision ||
                     entry->second->metadata().source != product.source)
-                    return reject(issue, Error::inconsistent_inventory, "required_executions",
-                                  product.id);
+                    return reject(Error::inconsistent_inventory, "required_executions", product.id);
             }
         }
     }
@@ -369,14 +359,14 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
             return true;
         };
         if (it->role == Role::nominal) {
-            if (!add(c.protected_id)) return reject(issue, Error::invalid_options, "max_pairs");
+            if (!add(c.protected_id)) return reject(Error::invalid_options, "max_pairs");
         } else {
             for (const auto& [id, p] : work.changed)
-                if (!add(id)) return reject(issue, Error::invalid_options, "max_pairs");
+                if (!add(id)) return reject(Error::invalid_options, "max_pairs");
             auto& parent = inventory.at(it->parent);
             for (auto key : work.pairs)
                 if (parent.pairs.insert(key).second && ++planned > c.max_pairs)
-                    return reject(issue, Error::invalid_options, "max_pairs");
+                    return reject(Error::invalid_options, "max_pairs");
         }
     }
     for (const auto& s : c.scenarios) {
@@ -391,10 +381,10 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
             if (ledger) {
                 for (const auto& track : ledger->tracks())
                     if (!track.verified)
-                        return reject(issue, Error::invalid_inventory, "oem.raw", track.id);
+                        return reject(Error::invalid_inventory, "oem.raw", track.id);
             } else if (archived(a) || archived(b)) {
                 // No normalized track exists to authenticate the submitted decoded fields.
-                return reject(issue, Error::invalid_input, "oem.raw", archived(a) ? a->id : b->id);
+                return reject(Error::invalid_input, "oem.raw", archived(a) ? a->id : b->id);
             }
             const bool expired = a->expires <= c.cutoff || b->expires <= c.cutoff ||
                                  a->expires <= c.window.end || b->expires <= c.window.end;
@@ -409,8 +399,7 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
             data->pairs.push_back({&a, &b, ledger ? ledger->identity() : digest::Hash{}});
         }
     }
-    if (planned != data->duties.size())
-        return reject(issue, Error::inconsistent_inventory, "duties");
+    if (planned != data->duties.size()) return reject(Error::inconsistent_inventory, "duties");
     return PreparedStudy{std::move(data)};
 }
 } // namespace conjkit::study

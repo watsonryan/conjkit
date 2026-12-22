@@ -260,12 +260,13 @@ study::Product product(Files& files, const Field& path, const study::Campaign& c
     if (samples < 2 || end != s.samples.back().epoch) src["samples"].fail("invalid_support");
     s.stop = end;
     oem.segments.push_back(std::move(s));
-    study::PreparationIssue issue;
-    auto result = study::Product::from_oem(std::move(p), std::move(oem), &issue);
-    if (!result)
-        src.fail("invalid_product " + std::string(study::error_name(result.error())) +
+    auto result = study::Product::from_oem(std::move(p), std::move(oem));
+    if (!result) {
+        const auto& issue = result.error();
+        src.fail("invalid_product " + std::string(study::error_name(issue.reason)) +
                      " input=" + std::string(issue.input),
-                 result.error() == study::Error::unavailable_revision ? 3 : 2);
+                 issue == study::Error::unavailable_revision ? 3 : 2);
+    }
     return std::move(*result);
 }
 

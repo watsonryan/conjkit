@@ -352,10 +352,11 @@ void ephemerides() {
     CHECK(repeated && repeated->complete() && repeated->rows.size() == 1 &&
           repeated->rows.front().measurement() == row.measurement());
     c.offsets.clear();
-    study::PreparationIssue issue;
-    CHECK(study::prepare({c, {request}}, &issue) == std::unexpected(study::Error::invalid_input));
-    CHECK(issue.reason == study::Error::invalid_input && issue.input == "offsets" &&
-          issue.object == c.catalog.front()->id);
+    const auto rejected = study::prepare({c, {request}});
+    CHECK(rejected == std::unexpected(study::Error::invalid_input));
+    CHECK(!rejected && rejected.error().reason == study::Error::invalid_input &&
+          rejected.error().input == "offsets" && rejected.error().object == c.catalog.front()->id &&
+          !rejected.error().epoch);
 }
 
 /// @brief Opposing circular orbits, five-meter combined sphere and independent Cartesian errors.

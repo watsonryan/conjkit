@@ -20,7 +20,7 @@ namespace st = study;
 /// @param p Product replaced in place when the edited record is admissible.
 /// @param edit Change applied to a copy of the record.
 /// @return Nothing on success, or the factory's rejection with the product unchanged.
-template <class Edit> st::Result<void> amend(st::Product& p, Edit edit) {
+template <class Edit> st::Checked<void> amend(st::Product& p, Edit edit) {
     auto record = p.metadata();
     edit(record);
     auto next = p.rebind(std::move(record));
@@ -423,10 +423,12 @@ void bindings() {
             oem.header.creation_date = {day0, 3ms};
             oem.header.originator = "PROVIDER";
             p = st::Product::from_oem(p.metadata(), std::move(oem)).value();
-            st::PreparationIssue issue;
-            CHECK(st::prepare(test, &issue) == std::unexpected(st::Error::unavailable_revision));
-            CHECK(issue.reason == st::Error::unavailable_revision && issue.object == p->id &&
-                  issue.epoch == at(3) && issue.input == "oem.creation_date");
+            const auto rejected = st::prepare(test);
+            CHECK(rejected == std::unexpected(st::Error::unavailable_revision));
+            // The error names the product, its time and the field that contradicts the record.
+            CHECK(!rejected && rejected.error().reason == st::Error::unavailable_revision &&
+                  rejected.error().object == p->id && rejected.error().epoch == at(3) &&
+                  rejected.error().input == "oem.creation_date");
         } else if (i == 3 || i == 4) {
             test.methods[i == 3 ? 0 : 1].required = false;
             test.methods.erase(test.methods.begin() + (i == 3 ? 0 : 1));

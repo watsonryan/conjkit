@@ -20,7 +20,7 @@ namespace tr = trajectory;
 /// @param id A is the protected object. B crosses twice and C passes the shifted track once.
 /// @param shifted Use the supplied replacement for A with the maneuver already applied.
 /// @return Validated study input with its own revision and synthetic source identity.
-st::Result<st::Product> track(unsigned id, bool shifted = false) {
+st::Checked<st::Product> track(unsigned id, bool shifted = false) {
     tr::NativeProduct path;
     path.object_id = std::array{"A", "B", "C"}.at(id - 1);
     auto& arc = path.segments.emplace_back();
@@ -77,10 +77,10 @@ int main() {
     campaign.refinement = {1.e-7, 40, 8191};
     campaign.dependence = st::Dependence::independent;
     const st::Method entries{{methods::Method::ephemeris_pc_evaluate}, true, {.max_step_s = 1.e-5}};
-    st::PreparationIssue issue;
-    const auto plan = st::prepare({std::move(campaign), {entries}}, &issue);
+    const auto plan = st::prepare({std::move(campaign), {entries}});
     if (!plan) {
-        std::cerr << "Preparation failed at " << issue.input << '\n';
+        std::cerr << "Preparation failed at " << plan.error().input << " ("
+                  << st::error_name(plan.error().reason) << ")\n";
         return 2;
     }
     st::Workspace work;

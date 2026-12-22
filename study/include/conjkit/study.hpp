@@ -70,12 +70,28 @@ enum class Error {
 template <class T> using Result = std::expected<T, Error>;
 
 /// @brief First rejected input, independent of the lifetime of the submitted study.
+/// @details The error of a product factory and of prepare(). It compares equal to an Error
+/// exactly when that error is its reason, so a caller that needs only the class of the
+/// failure writes `result == std::unexpected(Error::invalid_input)`.
 struct PreparationIssue {
-    std::optional<Error> reason{};         ///< Same error as prepare(), empty on success.
+    Error reason{};                        ///< Contract that the input violates.
     std::string_view input{};              ///< Input field or group with static storage.
     std::optional<std::uint64_t> object{}; ///< Catalog key when a product is implicated.
     std::optional<Instant> epoch{};        ///< Relevant source time in TAI, when known.
+
+    /// @brief Compare the reason of an issue with an error.
+    /// @param issue Rejected input.
+    /// @param error Error to compare with the reason.
+    /// @return True if the issue was raised for that error.
+    [[nodiscard]] friend constexpr bool operator==(const PreparationIssue& issue,
+                                                   Error error) noexcept {
+        return issue.reason == error;
+    }
 };
+
+/// @brief Return convention of a product factory and of prepare().
+/// @tparam T Owning result type.
+template <class T> using Checked = std::expected<T, PreparationIssue>;
 
 /// @brief Study role of an immutable supplied product set.
 enum class Role {
@@ -161,26 +177,20 @@ class Product final {
     /// @brief Bind a UTC trajectory to its archive record.
     /// @param metadata Receipt, revision, source digest and uncertainty owners.
     /// @param oem Decoded OEM with original bytes when available.
-    /// @param[out] issue Optional first failure context, cleared on success.
-    /// @return Owned product or a source validation error.
-    [[nodiscard]] static Result<Product> from_oem(ProductMetadata metadata, io::Oem oem,
-                                                  PreparationIssue* issue = nullptr);
+    /// @return Owned product, or the first field that fails validation.
+    [[nodiscard]] static Checked<Product> from_oem(ProductMetadata metadata, io::Oem oem);
 
     /// @brief Bind an SI trajectory with TAI epochs to its archive record.
     /// @param metadata Receipt, revision, source digest and uncertainty owners.
     /// @param native Supplied states and covariances.
-    /// @param[out] issue Optional first failure context, cleared on success.
-    /// @return Owned product or a source validation error.
-    [[nodiscard]] static Result<Product> from_native(ProductMetadata metadata,
-                                                     trajectory::NativeProduct native,
-                                                     PreparationIssue* issue = nullptr);
+    /// @return Owned product, or the first field that fails validation.
+    [[nodiscard]] static Checked<Product> from_native(ProductMetadata metadata,
+                                                      trajectory::NativeProduct native);
 
     /// @brief Bind the same trajectory to an edited archive record through the same checks.
     /// @param metadata Complete replacement record, usually a copy of metadata() with a change.
-    /// @param[out] issue Optional first failure context, cleared on success.
-    /// @return A new product, or the validation error of the edited record.
-    [[nodiscard]] Result<Product> rebind(ProductMetadata metadata,
-                                         PreparationIssue* issue = nullptr) const;
+    /// @return A new product, or the first field of the edited record that fails validation.
+    [[nodiscard]] Checked<Product> rebind(ProductMetadata metadata) const;
 
     /// @return The archive record that the factory checked.
     [[nodiscard]] const ProductMetadata& metadata() const noexcept { return metadata_; }
@@ -331,14 +341,13 @@ class PreparedStudy {
     /// @brief Retain immutable preparation data.
     /// @param data Owning normalized inventory.
     explicit PreparedStudy(std::shared_ptr<const Data> data) : data_(std::move(data)) {}
-    friend Result<PreparedStudy> prepare(StudySpec, PreparationIssue*);
+    friend Checked<PreparedStudy> prepare(StudySpec);
     friend struct Executor;
 };
 /// @brief Resolve inputs without dispatching estimators or generating trajectories.
 /// @param spec Owning study specification.
-/// @param[out] issue Optional first failure context, cleared on success.
-/// @return Immutable preparation or a typed validation fault.
-[[nodiscard]] Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue = nullptr);
+/// @return Immutable preparation, or the first input that fails validation.
+[[nodiscard]] Checked<PreparedStudy> prepare(StudySpec spec);
 
 /// @brief A closed interval of guaranteed interior contact in integer TAI nanoseconds.
 struct VisitSupport {

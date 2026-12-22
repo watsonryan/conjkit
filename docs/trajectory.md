@@ -61,8 +61,8 @@ Pass [`MotionBounds`](../core/include/conjkit/motion.hpp) when the source
 has uniform error bounds. The screening API still accepts the same type
 as `schedule::ErrorBounds`.
 
-- For a [campaign](study.md), call `study::Product::from_native(metadata, path, &issue)`
-  or `study::Product::from_oem(metadata, message, &issue)`. Each product
+- For a [campaign](study.md), call `study::Product::from_native(metadata, path)`
+  or `study::Product::from_oem(metadata, message)`. Each product
   owns one source. Check the result before adding it to the catalog.
   A native creation time, if present, must agree with the archive.
   The [transfer example](../examples/trajectory_comparison/trajectory_comparison.cpp)
@@ -72,9 +72,11 @@ as `schedule::ErrorBounds`.
   it, call `product.rebind(edited)`, which runs the same checks and
   returns a new product.
   Preparation checks metadata again against the common cutoff.
-  The optional `study::PreparationIssue` identifies the field, reason
-  and, when available, object ID and TAI epoch. Use `study::error_name`
-  for a printable identifier.
+  A factory or `study::prepare` that rejects its input returns a
+  `study::PreparationIssue` as the error. It gives the reason, the field
+  and, when available, the object ID and TAI epoch. Compare it with a
+  `study::Error` to test the reason alone, and print the reason with
+  `study::error_name(issue.reason)`.
 - For [time tiles](orbital_fleet.md#stream-sparse-catalogs), set
   `tiles::Plan::native`. Native tracks follow OEM tracks in the roster.
   Use `inventory.overlay({}, replacements)` for a native revision.

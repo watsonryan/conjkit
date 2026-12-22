@@ -27,14 +27,14 @@ int study_command(std::span<const std::string> args) {
          args[2] == "--out")) {
         auto c = read(args[1]);
         if (!c) throw c.error();
-        st::PreparationIssue issue;
-        auto p = st::prepare(std::move(c->spec), &issue);
+        auto p = st::prepare(std::move(c->spec));
         if (!p) {
-            std::string message{st::error_name(p.error())};
+            const auto& issue = p.error();
+            std::string message{st::error_name(issue.reason)};
             message += " input=" + std::string(issue.input);
             if (issue.object) message += " object=" + std::to_string(*issue.object);
             if (issue.epoch) message += " tai_ns=" + std::to_string(issue.epoch->tai_ns);
-            fail(p.error() == st::Error::unavailable_revision ? 3 : 2, message);
+            fail(issue == st::Error::unavailable_revision ? 3 : 2, message);
         }
         if (args[0] == "validate") {
             std::cout << obj(manifest(*c, *p)) << '\n';
