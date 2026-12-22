@@ -6,30 +6,34 @@
 
 # conjkit
 
-Conjkit is a standalone C++23 library and command-line tool for satellite
-conjunction assessment. It reads CSV time series, Orbit Ephemeris Messages
-(OEMs), [Orbit Comprehensive Messages](docs/ocm.md) (OCMs) and Conjunction
-Data Messages (CDMs).
+Conjkit finds close approaches between satellites and estimates the
+collision probability of each one. It is a C++23 library with a
+command-line tool on top. It reads trajectories as CSV, OEM or
+[OCM](docs/ocm.md) files, and it reads Conjunction Data Messages (CDMs).
 
-Supply each trajectory with maneuvers already applied. Within each file,
-state epochs must increase strictly across all segments. Conjkit screens
-the interpolated paths over their shared interval.
+It does not propagate orbits. You give it trajectories that already include
+any maneuvers, and it works on the stretch of time they have in common.
 
-| Command | Use it to |
+This is research code, not an operational system. The
+[verification](#verification) section says what it has been checked against.
+
+| Command | What it does |
 | --- | --- |
-| [`inspect`, `closest`](docs/geometry_cli.md) | Check a trajectory or find the minimum separation without choosing a threshold. |
-| [`screen`](#screen-two-trajectories) | Find the time, miss distance and relative speed of each close approach. |
-| [`pc`](#compare-pc-methods) | Estimate local collision probability (Pc), contact over a time window or expected entries. |
-| [`cdm`, `history`](docs/messages.md) | Review a provider message or compare revisions of one encounter. |
-| [`catalog`](#screen-a-catalog) | Screen one object against a directory of trajectories. |
-| [`fleet`, `benchmark tracss`](#screen-all-pairs-and-compare-results) | Find local minima across a fleet and compare them with a CSieve reference file. |
-| [`compare-trajectories`](#compare-trajectories) | Identify conjunctions a proposed trajectory adds or removes. |
+| [`inspect`, `closest`](docs/geometry_cli.md) | Checks a trajectory, or finds the minimum separation of two without a threshold. |
+| [`screen`](#screen-two-trajectories) | Lists each close approach with its time, miss distance and relative speed. |
+| [`pc`](#compare-pc-methods) | Estimates the collision probability (Pc) of an approach, contact over a time window, or the expected number of entries. |
+| [`cdm`, `history`](docs/messages.md) | Reviews one CDM, or compares the revisions of one encounter. |
+| [`catalog`](#screen-a-catalog) | Screens one object against a directory of trajectories. |
+| [`fleet`, `benchmark tracss`](#screen-all-pairs-and-compare-results) | Screens every pair in a fleet and compares the result with a CSieve reference file. |
+| [`compare-trajectories`](#compare-trajectories) | Shows which conjunctions a proposed trajectory adds or removes. |
 
 ## Build and run
 
-Use CMake 3.23+, a C++23 toolchain with `std::expected` and IEEE binary64,
-system zlib headers and Python 3.9+ for tests. Run these commands from the
-repository root in a macOS or Linux shell.
+You need CMake 3.23 or newer, a C++23 compiler and zlib. The tests also
+need Python 3.9 or newer. CI builds on Ubuntu 24.04 with GCC 13, GCC 14 and
+Clang 18, and on macOS 15 with Apple Clang.
+
+From the repository root, in a macOS or Linux shell:
 
 ```sh
 cmake --preset cli -DCONJKIT_DEPENDENCIES=FETCH
@@ -38,12 +42,15 @@ export PATH="$PWD/build/presets/cli:$PATH"
 conjkit demo --open
 ```
 
-The demo opens a self-contained report. Omit `--open` on a server.
-Run `conjkit init tracks` for editable inputs. See the [operator guide](docs/operator.md)
-for time windows, reusable settings, parallel catalogs and offline reports.
+The last line runs a built-in example and opens its report in a browser.
+Leave off `--open` on a machine without one. `conjkit init tracks` writes
+example inputs you can edit. The [operator guide](docs/operator.md) covers
+time windows, saved settings, parallel catalog runs and offline reports.
 
-The first configuration downloads [pinned parser sources](cmake/dependencies/fetch.cmake).
-For an offline build, use [installed parsers](docs/study.md#build-the-optional-application).
+The first configure downloads the two parsers the tool uses, yaml-cpp and
+RapidJSON, at [pinned revisions](cmake/dependencies/fetch.cmake). To build
+without network access,
+[use installed copies](docs/study.md#build-the-optional-application).
 
 ### Screen two trajectories
 
@@ -52,11 +59,12 @@ conjkit screen examples/screen/A.csv examples/screen/B.csv \
   --screen-radius-m 100 --compute-pc never
 ```
 
-The objects pass **30 m apart at 5 s** with a relative speed of 100 m/s.
-The 100 m threshold applies to the distance between their centers. For your
-own data, see the [CSV columns, frames and covariance formats](docs/pair_screen.md).
-Use `--start` and `--stop` to request a window. Add `--require-full-coverage`
-to make a clipped window return exit code 4.
+The two example objects pass 30 m apart, 5 s after the start, at a relative
+speed of 100 m/s. The 100 m radius is a distance between centers.
+
+[Pair inputs](docs/pair_screen.md) describes the CSV columns, frames and
+covariance formats for your own data. `--start` and `--stop` limit the
+window.
 
 ### Compare Pc methods
 
@@ -66,20 +74,22 @@ conjkit pc examples/screen/A.oem examples/screen/B.oem \
   --independent --methods foster,elrod,disk,principal_circle
 ```
 
-The OEMs include 6×6 state covariance. With independent Gaussian errors and a 5 m
-combined radius, all four methods give **Pc ≈ 0.00169977** for this visit.
-Use local 2D Pc when relative motion is nearly straight and covariance
-changes negligibly during the encounter. A 3×3 position covariance also
-suffices for local Pc. Foster, Elrod and principal circle apply their own
-[CARA covariance rules](docs/pair_screen.md#choose-a-pc-method).
-Use `--covariance-policy strict` to disable clipping.
+The example OEMs carry 6×6 state covariance. With independent errors and a
+5 m combined radius, all four methods give Pc ≈ 0.00169977.
 
-[`--method auto`](docs/advanced_pc.md#local-selection) selects a local integral.
-`--methods all` adds projected Monte Carlo and the [expected number of inward
-crossings](docs/advanced_pc.md#expected-inward-entries) to the four integrals.
-The count can exceed one. It requires 6×6 covariance on both paths by default.
-For two 3×3 inputs, review the assumptions of `--ephemeris-model position-only`
-before selecting it.
+These four work in the encounter plane, so they assume the relative motion
+is close to a straight line and the covariance barely changes during the
+pass. A 3×3 position covariance is enough for them. Foster, Elrod and the
+principal circle
+[adjust a deficient covariance the way CARA does](docs/pair_screen.md#choose-a-pc-method),
+and `--covariance-policy strict` turns that off.
+
+[`--method auto`](docs/advanced_pc.md#local-selection) picks one of them.
+`--methods all` adds a Monte Carlo estimate in the plane and the
+[expected number of inward crossings](docs/advanced_pc.md#expected-inward-entries).
+That count can be greater than one, and by default it needs 6×6 covariance
+on both objects. With 3×3 covariance you have to ask for
+`--ephemeris-model position-only`, so read its assumptions first.
 
 ### Estimate contact over a time window
 
@@ -88,11 +98,15 @@ conjkit pc examples/screen/trials.yaml --method ensemble \
   --primary-radius-m 2 --secondary-radius-m 3 --explain
 ```
 
-One of these two example trajectory pairs makes contact. For a probability
-estimate, supply [jointly sampled paths or a joint trajectory error model](docs/advanced_pc.md#contact-over-a-time-window).
-Per-epoch covariance alone leaves the dependence between epochs unknown.
-The optional [C++ dynamics adapter](adapters/astro/README.md) generates paths
-in memory from orbit determination states using Astroforces and Astrointegrator.
+This reports how many sampled trajectory pairs touch at any time in the
+window. In the example, one of the two pairs does.
+
+For that fraction to be a probability, the paths must be
+[sampled jointly, or come with a joint error model](docs/advanced_pc.md#contact-over-a-time-window).
+A covariance at each epoch is not enough, because it says nothing about how
+the errors at different times are related. The optional
+[dynamics adapter](adapters/astro/README.md) generates sampled paths from
+orbit determination states with Astroforces and Astrointegrator.
 
 ### Screen a catalog
 
@@ -100,13 +114,14 @@ in memory from orbit determination states using Astroforces and Astrointegrator.
 conjkit catalog examples/screen/A.csv --against examples/screen/catalog --compute-pc never
 ```
 
-Keep the primary outside the catalog directory. For direct file inputs, `catalog`,
-`compare-trajectories` and local `pc` methods default to a 1,000 m screen. Set
-`--screen-radius-m` to change it.
+Keep the primary's file outside the catalog directory. When the inputs are
+files and `--screen-radius-m` is not given, `catalog`,
+`compare-trajectories` and the local `pc` methods screen at 1,000 m.
 
 ### Screen all pairs and compare results
 
-This synthetic example uses two OCMs and an analytic reference. It runs offline.
+This example is synthetic, with two OCMs and an analytic reference, and it
+runs offline.
 
 ```sh
 conjkit fleet examples/tracss/tracks --tracss --combined-radius-m 5 \
@@ -115,10 +130,11 @@ conjkit benchmark tracss --results fleet-run --reference examples/tracss/synthet
   --covariance-units m2 --out comparison --open
 ```
 
-Expect one match at 30 m with Pc ≈ 0.00169977. Both files are clipped
-to **8 seconds of shared coverage** within the requested week.
-[Fleet screening](docs/operator.md#screen-all-pairs) reports local minima.
-The [TraCSS guide](docs/tracss.md) covers the separate NOAA dataset.
+You should get one match at 30 m with Pc ≈ 0.00169977. The request covers a
+week, but the two files share only 8 seconds, and the report counts both as
+clipped. [Fleet screening](docs/operator.md#screen-all-pairs) reports local
+minima of the distance. The [TraCSS guide](docs/tracss.md) covers the
+separate NOAA dataset.
 
 ### Compare trajectories
 
@@ -127,22 +143,31 @@ conjkit compare-trajectories examples/screen/A.csv examples/screen/proposed.csv 
   --against examples/screen/catalog --screen-radius-m 100 --compute-pc never
 ```
 
-The proposed path is offset by 2 km, removing a 30 m approach to B and introducing one to C.
-Each comparison uses the time interval shared by both paths and the secondary.
-Conjkit checks that both primary ephemerides [identify the same spacecraft](docs/pair_screen.md#spacecraft-identity).
-If either path is a CSV, you make that determination.
+The proposed path is 2 km away from the original. That removes the 30 m
+approach to B and adds one to C. Each comparison covers the time that both
+versions of the primary and the other object share.
+
+For OEM and OCM files, Conjkit checks that the two versions
+[are the same spacecraft](docs/pair_screen.md#spacecraft-identity). It
+cannot do that for a CSV, so there you have to be sure yourself.
 
 ### Save and review results
 
-For `screen`, `pc`, `catalog` and `compare-trajectories`, use `--json` for
-standard output or `--out NEW_DIR` to save a report. Add `--html` for the
-offline viewer or `--open` to launch it. **Exit code 4 means required work
-is incomplete.** Inspect the retained results and coverage gaps before
-interpreting an empty event list.
+`screen`, `pc`, `catalog` and `compare-trajectories` print JSON with
+`--json` and save a report with `--out NEW_DIR`. `--html` adds the offline
+viewer and `--open` launches it.
+
+Exit code 4 means some of the requested work could not be done, for example
+a required Pc that could not be computed or a gap in a trajectory. The
+results that were computed are still written, together with the gaps. Check
+those before reading an empty event list as no conjunctions.
+`--require-full-coverage` makes a window that the trajectories only partly
+cover return 4 as well.
 
 ## Use the installed package
 
-Build the C++ libraries offline and install them in `stage/`.
+To use the C++ libraries from your own project, build and install them.
+This needs no network access.
 
 ```sh
 cmake --preset release
@@ -150,17 +175,17 @@ cmake --build --preset release --parallel 2
 cmake --install build/presets/release --prefix "$PWD/stage"
 ```
 
-Set `CMAKE_PREFIX_PATH` to the absolute path of `stage/` when configuring
-your project. To link the probability library to an existing target,
-follow the [quickstart](examples/quickstart/CMakeLists.txt).
+Point `CMAKE_PREFIX_PATH` at the absolute path of `stage/` when you
+configure your project. The
+[quickstart](examples/quickstart/CMakeLists.txt) is a complete example.
 
 ```cmake
 find_package(conjkit 0.4 CONFIG REQUIRED COMPONENTS probability)
 target_link_libraries(my_app PRIVATE conjkit::probability)
 ```
 
-The package installs one library per domain. Linking one brings in the
-libraries it depends on.
+There is one library per domain, and linking one pulls in the ones it
+depends on.
 
 | Target | Contents |
 | --- | --- |
@@ -176,38 +201,45 @@ libraries it depends on.
 
 ## Guides
 
-Start with the [guide overview](docs/index.md) for what each result means,
-what each method assumes and the shared conventions.
+The [guide overview](docs/index.md) is the place to start. It explains what
+each result means and what each method assumes.
 
-- [C++ examples](examples/README.md) for trajectories, Pc, Monte Carlo and catalog screening
-- [3D viewer and figures](examples/encounter_view/README.md) for Conjunction Data Messages (CDMs) and fleet reviews
-- [YAML studies](docs/study.md) for fixed encounter planes and synthetic campaigns using `validate`, `run`, `compare`, `assess`, `verify` and `render`
-- [Method inventory](docs/method_inventory.md) with callable C++ methods and external references (`conjkit methods --help`)
+- [C++ examples](examples/README.md): trajectories, Pc, Monte Carlo and catalog screening
+- [3D viewer and figures](examples/encounter_view/README.md): CDM and fleet reviews
+- [YAML studies](docs/study.md): fixed encounter planes and synthetic campaigns, with `validate`, `run`, `compare`, `assess`, `verify` and `render`
+- [Method inventory](docs/method_inventory.md): the callable C++ methods and their external references (`conjkit methods --help`)
 
 ## Verification
 
-After configuring the CLI, build the test targets and run the suite.
+After configuring as above, build everything and run the tests:
 
 ```sh
 cmake --build --preset cli --parallel 2
 ctest --preset cli
 ```
 
-At 10⁻¹² relative tolerance, forced Pc2D agrees with the [independent
-calculation](docs/coverage.md#planar-comparison) on 53/53 CDMs and 128/128
-synthetic cases. It [agrees with the archived NASA CARA workbook](docs/coverage.md#agreement-with-the-cara-workbook)
-on 53/53 values at 10⁻⁶ relative, the tolerance of CARA's own plane
-integral. The largest relative difference is 1.54 × 10⁻⁸. The separate
-[orbital selector](docs/coverage.md#orbital-comparison) agrees with the
-workbook on 53/53 selected values and 212/212 threshold decisions. See the
-[verification record](docs/verification.md) and [open issues](docs/roadmap.md).
+How the results compare with other calculations:
 
-## Cite and track changes
+- The plane integral (CARA's Pc2D) matches an
+  [independent calculation](docs/coverage.md#planar-comparison) to 10⁻¹²
+  relative on all 53 CDMs and all 128 synthetic cases.
+- It matches the
+  [archived NASA CARA workbook](docs/coverage.md#agreement-with-the-cara-workbook)
+  on all 53 values to 10⁻⁶ relative, which is the tolerance of CARA's own
+  plane integral. The largest relative difference is 1.54 × 10⁻⁸.
+- The separate [orbital selector](docs/coverage.md#orbital-comparison)
+  agrees with the workbook on all 53 selected values and all 212 threshold
+  decisions.
 
-Cite Conjkit with the metadata in [CITATION.cff](CITATION.cff). The
-[changelog](CHANGELOG.md) lists what changed in each release.
+The [verification record](docs/verification.md) has the details, and the
+[roadmap](docs/roadmap.md) lists what is still open.
+
+## Citing
+
+If you use Conjkit in published work, please cite it with
+[CITATION.cff](CITATION.cff). The [changelog](CHANGELOG.md) lists what
+changed in each release.
 
 ## License
 
-[BSD 2-Clause](LICENSE) · Copyright © 2026 Ryan Watson. Retain the copyright
-notice, conditions and disclaimer when redistributing. No warranty is provided.
+[BSD 2-Clause](LICENSE). Copyright © 2026 Ryan Watson.
