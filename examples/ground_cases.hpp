@@ -32,6 +32,7 @@ struct Case {
     bool ambiguous{};      ///< Supply an interval straddling the planning cut.
     bool adverse{};        ///< Move the primary onto object 3.
     bool corrected{};      ///< Supersede an earlier product at the cutoff.
+    bool unreadable{};     ///< Give the superseded message a unit that the parser rejects.
     bool duplicate{};      ///< Add a duplicated delivery.
     bool reorder{};        ///< Reverse message and variant order.
     bool refine{};         ///< Double the number of source intervals.
@@ -83,7 +84,6 @@ struct Case {
     manifest::Kind late_family{}; ///< Assert a future creation for this family.
     /// @brief Modify the synthetic archive before use.
     void (*amend)(manifest::Run&){};
-    manifest::Issue* issue{}; ///< Optional receipt and lineage diagnostics.
     /// @brief The synthetic CDM models position and velocity independently.
     multistep::VelocityCheck velocity_check{multistep::VelocityCheck::diagonal};
 };
@@ -242,7 +242,7 @@ inline void freeze(manifest::Run& run, const ground::Request& request) {
 /// @param bytes Public synthetic CDM template.
 /// @param c Independent input and outage controls.
 /// @return Owning replay or explicit execution failure.
-inline std::expected<ground::Result, ground::Error> run(const std::string& bytes, Case c = {}) {
+inline std::expected<ground::Result, ground::Failure> run(const std::string& bytes, Case c = {}) {
     if (((c.inactive || c.unrelated || c.wrong_role || c.crossed) && !c.emergency) ||
         (c.inactive && !c.corrected))
         return std::unexpected(ground::Error::history);
@@ -250,7 +250,8 @@ inline std::expected<ground::Result, ground::Error> run(const std::string& bytes
     const auto at = [&](std::int64_t offset) { return Instant{t + offset}; };
     const auto now = at(-1000000000);
     const auto source = message(bytes, c, c.high ? 5 : 250);
-    const auto prior = message(bytes, c, c.high ? 250 : 5);
+    auto prior = message(bytes, c, c.high ? 250 : 5);
+    if (c.unreadable) replace(prior, "7500 [m/s]", "7500 [knots]");
     const auto profile = ReportingProfile::near_earth_v17(Service::basic, Source::hac);
     const auto delivery = [&](std::uint64_t archive, std::uint32_t revision,
                               std::string_view contents, Instant received) {
@@ -340,7 +341,6 @@ inline std::expected<ground::Result, ground::Error> run(const std::string& bytes
     input.policy.integral = c.integral;
     input.policy.velocity_check = c.velocity_check;
     input.policy.enclosure_provenance = digest::sha256("independent radial tail and interior cube");
-    input.issue = c.issue;
     freeze(snapshot, input);
     if (c.amend) c.amend(snapshot);
     for (auto& x : snapshot.inputs) {

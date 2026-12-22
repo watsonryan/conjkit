@@ -4,14 +4,19 @@
  * @author Watson
  */
 #pragma once
+#include <conjkit/io/products.hpp>
 #include <conjkit/io/transport.hpp>
 #include <conjkit/analysis.hpp>
+#include <conjkit/assessment.hpp>
 #include <conjkit/audit.hpp>
 #include <conjkit/history.hpp>
+#include <conjkit/manifest.hpp>
 #include <conjkit/multistep.hpp>
 #include <conjkit/orbital_rescreen.hpp>
 #include <memory>
 #include <string_view>
+#include <utility>
+#include <variant>
 
 /// @brief Offline review of one CDM encounter within a larger bounded catalog.
 namespace conjkit::ground {
@@ -80,7 +85,6 @@ struct Request {
     io::OffsetTable table;              ///< Pinned UTC history.
     Policy policy;                      ///< Local numerical and review settings.
     std::size_t pairs_per_job;          ///< Positive worker partition width.
-    manifest::Issue* issue{};           ///< Optional output for a rejected input or its lineage.
 };
 /// @brief Independent observations, bounds, review state and timing rules.
 struct Review {
@@ -101,7 +105,7 @@ struct Review {
 };
 /// @brief Execution failure independent of scientific uncertainty or incomplete review.
 enum class Error {
-    revision,    ///< Inadmissible revision. Request::issue identifies the product.
+    revision,    ///< Inadmissible revision. The cause of the failure names the product.
     lineage,     ///< Missing or inconsistent execution, parent or trial evidence.
     clock,       ///< Calculation falls outside the cutoff-to-assessment interval.
     inventory,   ///< Invalid duties, manifest, source revision or limits.
@@ -141,6 +145,41 @@ enum class Error {
     }
     return "unknown";
 }
+
+/// @brief What the component of a stage reported, or nothing when the stage refused on its
+/// own check.
+using Cause =
+    std::variant<std::monostate, manifest::Issue, io::ParseError, rescreen::BoundedFailure,
+                 history::Error, multistep::Error, assessment::Error, audit::Error>;
+
+/// @brief A refused calculation: the stage that stopped and the component failure behind it.
+/// @details The error of prepare(), scope() and replay(). It converts from an Error for a
+/// stage that refuses on its own check, and compares equal to an Error exactly when that
+/// error is its reason.
+struct Failure {
+    Error reason{}; ///< Stage that stopped.
+    Cause cause{};  ///< Failure of the component that the stage called, if one failed.
+
+    /// @brief Describe a stage that stopped.
+    /// @param stage Stage that stopped.
+    /// @param component Failure of the component that the stage called, if one failed.
+    Failure(Error stage, Cause component = {}) : reason(stage), cause(std::move(component)) {}
+
+    /// @brief Compare the stage of a failure with an error.
+    /// @param failure Refused calculation.
+    /// @param error Error to compare with the stage.
+    /// @return True if that stage stopped.
+    [[nodiscard]] friend bool operator==(const Failure& failure, Error error) noexcept {
+        return failure.reason == error;
+    }
+};
+
+/// @brief Name the component failure behind a refused calculation.
+/// @param failure Error of prepare(), scope() or replay().
+/// @return Stable identifier of the component error, the message of a rejected CDM, or an
+/// empty string when the stage refused on its own check. Valid while the failure lives.
+[[nodiscard]] std::string_view cause_name(const Failure& failure) noexcept;
+
 /// @brief Snapshot bindings and logical byte counts for one successful preparation.
 struct PreparationStats {
     std::size_t binds{};          ///< Complete snapshot bindings.
@@ -168,12 +207,12 @@ class Prepared {
     /// @param index Owned snapshot metadata.
     explicit Prepared(std::shared_ptr<const Index> index) : index_(std::move(index)) {}
     std::shared_ptr<const Index> index_; ///< Shared immutable metadata without source spans.
-    friend std::expected<Prepared, Error> prepare(const Request& request);
+    friend std::expected<Prepared, Failure> prepare(const Request& request);
 };
 /// @brief Bind a single immutable snapshot for all evidence requests.
 /// @param request Selected receipts, full inventory, models and candidate obligations.
-/// @return Reusable, indexed domains or a typed failure.
-[[nodiscard]] std::expected<Prepared, Error> prepare(const Request& request);
+/// @return Reusable, indexed domains, or the stage that refused with its cause.
+[[nodiscard]] std::expected<Prepared, Failure> prepare(const Request& request);
 
 /// @brief The independent post-encounter review for one required secondary.
 struct Secondary {
@@ -201,12 +240,14 @@ struct Result {
 /// @param request Frozen study inputs.
 /// @param event Event ID for the requested pair.
 /// @param scenario Nominal or required alternative.
-/// @return Context for independent evidence or an input error. No numerical claim is made.
-[[nodiscard]] std::expected<evidence::Scope, Error>
+/// @return Context for independent evidence, or the stage that refused with its cause. No
+/// numerical claim is made.
+[[nodiscard]] std::expected<evidence::Scope, Failure>
 scope(const Request& request, std::uint64_t event, std::uint64_t scenario);
 /// @brief Execute a bounded catalog replay with one selected short encounter.
 /// @param request Frozen manifest, duties, policy, messages and normalized trajectory inputs.
 /// @param review Independent controls and recorded actions.
-/// @return Full evidence or an execution failure. No result authorizes a command.
-[[nodiscard]] std::expected<Result, Error> replay(const Request& request, const Review& review);
+/// @return Full evidence, or the stage that stopped with its cause. No result authorizes a
+/// command.
+[[nodiscard]] std::expected<Result, Failure> replay(const Request& request, const Review& review);
 } // namespace conjkit::ground

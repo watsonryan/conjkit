@@ -98,6 +98,13 @@ Commits before the tag carried the same version number. Compared with those:
   epoch with the size of the break and its allowance. It replaces
   `BoundaryIssue` and the `Request::issue` pointer, and compares equal to a
   `trajectory::Error` when that error is its reason.
+- `ground::prepare`, `scope` and `replay` return
+  `std::expected<T, ground::Failure>`. A failure gives the stage that
+  stopped as its `reason` and, as its `cause`, what the component of that
+  stage reported, including the `manifest::Issue` that the removed
+  `Request::issue` pointer used to receive. `cause_name()` names the cause.
+  A failure converts from a `ground::Error` and compares equal to one when
+  that error is its reason.
 - `--explain` chooses its advice from the kind of failure, set where the
   failure is raised, and no longer from words in the message. An invalid
   option value gets usage advice.
