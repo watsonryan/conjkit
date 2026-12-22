@@ -7,16 +7,16 @@ set(cdm "${PROJECT_SOURCE_DIR}/examples/synthetic.cdm")
 
 # Partitioned screening against the exhaustive full-history oracle.
 conjkit_test(conjkit.tiles.exact TARGET test_tiles SOURCE tiles.cpp
-             LINKS conjkit::screening ARGS --exact
+             LINKS conjkit::screening conjkit::io ARGS --exact
              LABELS review_regression scale.exact)
 conjkit_test(conjkit.tiles.shards TARGET test_tiles ARGS --shards
              LABELS review_regression scale.shards)
 foreach(name IN ITEMS transition sphere_checks)
   conjkit_test(conjkit.${name} SOURCE ${name}.cpp
-               LINKS conjkit::screening LABELS review_regression)
+               LINKS conjkit::screening conjkit::io LABELS review_regression)
 endforeach()
 conjkit_test(conjkit.trajectory_consumers SOURCE trajectory_consumers.cpp
-             LINKS conjkit::screening)
+             LINKS conjkit::screening conjkit::io)
 
 # Ground replay of one decoded message.
 conjkit_test(conjkit.grid SOURCE grid.cpp LINKS conjkit::study ARGS "${cdm}"

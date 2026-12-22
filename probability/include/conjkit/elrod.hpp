@@ -25,6 +25,10 @@ struct ElrodOptions {
         return order >= lowest_order && order <= highest_order && max_order <= highest_order &&
                paired_order() <= max_order && valid_policy(covariance_policy, minimum_variance_m2);
     }
+
+    /// @param other Settings from another request.
+    /// @return True when every setting matches exactly.
+    constexpr bool operator==(const ElrodOptions& other) const noexcept = default;
 };
 /// @brief Disk mass, original-axis moments and a miss-aligned Cholesky factor.
 struct ElrodEstimate {

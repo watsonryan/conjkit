@@ -13,6 +13,15 @@
 #include <numbers>
 
 namespace conjkit::pc {
+bool valid_floor(double floor) noexcept {
+    return std::isfinite(floor) && floor >= 0.;
+}
+
+bool valid_policy(CovariancePolicy policy, double floor) noexcept {
+    return (policy == CovariancePolicy::cara && valid_floor(floor)) ||
+           (policy == CovariancePolicy::strict && floor == 0.);
+}
+
 namespace {
 
 static_assert(std::numeric_limits<double>::is_iec559 && std::numeric_limits<double>::digits == 53);

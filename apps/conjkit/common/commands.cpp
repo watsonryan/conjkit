@@ -7,6 +7,7 @@
 #include "common/configuration.hpp"
 #include "publication.hpp"
 #include "resources.hpp"
+#include "revision.hpp"
 #include "screening/screen.hpp"
 #include <conjkit/methods.hpp>
 #include <iostream>

@@ -156,9 +156,14 @@ prevent a probability estimate.
   --screen-radius-m 100 --methods foster,elrod,disk
 ```
 
-`pc` screens once and projects the covariance once per eligible visit.
-Each local method receives the same plane and combined radius. The default
-order is `foster,elrod,disk,principal_circle`. With a [pair YAML](#save-a-configuration),
+`pc` screens once. Eligible local methods share an unadjusted encounter
+plane and combined radius. Disk and projected Monte Carlo require
+positive-definite source position covariances. Under the CARA policy, Foster, Elrod
+and principal circle can also project positive semidefinite inputs with
+exact zero pivots and zero corresponding residuals. Selecting one of those
+methods alongside disk or Monte Carlo leaves their requirements unchanged.
+The default order is `foster,elrod,disk,principal_circle`.
+With a [pair YAML](#save-a-configuration),
 the list replaces the single `pc_method` for this invocation. The YAML
 must allow Pc. See [method selection](advanced_pc.md) for `--method auto`,
 `--methods all`, Monte Carlo and integration over the covered window.
@@ -318,9 +323,40 @@ result on standard output.
   incomplete work, including no overlap. Invalid options or data return 2,
   missing files return 3 and output failures return 6.
 
-For native clients, link `conjkit::study` and call
-[`pair_screen::evaluate`](../study/include/conjkit/pair_screen.hpp) on a
-[two-track ledger](trajectory.md) with explicit motion bounds.
+## Screen a pair from C++
+
+Link `conjkit::study`. The [`Analysis` factories](../study/include/conjkit/pair_analysis.hpp)
+check settings before evaluating a [two-track ledger](trajectory.md) with
+explicit motion bounds. `geometry` needs only a screening sphere. Supply
+`BodyRadii` for physical contact and clearance. `single` returns a local
+probability in `Visit::pc`, and `comparison` fills `Visit::estimates` in the
+requested order. Both probability factories require the two physical radii
+and an explicit independence assertion.
+
+```cpp
+#include <conjkit/pair_analysis.hpp>
+#include <array>
+
+namespace ps = conjkit::pair_screen;
+
+std::expected<ps::Result, ps::Failure> compare(const conjkit::trajectory::Ledger& ledger) {
+    const conjkit::screen::Sphere sphere{100.};
+    const ps::BodyRadii radii{{2.}, {3.}};
+    const std::array methods{ps::Method::disk, ps::Method::foster};
+    const auto analysis = ps::Analysis::comparison(
+        sphere, radii, conjkit::encounter::Independent{}, methods);
+    if (!analysis) return std::unexpected(analysis.error());
+    return analysis->evaluate(ledger);
+}
+```
+
+Each radius must be positive and finite, and the screen must cover the
+combined radius. A comparison copies its nonempty list of distinct methods.
+Inspect `Result::complete` and the reason on each unavailable estimate.
+The [`Request` overload of `pair_screen::evaluate`](../study/include/conjkit/pair_screen.hpp)
+remains available for existing callers and for external plane estimators.
+Setting `prepare_plane` applies the same covariance requirements as disk to
+`Visit::plane`. Check `Visit::plane_reason` when it is absent.
 
 ## Convert SP3 or SPK
 

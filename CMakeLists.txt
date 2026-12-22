@@ -28,9 +28,8 @@ set(CONJKIT_CLANG_TIDY "" CACHE STRING
 option(CONJKIT_WARNINGS_AS_ERRORS "Treat compiler warnings in conjkit sources as errors" OFF)
 include(cmake/components.cmake)
 
-# Each directory builds one installed archive from its components and registers their
-# focused tests. The order here is free. cmake/check_domains.cmake decides which components
-# may depend on which.
+# Each directory assigns its components to installed archives and registers focused tests.
+# cmake/check_domains.cmake checks dependencies independently of registration order.
 add_subdirectory(core)
 add_subdirectory(assessment)
 conjkit_domain(core conjkit::types conjkit::reporting)

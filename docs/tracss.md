@@ -79,6 +79,27 @@ Review `fleet.json` for gaps and excluded files. The default maximum spacing
 between original state samples is 60 s. Set `--max-gap-s` on the fleet run
 only if the interpolation is valid over that interval.
 
+## Build a fleet tile in C++
+
+Use the [fleet search interface](operator.md#screen-all-pairs) with a
+positive `Request::tile_ns`. Each `Slice::source` is a zero-based roster
+index. Supply one more strictly increasing time edge than arcs, including
+the neighboring intervals needed at tile boundaries. Copy the original
+normalized arcs with their control bounds. Use a common inertial frame.
+
+Each roster entry represents a separate spacecraft by default. To screen
+alternate trajectories for one spacecraft, give all its entries the same
+explicit `Source::group` value. Zero is a valid group label. In box mode
+set `Request::volumes` and supply positive finite `Source::box_m` half
+widths in meters for each primary. Omit the box for a secondary-only
+object. The search derives an enclosing sphere from the half widths.
+An optional `Source::bound_m` can enlarge the sphere and cannot shrink it.
+
+`Search::make` reports invalid inputs before indexing. The single-threaded
+`search` function records the same failure in `Batch::error` and increments
+`Batch::unresolved`, even when `issue_limit` is zero. Track unavailable
+source intervals separately, as the CLI does in `fleet.json`.
+
 ## Match events
 
 The benchmark requires saved fleet results with absolute epochs and EME2000

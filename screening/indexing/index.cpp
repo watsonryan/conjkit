@@ -6,6 +6,7 @@
 #include <conjkit/index.hpp>
 #include <conjkit/errors.hpp>
 
+#include "screening/fleet/classify.hpp"
 #include "screening/refinement/relative_cubic.hpp"
 
 #include <algorithm>
@@ -140,36 +141,25 @@ void sweep(std::vector<Bounds>& boxes, std::span<const std::size_t> fallback, Vi
 
 /// @brief Classify selected rows with the same two-track kernel as the exhaustive inventory.
 struct Query {
-    const fleet::Plan& plan;             ///< Borrowed original catalog and grid.
-    Result result;                       ///< Accumulated rows and counts.
-    std::optional<fleet::Error> fault{}; ///< First failed pair. Later pairs are skipped.
-
+    const fleet::Plan& plan; ///< Borrowed original catalog and grid.
+    Result result;           ///< Accumulated rows and counts.
     /**
-     * @brief Evaluate one pair in original plan orientation, unless an earlier pair failed.
+     * @brief Evaluate one pair in original plan orientation.
      * @param i Primary offset.
      * @param j Secondary offset.
      * @param slab Original slab offset.
      */
     void test(std::size_t i, std::size_t j, std::size_t slab) {
-        if (fault) return;
         if (!plan.protected_id && j < i) std::swap(i, j);
-        std::array tracks{plan.tracks[i], plan.tracks[j]};
-        for (auto& t : tracks)
-            t.states = t.states.subspan(slab, 1);
-        fleet::Record row{};
-        auto page =
-            fleet::scan({plan.edges_s.subspan(slab, 2), tracks, plan.volume, {}}, 0, {&row, 1});
-        if (!page) {
-            fault = page.error();
-            return;
-        }
-        row.slab = slab;
+        const auto row =
+            fleet::detail::classify(plan.tracks[i], plan.tracks[j], slab,
+                                    plan.edges_s[slab + 1] - plan.edges_s[slab], plan.volume);
         auto& c = result.coverage;
         ++c.tested;
-        c.hits += page->hits;
-        c.faults += page->faults;
-        c.missing += page->missing;
-        c.unresolved += page->unresolved;
+        c.hits += row.status == fleet::Status::hit;
+        c.faults += row.status == fleet::Status::fault;
+        c.missing += row.status == fleet::Status::gap;
+        c.unresolved += row.status == fleet::Status::unresolved;
         if (row.status != fleet::Status::outside) result.candidates.push_back(row);
     }
 
@@ -221,7 +211,6 @@ std::expected<Result, fleet::Error> scan(const fleet::Plan& plan) {
         if (!safe || h > 0x1p20) h = 0;
         if (plan.protected_id) {
             q.primary(slab, focus, axes, h);
-            if (q.fault) return std::unexpected(*q.fault);
             continue;
         }
         boxes.clear();
@@ -234,7 +223,6 @@ std::expected<Result, fleet::Error> scan(const fleet::Plan& plan) {
                 fallback.push_back(i);
         }
         sweep(boxes, fallback, [&](std::size_t i, std::size_t j) { q.test(i, j, slab); });
-        if (q.fault) return std::unexpected(*q.fault);
     }
     counts.pruned = counts.total - counts.tested;
     counts.outside = counts.total - q.result.candidates.size();

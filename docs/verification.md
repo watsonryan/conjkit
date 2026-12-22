@@ -40,7 +40,17 @@ The [CI workflow](../.github/workflows/ci.yml) gives the compiler flags
 and exact test commands for Linux, macOS, sanitizers and the restricted
 build. Use a fresh build directory per configuration. Match the compiler,
 standard library, exception and RTTI settings across library and consumer.
-Keep strict floating-point arithmetic when compiling inline validators.
+
+Compile code that includes Conjkit headers with strict floating-point
+arithmetic. Use `-fno-fast-math -ffp-contract=off` with GCC or Clang and
+`/fp:strict` with MSVC. The installed targets leave these flags to the
+consumer. The `constexpr` probability and distance factories in
+`<conjkit/units.hpp>` reject nonfinite inputs at the call site, so this
+header diagnoses fast-math and finite-only compiler modes. The covariance
+checks `pc::valid_floor` and `pc::valid_policy` run in the compiled
+`conjkit::probability` library. The [installed consumer](../tests/consumer/fp.cmake)
+checks that a translation unit compiled with fast math cannot replace these
+checks with versions that accept infinity or NaN.
 
 | CMake option | Effect |
 | --- | --- |
@@ -109,6 +119,14 @@ ctest --test-dir build/cli-only
 
 CI repeats this build from a copy of the repository that holds no library
 source directory.
+
+To check public headers individually, configure `tests/consumer` with
+`-DCMAKE_PREFIX_PATH="$PWD/stage" -DCHECK_PUBLIC_HEADERS=ON` after installation.
+The consumer build compiles a translation unit for every installed header.
+The host jobs also run the [screening benchmark](performance.md#screening-and-verification)
+and check its results without imposing a timing threshold. On Linux the CLI
+runs under AddressSanitizer and UndefinedBehaviorSanitizer. A separate
+ThreadSanitizer job exercises parallel fleet searches and shared study execution.
 
 The optional [viewer tests](../examples/encounter_view/README.md)
 use the installed tools and saved studies. To reproduce the original 44 host cases,

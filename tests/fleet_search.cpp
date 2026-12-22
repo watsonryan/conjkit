@@ -7,6 +7,7 @@
 #include <conjkit/fleet_minima.hpp>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <vector>
 
 namespace {
@@ -87,12 +88,14 @@ void repeated() {
     }
 
     // Two callers sharing one index reach the same merged result as the single call.
-    const fm::Search index(request, roster, parts, tile);
+    const auto index = fm::Search::make(request, roster, parts, tile);
+    CHECK(index);
+    if (!index) return;
     std::vector<fm::Batch> shares(2);
-    for (std::size_t i = 0; i < index.size(); ++i)
-        index.query(i, shares[i % 2]);
+    for (std::size_t i = 0; i < index->size(); ++i)
+        index->query(i, shares[i % 2]);
     const auto merged = fm::merge(std::move(shares), request.issue_limit);
-    CHECK(index.size() == 2 && merged.events.size() == 3 && merged.refined == batch.refined);
+    CHECK(index->size() == 2 && merged.events.size() == 3 && merged.refined == batch.refined);
     for (std::size_t i = 0; i < 3 && merged.events.size() == 3; ++i)
         CHECK(merged.events[i].tca == batch.events[i].tca);
 
@@ -101,6 +104,161 @@ void repeated() {
                           fm::Source{"A2", "b.csv", 3., {}, 0., 0}};
     CHECK(fm::search(request, same, parts, tile).events.empty());
     CHECK(fm::search(request, roster, parts, tile + 1).events.empty());
+}
+
+/// @brief Omitted group labels and missing or undersized bounds must preserve the 30 m pass.
+void defaults() {
+    const auto parts =
+        slices(tracks([](double t) { return 100. * (t - 5); }, [](double) { return 100.; }));
+    std::array roster{fm::Source{.id = "A", .file = "a.csv"},
+                      fm::Source{.id = "B", .file = "b.csv"}};
+    fm::Request request{};
+    request.pair.sphere.radius_m = 100.;
+    const auto tile = fm::tile_of(at(0), request.tile_ns);
+    const auto one_pass = [&] {
+        const auto result = fm::search(request, roster, parts, tile);
+        return result.events.size() == 1 && result.events[0].tca == at(5) &&
+               result.events[0].miss_m == 30. && result.unresolved == 0;
+    };
+    CHECK(one_pass());
+    roster[0].group = 0;
+    roster[1].group = 1;
+    CHECK(one_pass());
+    request.volumes = true;
+    roster[0].box_m = Vec3{50., 50., 50.};
+    CHECK(one_pass());
+    roster[0].bound_m = 1.;
+    CHECK(one_pass());
+}
+
+/// @brief Reject malformed inputs before the spatial index can treat them as a clean tile.
+void invalid_inputs() {
+    auto parts =
+        slices(tracks([](double t) { return 100. * (t - 5); }, [](double) { return 100.; }));
+    std::array roster{fm::Source{.id = "A", .file = "a.csv"},
+                      fm::Source{.id = "B", .file = "b.csv"}};
+    fm::Request request{};
+    request.pair.sphere.radius_m = 100.;
+    const auto tile = fm::tile_of(at(0), request.tile_ns);
+    for (int width : {0, -1}) {
+        request.tile_ns = width;
+        const auto index = fm::Search::make(request, roster, parts, tile);
+        CHECK(!index && index.error() == fm::Error::invalid_tile_width);
+        const auto result = fm::search(request, roster, {}, tile);
+        CHECK(result.unresolved == 1 && result.error == fm::Error::invalid_tile_width);
+    }
+    request.tile_ns = fm::Request{}.tile_ns;
+    request.issue_limit = 0;
+    const auto refused = [&](fm::Error expected) {
+        const auto result = fm::search(request, roster, parts, tile);
+        return result.unresolved == 1 && result.error == expected && result.events.empty();
+    };
+    {
+        const auto index = fm::Search::make(request, roster, parts, tile);
+        CHECK(index);
+        if (!index) return;
+        std::vector<fm::Batch> batches(2);
+        index->query(index->size(), batches.back());
+        const auto result = fm::merge(std::move(batches), request.issue_limit);
+        CHECK(result.error == fm::Error::invalid_index && result.unresolved == 1);
+    }
+    parts[0].edges.push_back(at(11));
+    CHECK(refused(fm::Error::invalid_slice));
+    parts[0].edges.pop_back();
+    parts[0].edges[1] = at(0);
+    CHECK(refused(fm::Error::invalid_slice));
+    parts[0].edges[1] = at(11);
+    CHECK(refused(fm::Error::invalid_slice));
+    parts[0].edges[1] = at(10);
+    parts[0].arcs[0].frame = ReferenceFrame::eme2000;
+    CHECK(refused(fm::Error::invalid_slice));
+    parts[0].arcs[0].frame = ReferenceFrame::gcrf;
+    request.pair.sphere.radius_m = -1.;
+    CHECK(refused(fm::Error::invalid_request));
+    request.pair.sphere.radius_m = 100.;
+    request.pair.primary = HardBodyRadius{101.};
+    CHECK(refused(fm::Error::invalid_request));
+    request.pair.primary.reset();
+    roster[0].radius_m = -1.;
+    CHECK(refused(fm::Error::invalid_source));
+    roster[0].radius_m.reset();
+    request.volumes = true;
+    CHECK(refused(fm::Error::invalid_volume));
+    roster[0].box_m = Vec3{50., 0., 50.};
+    CHECK(refused(fm::Error::invalid_volume));
+    roster[0].box_m = Vec3{50., std::numeric_limits<double>::infinity(), 50.};
+    CHECK(refused(fm::Error::invalid_volume));
+    request.volumes = false;
+    parts[0].source = roster.size();
+    CHECK(refused(fm::Error::invalid_source));
+    parts[0].source = 0;
+    parts[0].arcs[0].control_m[1][0] = std::numeric_limits<double>::quiet_NaN();
+    CHECK(refused(fm::Error::invalid_slice));
+    parts[0].arcs.clear();
+    CHECK(refused(fm::Error::invalid_slice));
+}
+
+/// @brief A spatially disjoint pair must still reject a screen narrower than physical contact.
+void contact_radii() {
+    const auto parts =
+        slices(tracks([](double t) { return 100. * (t - 5); }, [](double) { return 100.; }));
+    std::array roster{fm::Source{"A", "a.csv", 4.}, fm::Source{"B", "b.csv", 3.}};
+    fm::Request request{};
+    request.pair.sphere.radius_m = 6.;
+    const auto tile = fm::tile_of(at(0), request.tile_ns);
+    const auto rejects = [&](fm::Error expected) {
+        const auto result = fm::search(request, roster, parts, tile);
+        return result.error == expected && result.unresolved == 1 && result.refined == 0;
+    };
+    CHECK(rejects(fm::Error::invalid_request));
+    roster[0].radius_m = 3.;
+    CHECK(fm::Search::make(request, roster, parts, tile));
+
+    // The earlier file uses the primary default and the later file uses the secondary default.
+    request.pair.primary = HardBodyRadius{4.};
+    request.pair.secondary = HardBodyRadius{2.};
+    roster[0].radius_m.reset();
+    CHECK(rejects(fm::Error::invalid_request));
+    roster[0].radius_m = 3.;
+    roster[1].radius_m.reset();
+    CHECK(fm::Search::make(request, roster, parts, tile));
+    request.pair.secondary = HardBodyRadius{4.};
+    CHECK(rejects(fm::Error::invalid_request));
+    roster[1].radius_m = 3.;
+    CHECK(fm::Search::make(request, roster, parts, tile)); // Both 4 m defaults are overridden.
+
+    // Each screening direction must clear the smallest half width, even with a larger bound.
+    request.volumes = true;
+    roster[0].box_m = Vec3{6., 7., 5.};
+    CHECK(rejects(fm::Error::invalid_volume));
+    roster[0].box_m = Vec3{6., 7., 6.};
+    CHECK(fm::Search::make(request, roster, parts, tile));
+    roster[1].box_m = Vec3{6., 5., 7.};
+    CHECK(rejects(fm::Error::invalid_volume));
+    roster[0].group = roster[1].group = 0;
+    CHECK(fm::Search::make(request, roster, parts, tile));
+
+    // Two alternatives share the largest radius. The next distinct group still matters.
+    request.volumes = false;
+    std::array alternatives{fm::Source{"X", "x", 2.}, fm::Source{"A", "a", 4., {}, 0., 9},
+                            fm::Source{"A", "a2", 4., {}, 0., 9}};
+    CHECK(fm::Search::make(request, alternatives, {}, tile));
+    alternatives[0].radius_m = 3.;
+    CHECK(!fm::Search::make(request, alternatives, {}, tile));
+
+    // Only the final alternative has a box. It must still clear the next largest group.
+    request.volumes = true;
+    alternatives[2].box_m = Vec3{6., 6., 6.};
+    CHECK(!fm::Search::make(request, alternatives, {}, tile));
+    alternatives[2].box_m = Vec3{7., 7., 7.};
+    CHECK(fm::Search::make(request, alternatives, {}, tile));
+
+    request.volumes = false;
+    request.pair.sphere.radius_m = 100.;
+    roster[0].group.reset();
+    roster[1].radius_m.reset();
+    const auto valid = fm::search(request, roster, parts, tile);
+    CHECK(valid.events.size() == 1 && valid.events.front().combined_radius_m == 7.);
 }
 
 /// @brief Apply each object's own box and keep unresolved overlaps as a bounded sample.
@@ -141,6 +299,9 @@ void volumes() {
 /// @return Nonzero on any failure.
 int main() {
     repeated();
+    defaults();
+    invalid_inputs();
+    contact_radii();
     volumes();
     return finish();
 }

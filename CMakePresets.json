@@ -121,8 +121,8 @@
       "configurePreset": "tidy",
       "targets": [
         "conjkit_digest", "conjkit_encounter", "conjkit_reporting", "conjkit_trajectory",
-        "conjkit_probability", "conjkit_io", "conjkit_assessment", "conjkit_screening",
-        "conjkit_study"
+        "conjkit_probability", "conjkit_decoders", "conjkit_io", "conjkit_provenance",
+        "conjkit_assessment", "conjkit_geometry", "conjkit_screening", "conjkit_study"
       ]
     },
     { "name": "coverage", "inherits": "base", "configurePreset": "coverage", "configuration": "RelWithDebInfo" },

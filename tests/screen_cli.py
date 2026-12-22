@@ -129,6 +129,25 @@ def check(cli, tmp):
     thin.write_text(thin.read_text().replace(",50,0,0,0,0,50", ",50,0.01,0,0,0,50"))
     invalid = invoke(*args, "--pc-method", "foster", code=4)
     assert invalid["visits"][0]["pc_reason"] == "invalid_covariance"
+    # Removing primary Z variance leaves a nonsingular XY projection. The source
+    # checks for disk and Monte Carlo must survive changes in the method list.
+    thin.write_text("t_s,xx_m2,xy_m2,xz_m2,yy_m2,yz_m2,zz_m2\n"
+                    "0,36,0,0,36,0,0\n10,36,0,0,36,0,0\n")
+    for names in ("disk", "mc", "disk,foster", "foster,disk", "foster,mc", "mc,disk,foster"):
+        options = [a, b, *settings, "--primary-covariance", thin, "--secondary-covariance", cb]
+        comparison = subprocess.run(
+            [cli, "pc", *map(str, options), "--methods", names, "--json"],
+            text=True, capture_output=True, cwd=tmp)
+        assert comparison.returncode == 4, (names, comparison.returncode, comparison.stderr)
+        report = json.loads(comparison.stdout)
+        for estimate in report["visits"][0]["estimates"]:
+            if estimate["method"] == "conjkit.pc.disk":
+                assert estimate["pc"] is None and estimate["reason"] == "invalid_covariance"
+            else:
+                assert math.isclose(estimate["pc"], expected, rel_tol=1e-12)
+        if "mc" in names:
+            sample = report["analysis"]["local"][0]["monte_carlo"]
+            assert sample["fraction"] is None and sample["reason"] == "invalid_covariance"
     # A separate six-state series on a different grid, with SI variances in the lower triangle.
     full = tmp / "full.csv"
     header = [f"c{i}{j}" for i in range(1, 7) for j in range(1, i+1)]

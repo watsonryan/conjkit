@@ -52,14 +52,14 @@ if(NOT DEFINED EXPECT_FLIGHT)
   endif()
 endif()
 foreach(component IN ITEMS
-    digest encounter trajectory probability io assessment screening study)
+    digest encounter trajectory probability io assessment screening study geometry decoders provenance)
   if(EXPECT_FLIGHT AND TARGET conjkit::${component})
     message(FATAL_ERROR "Unexpected ground library ${component} in reporting installation")
   elseif(NOT EXPECT_FLIGHT AND NOT TARGET conjkit::${component})
     message(FATAL_ERROR "Missing installed ground library ${component}")
   endif()
 endforeach()
-# The installed surface is these eight archives with types, reporting and core, and no more.
+# Private components must stay private.
 foreach(component IN ITEMS
     analysis audit bfmc catalog cdm_multistep conditional credibility diagnostics elrod
     ephemeris ephemeris_pc evidence fleet foster ground hall history index manifest methods
@@ -72,7 +72,17 @@ foreach(component IN ITEMS
 endforeach()
 
 if(NOT EXPECT_FLIGHT)
-  find_package(conjkit CONFIG REQUIRED COMPONENTS probability screening trajectory study io)
+  include(fp.cmake)
+  find_package(conjkit CONFIG REQUIRED COMPONENTS probability screening trajectory study io
+               geometry decoders provenance)
+  # These programs link from installed public headers with only their named dependencies.
+  add_executable(installed_geometry ../shards.cpp)
+  target_link_libraries(installed_geometry PRIVATE conjkit::geometry)
+  add_test(NAME installed.geometry COMMAND installed_geometry)
+  add_executable(installed_provenance ../manifest.cpp)
+  target_link_libraries(installed_provenance PRIVATE conjkit::provenance)
+  add_test(NAME installed.provenance COMMAND installed_provenance)
+
   set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
   add_subdirectory(../../examples public_examples)
   add_executable(installed_study ../study.cpp)
@@ -98,7 +108,30 @@ if(NOT EXPECT_FLIGHT)
   add_test(NAME installed.conditional COMMAND installed_conditional)
 
   add_executable(installed_readers ../readers.cpp)
-  target_link_libraries(installed_readers PRIVATE conjkit::io)
+  target_link_libraries(installed_readers PRIVATE conjkit::decoders)
   add_test(NAME installed.readers COMMAND installed_readers
            "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tracss/tracks/001.ocm")
+endif()
+
+# A separate translation unit per installed header catches missing includes and order dependencies.
+option(CHECK_PUBLIC_HEADERS "Compile every installed library header in isolation" OFF)
+if(CHECK_PUBLIC_HEADERS)
+  get_target_property(roots conjkit::types HEADER_DIRS)
+  foreach(root IN LISTS roots)
+    if(IS_DIRECTORY "${root}/conjkit")
+      file(GLOB_RECURSE headers RELATIVE "${root}" "${root}/conjkit/*.hpp")
+      break()
+    endif()
+  endforeach()
+  if(NOT headers)
+    message(FATAL_ERROR "No installed Conjkit headers found")
+  endif()
+  add_library(installed_headers OBJECT)
+  target_link_libraries(installed_headers PRIVATE conjkit::types)
+  foreach(header IN LISTS headers)
+    string(MAKE_C_IDENTIFIER "${header}" unit)
+    set(path "${CMAKE_CURRENT_BINARY_DIR}/headers/${unit}.cpp")
+    file(GENERATE OUTPUT "${path}" CONTENT "#include <${header}>\n")
+    target_sources(installed_headers PRIVATE "${path}")
+  endforeach()
 endif()

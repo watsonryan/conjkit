@@ -5,6 +5,7 @@
  * @author Watson
  */
 #include "reporting/check.hpp"
+#include <conjkit/pair_analysis.hpp>
 #include <conjkit/pair_screen.hpp>
 #include <conjkit/trajectory_mc.hpp>
 #include <cfenv>
@@ -37,6 +38,7 @@ struct Setup {
     bool invalid{};                   ///< Corrupt the velocity block of the secondary's covariance.
     std::array<int, 2> first{0, 10};  ///< Primary covariance epochs in seconds.
     std::array<int, 2> second{0, 10}; ///< Secondary covariance epochs in seconds.
+    bool deterministic_z{}; ///< Zero variance along the relative velocity axis on the primary.
 };
 
 /// @brief Build two tracks with relative position (miss, 0, speed(t - center)) in meters.
@@ -62,6 +64,7 @@ tr::Ledger tracks(double miss, Setup setup = {}) {
             Covariance6 cov{};
             for (unsigned k = 0; k < 3; ++k)
                 cov[k][k] = 7.5 + t;
+            if (setup.deterministic_z && !second) cov[2][2] = 0.;
             if (setup.invalid && second) cov[5][5] = -1.;
             arc.covariances.push_back({at(t), arc.frame, cov});
         }
@@ -81,6 +84,38 @@ void bracket(const std::optional<TcaWindow>& time, double expected) {
     const auto lo = time->earliest().tai_ns - at(0).tai_ns;
     const auto hi = time->latest().tai_ns - at(0).tai_ns;
     CHECK(lo <= expected * 1.e9 && expected * 1.e9 <= hi && hi - lo <= 2001);
+}
+
+/// @brief Check request construction before evaluation and exercise each intent.
+/// @param ledger Analytic encounter with a 30 m miss.
+void checked_analysis(const tr::Ledger& ledger) {
+    using ps::Analysis;
+    using enum ps::Method;
+    constexpr ps::BodyRadii radii{{2.}, {3.}};
+    constexpr encounter::Independent independent{};
+    const auto geometry = Analysis::geometry({80.}).value().evaluate(ledger).value();
+    CHECK(geometry.decision == ps::Decision::inside && !geometry.contact);
+    CHECK(geometry.visits.at(0).pc_reason == ps::Reason::not_requested);
+    const auto physical = Analysis::geometry({80.}, radii).value().evaluate(ledger).value();
+    CHECK(physical.contact == ps::Decision::outside && physical.visits.at(0).clearance_m == 25.);
+    const auto single = Analysis::single({80.}, radii, independent, disk).value();
+    const auto visit = single.evaluate(ledger).value().visits.at(0);
+    CHECK(visit.estimates.empty() && visit.pc &&
+          std::abs(visit.pc->value / displaced_pc - 1.) < 1.e-12);
+    const auto comparison =
+        Analysis::comparison({80.}, radii, independent, std::array{foster, disk}).value();
+    const auto compared = comparison.evaluate(ledger).value().visits.at(0);
+    CHECK(!compared.pc && compared.estimates.size() == 2 &&
+          compared.estimates[0].method == foster && compared.estimates[0].pc &&
+          compared.estimates[1].method == disk && compared.estimates[1].pc == visit.pc);
+
+    const auto invalid_radius = Analysis::geometry({0.});
+    CHECK(!invalid_radius && invalid_radius.error() == ps::Error::invalid_radius);
+    CHECK(!Analysis::geometry({80.}, ps::BodyRadii{{-1.}, {6.}}));
+    CHECK(!Analysis::single({4.}, radii, independent, disk));
+    CHECK(!Analysis::single({80.}, radii, independent, disk, {.minimum_speed_mps = 0.}));
+    CHECK(!Analysis::comparison({80.}, radii, independent, {}));
+    CHECK(!Analysis::comparison({80.}, radii, independent, std::array{foster, foster}));
 }
 
 /// @brief Retain every method in caller order, including visits without usable covariance or TCA.
@@ -111,6 +146,24 @@ void compare(const tr::Ledger& ledger, ps::Request request) {
     check_rows(ledger, {});
     check_rows(tracks(30., {.invalid = true}), pair_screen::Reason::invalid_covariance);
     check_rows(tracks(30., {.speed = 0.}), pair_screen::Reason::unresolved_tca);
+    // The primary's null direction disappears on projection. A CARA method may use
+    // the resulting plane, but its presence cannot relax disk or external sampling.
+    const auto singular = tracks(30., {.deterministic_z = true});
+    auto mixed = request;
+    mixed.prepare_plane = true;
+    const auto visit = ps::evaluate(singular, mixed).value().visits.at(0);
+    CHECK(!visit.plane && visit.plane_reason == ps::Reason::invalid_covariance);
+    CHECK(visit.estimates.size() == 4);
+    for (const auto& row : visit.estimates) {
+        if (row.method == disk)
+            CHECK(!row.pc && row.reason == ps::Reason::invalid_covariance);
+        else
+            CHECK(row.pc && std::abs(row.pc->value / displaced_pc - 1.) < 1.e-12);
+    }
+    mixed.covariance_policy = pc::CovariancePolicy::strict;
+    const auto strict = ps::evaluate(singular, mixed).value().visits.at(0);
+    for (const auto& row : strict.estimates)
+        CHECK(!row.pc && row.reason == ps::Reason::invalid_covariance);
     request.secondary.reset();
     check_rows(ledger, pair_screen::Reason::missing_radius);
     request.methods = {disk, elrod, disk};
@@ -207,6 +260,7 @@ int main() {
         return ps::evaluate(ledger, request).value();
     };
     const auto displaced = tracks(30.);
+    checked_analysis(displaced);
     compare(displaced, request);
     const auto hit = run(displaced);
     CHECK(hit.complete && hit.decision == ps::Decision::inside &&

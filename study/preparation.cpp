@@ -7,6 +7,7 @@
 #include <conjkit/errors.hpp>
 #include "prepared.hpp"
 #include "operations.hpp"
+#include "probability/inertial_encounter.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -227,7 +228,15 @@ Checked<PreparedStudy> prepare(StudySpec spec) {
             return reject(Error::invalid_input, "plane");
         return PreparedStudy{std::move(data)};
     }
-    if (detail::specialized(data->spec)) return PreparedStudy{std::move(data)};
+    if (detail::specialized(data->spec)) {
+        const auto* local = std::get_if<LocalEncounter>(&data->spec.source);
+        if (local && data->spec.operation == Operation::compare) {
+            const auto input = multistep::detail::inertial_encounter(local->study);
+            if (!input) return reject(Error::invalid_input, "local_encounter");
+            data->hall_input = std::make_unique<const hall::Encounter>(*input);
+        }
+        return PreparedStudy{std::move(data)};
+    }
     auto& c = std::get<Campaign>(data->spec.source);
     if (c.catalog.size() < 2 || c.scenarios.empty() || c.window.begin >= c.window.end ||
         c.window.max_spacing.count() <= 0 || !c.window.max_intervals ||

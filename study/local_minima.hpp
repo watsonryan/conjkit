@@ -207,11 +207,11 @@ inline Reason local_pc(const Request& request, const std::array<encounter::Objec
         bodies[0], bodies[1], encounter::Independent{},
         {request.minimum_speed_mps, request.refinement.tolerance_s, accepts_semidefinite(request)});
     if (!projection) return reason(projection.error());
-    Visit visit;
-    const auto why = integrate(projection->plane,
-                               request.primary->meters + request.secondary->meters, request, visit);
-    if (visit.pc) event.pc = visit.pc->value;
-    event.covariance_audit = visit.covariance;
+    std::optional<CollisionProbability> value;
+    const HardBodyRadius combined{request.primary->meters + request.secondary->meters};
+    const auto why = integrate(projection->plane, combined, *request.method,
+                               request.covariance_policy, value, event.covariance_audit);
+    if (value) event.pc = value->value;
     return why;
 }
 
@@ -294,8 +294,7 @@ inline FleetResult fleet_minima(std::span<const Instant> edges, minima::Arcs a, 
                                 const Request& request, std::optional<std::size_t> owned = {}) {
     FleetResult result;
     if ((owned && *owned >= a.size()) || edges.size() < 2 || edges.size() != a.size() + 1 ||
-        a.size() != b.size() || !(request.sphere.radius_m > 0.) ||
-        !std::isfinite(request.sphere.radius_m) ||
+        a.size() != b.size() || !valid_radii(request) ||
         (request.method && registered(*request.method) == methods::Method::unknown) ||
         !request.methods.empty()) {
         result.gaps.push_back({edges.empty() ? Instant{} : edges.front(),

@@ -10,7 +10,7 @@
 It retains every pair's history, including exclusions, visits and gaps.
 For sparse output, use [tiles](#stream-sparse-catalogs).
 
-Link `conjkit::screening` and include `<conjkit/orbital_fleet.hpp>`.
+Link `conjkit::geometry` and include `<conjkit/orbital_fleet.hpp>`.
 
 ## Prepare one immutable query
 
@@ -107,7 +107,7 @@ extrema within a single connected visit.
 
 ## Stream sparse catalogs
 
-Include `<conjkit/tiles.hpp>` for sources with independent state and
+Link `conjkit::screening` and include `<conjkit/tiles.hpp>` for sources with independent state and
 covariance knots. Supply TAI reporting edges and one sweep per bin.
 Clear `splits` and `expected_identity` before `tiles::prepare`.
 Keep borrowed products, impulses and boundaries unchanged through every

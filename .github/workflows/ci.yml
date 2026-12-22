@@ -66,6 +66,25 @@ jobs:
           name: fuzz-inputs
           path: build/presets/fuzz/fuzz/*/artifacts
           if-no-files-found: ignore
+  thread-sanitizer:
+    runs-on: ubuntu-24.04
+    env:
+      CXX: clang++-18
+      CXXFLAGS: -stdlib=libc++ -fsanitize=thread -fno-omit-frame-pointer
+      TSAN_OPTIONS: halt_on_error=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clang, libc++ and ThreadSanitizer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 libc++-18-dev libc++abi-18-dev libclang-rt-18-dev
+      - name: Build the threaded CLI and shared study checks
+        run: |
+          cmake --preset cli -DCONJKIT_DEPENDENCIES=FETCH -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build --preset cli --target conjkit_cli test_study test_fleet_search
+      - name: Check shared studies and parallel fleet and catalog searches
+        # cli.fleet and cli.operator check the same reports with one and multiple workers.
+        run: ctest --preset cli -R '^(conjkit\.study|study\.fleet_search|cli\.(fleet|operator))$'
   coverage:
     runs-on: ubuntu-24.04
     env:
@@ -172,6 +191,11 @@ jobs:
           case "${{ matrix.mode }}" in
             cli) options+=(-DCONJKIT_DEPENDENCIES=FETCH) ;;
             cli-system) options+=("-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/parsers") ;;
+            asan)
+              if [ "$RUNNER_OS" = Linux ]; then
+                # Instrument both the application and the library with ASan and UBSan.
+                options+=(-DCONJKIT_BUILD_CLI=ON -DCONJKIT_DEPENDENCIES=FETCH)
+              fi ;;
           esac
           cmake --preset "$CONJKIT_PRESET" -DBUILD_TESTING=ON "${options[@]}" \
             -DCONJKIT_VALIDATION=${{ matrix.mode != 'flight' }} \
@@ -184,6 +208,11 @@ jobs:
         run: |
           cmake --build --preset "$CONJKIT_PRESET"
           ctest --preset "$CONJKIT_PRESET"
+      - name: Check sparse and dense screening benchmark results
+        if: matrix.mode == 'host'
+        run: |
+          cmake --build --preset validation --target benchmark_screening
+          build/presets/validation/benchmark_screening
       - name: Generate independent numerical evidence
         if: (matrix.mode == 'host' && matrix.os == 'macos-15') || matrix.mode == 'clang' || matrix.mode == 'gcc14'
         run: |
@@ -204,8 +233,9 @@ jobs:
         run: |
           cmake --install "build/presets/$CONJKIT_PRESET" --prefix "$PWD/stage"
           cmake -S tests/consumer -B build/consumer -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/stage" \
+            -DCHECK_PUBLIC_HEADERS=${{ matrix.mode == 'host' || matrix.mode == 'gcc14' || matrix.mode == 'clang' }} \
             -DEXPECT_FLIGHT=${{ matrix.mode == 'flight' }}
-          cmake --build build/consumer
+          cmake --build build/consumer --parallel 2
           ctest --test-dir build/consumer --output-on-failure --no-tests=error
       - name: Build and test the CLI against the installed package alone
         if: env.CONJKIT_PRESET == 'cli'

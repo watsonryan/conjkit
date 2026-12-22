@@ -16,6 +16,32 @@ namespace {
 /// @brief The estimator produces one typed measurement or the cause of its absence.
 using ScalarResult = std::expected<Measurement, Status>;
 
+/// @brief Project a native result into the public scalar without rerunning the method.
+/// @param value Successful plane estimate.
+/// @return Scalar with its physical meaning.
+Measurement plane_measurement(const methods::Value& value) noexcept {
+    return std::visit(
+        []<class T>(const T& v) -> Measurement {
+            if constexpr (std::is_same_v<T, methods::Sample>)
+                return SampleFraction{v.fraction};
+            else if constexpr (std::is_same_v<T, scaling::Bound>)
+                return ProbabilityUpperBound{v.probability_upper};
+            else if constexpr (std::is_same_v<T, pc::PrincipalEstimate>)
+                return CollisionProbability{v.estimate.probability};
+            else
+                return CollisionProbability{v.probability};
+        },
+        value);
+}
+
+/// @param row A single attempt, possibly rejected before a plane calculation.
+/// @return The native alternative or variant_npos when no plane record exists.
+std::size_t plane_kind(const Row& row) noexcept {
+    if (!row.plane) return std::variant_npos;
+    const auto& result = row.plane->outcome;
+    return result ? result->index() : result.error().index();
+}
+
 /// @brief Preserve the actual native quantity and all diagnostics.
 /// @param[in,out] row Attempt to populate.
 /// @param p Local or supplied Gaussian.
@@ -32,18 +58,7 @@ ScalarResult plane_row(Row& row, const Plane& p, const Method& m, methods::Budge
     w.plane_calls += done->attempted;
     w.trials += done->trials;
     if (!r.outcome) return std::unexpected(Status::calculation_failure);
-    const auto result = std::visit(
-        []<class T>(const T& v) -> Measurement {
-            if constexpr (std::is_same_v<T, methods::Sample>)
-                return SampleFraction{v.fraction};
-            else if constexpr (std::is_same_v<T, scaling::Bound>)
-                return ProbabilityUpperBound{v.probability_upper};
-            else if constexpr (std::is_same_v<T, pc::PrincipalEstimate>)
-                return CollisionProbability{v.estimate.probability};
-            else
-                return CollisionProbability{v.probability};
-        },
-        *r.outcome);
+    const auto result = plane_measurement(*r.outcome);
     if (!std::visit([](auto v) { return v.value >= 0. && v.value <= 1.; }, result))
         return std::unexpected(Status::calculation_failure);
     return result;
@@ -276,10 +291,34 @@ class Inventory {
         if (!next() || row.duty != duty_ || row.ordinal != ordinal_ ||
             row.visit != (local_ ? std::optional(visit_) : std::nullopt))
             return false;
+        const auto& method = spec_.methods[ordinal_];
+        const bool computed = row.status() == Status::computed;
+        if (!row.history && (row.intervals || row.missing)) return false;
         if (detail::specialized(spec_)) {
-            if (row.status() == Status::computed && !row.specialized) return false;
-        } else if (row.quantity() != quantity_) {
-            return false;
+            if (row.plane || row.history || (computed && !row.specialized)) return false;
+            if (row.specialized &&
+                computed != std::visit([](const auto& result) { return result.has_value(); },
+                                       *row.specialized))
+                return false;
+        } else {
+            if (row.quantity() != quantity_ || row.specialized) return false;
+            if (quantity_ == Quantity::expected_inward_entries) {
+                if (row.plane) return false;
+                if (computed &&
+                    (!row.history || !row.history->total ||
+                     row.measurement() != Measurement{ExpectedEntryCount{row.history->total->nc}}))
+                    return false;
+                if (row.history && (row.intervals != row.history->segments.size() ||
+                                    row.missing != row.history->unavailable))
+                    return false;
+            } else {
+                if (row.history || (computed && !row.plane)) return false;
+                if (row.plane && (row.plane->request != method.request ||
+                                  row.plane->outcome.has_value() != computed))
+                    return false;
+                if (computed && row.measurement() != plane_measurement(*row.plane->outcome))
+                    return false;
+            }
         }
         ++report_.attempts;
         if (spec_.methods[ordinal_].required) {
@@ -356,15 +395,39 @@ struct Collector final : ResultWriter {
 } // namespace
 
 bool RunSummary::reconciles(const PreparedStudy& prepared) const noexcept {
+    const auto& spec = prepared.spec();
+    if (origin_.lock().get() != &spec || rows.size() != attempts_) return false;
     Inventory check(prepared, geometry);
-    for (const auto& row : rows)
-        if (!check.accept(row)) return false;
+    for (const auto& row : rows) {
+        if (row.ordinal >= spec.methods.size() || row.attempt_ != check.report().attempts ||
+            row.request_.lock().get() != &spec.methods[row.ordinal] ||
+            row.had_history_ != row.history.has_value() || row.plane_kind_ != plane_kind(row) ||
+            row.native_ != row.specialized || !check.accept(row))
+            return false;
+    }
     return check.finished() && check.report().expected == expected &&
            check.report().incomplete == incomplete;
 }
 
 /// @brief Two-stage executor with no mutable global or retained caller buffers.
 struct Executor {
+    /// @brief Bind the collected result without retaining a potentially large campaign.
+    /// @param prepared Immutable preparation whose copies share an identity.
+    /// @param[out] result In-memory collector, including runs with no local minima.
+    static void bind_origin(const PreparedStudy& prepared, RunSummary& result) noexcept {
+        result.origin_ = std::shared_ptr<const StudySpec>(prepared.data_, &prepared.spec());
+        result.attempts_ = result.rows.size();
+        const auto& methods = prepared.spec().methods;
+        std::size_t attempt = 0;
+        for (auto& row : result.rows) {
+            row.request_ = std::shared_ptr<const Method>(prepared.data_, &methods[row.ordinal]);
+            row.attempt_ = attempt++;
+            row.plane_kind_ = plane_kind(row);
+            row.had_history_ = row.history.has_value();
+            row.native_ = row.specialized;
+        }
+    }
+
     /// @brief Freeze geometry-dependent ordinals before running any estimators.
     /// @param prepared Immutable preparation.
     /// @param[in,out] w Per-worker counters.
@@ -434,8 +497,9 @@ struct Executor {
                     if (m.reference)
                         record(std::unexpected(Status::reference_only));
                     else if (detail::specialized(spec))
-                        r.result_ = Row::NonScalar{detail::dispatch(spec, *e, r, w),
-                                                   Quantity::native_result};
+                        r.result_ =
+                            Row::NonScalar{detail::dispatch(spec, *e, r, w, data.hall_input.get()),
+                                           Quantity::native_result};
                     else if (!contract.supported)
                         record(std::unexpected(Status::unsupported_method));
                     else if (!c)
@@ -487,6 +551,7 @@ Result<RunSummary> execute(const PreparedStudy& prepared, Workspace& w, const Re
     Collector writer(sink);
     const auto report = execute_streaming(prepared, w, writer);
     if (!report) return error_of(report);
+    Executor::bind_origin(prepared, writer.output);
     return std::move(writer.output);
 }
 } // namespace conjkit::study

@@ -10,7 +10,8 @@ conjkit_component(foster SOURCES planar/foster.cpp LINKS conjkit::pc)
 conjkit_component(scaling SOURCES planar/scaling.cpp LINKS conjkit::pc)
 conjkit_component(sampling SOURCES monte_carlo/sampling.cpp)
 conjkit_component(methods SOURCES methods.cpp
-                  LINKS conjkit::pc conjkit::elrod conjkit::foster conjkit::sampling conjkit::scaling)
+                  LINKS conjkit::pc conjkit::elrod conjkit::foster conjkit::sampling conjkit::scaling
+                        conjkit::sequence)
 
 # Entry rates, orbital reductions and trial distributions.
 conjkit_component(rates SOURCES orbital/rates.cpp orbital/rates_field.cpp
@@ -41,7 +42,7 @@ conjkit_component(ephemeris_pc
                           orbital/ephemeris_orbital.cpp orbital/ephemeris_report.cpp
                   LINKS conjkit::rates conjkit::encounter conjkit::uncertainty conjkit::bfmc
                         conjkit::hall conjkit::trajectory
-                  TEST_LINKS conjkit::screening
+                  TEST_LINKS conjkit::io
                   TEST_LABELS review_regression)
 # The selector tests also run decoded messages through its adapter.
 conjkit_component(multistep SOURCES multistep.cpp

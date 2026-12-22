@@ -13,6 +13,7 @@ namespace conjkit::study {
 struct PreparedStudy::Data {
     StudySpec spec;           ///< All requests and source products.
     std::vector<Duty> duties; ///< Planned inventory, independent of solver output.
+    std::unique_ptr<const hall::Encounter> hall_input; ///< Inertial inputs for Hall comparisons.
     /// @brief Borrow only the frozen study's own immutable sources. Never duplicate their knots.
     struct Pair {
         const Product* primary;   ///< First effective product.

@@ -11,7 +11,7 @@ prove separation. It can save time on sparse catalogs. When every pair
 overlaps, sorting and retaining the results can make it slower than
 [exhaustive traversal](#verification-and-benchmark).
 
-Link `conjkit::screening` and include `<conjkit/index.hpp>`. Supply the same
+Link `conjkit::geometry` and include `<conjkit/index.hpp>`. Supply the same
 immutable `fleet::Plan` as for `fleet::scan`. Leave `protected_id` empty
 for all unordered pairs or set it to the primary key. Use a common
 inertial frame, time origin, slab boundaries and fixed screening axes.
@@ -78,7 +78,7 @@ limit can leave cells unresolved. No excluded row is evidence about
 motion outside its supplied bounds.
 
 This exact cubic enters the unit sphere twice although both endpoints
-are outside. The example links only `conjkit::screening`.
+are outside. The example links only `conjkit::geometry`.
 
 ```cpp
 #include <conjkit/index.hpp>
@@ -216,8 +216,10 @@ even a distant pair can fault, so the index delegates it to the kernel.
 Run from the repository root with Apple Clang 17 or a comparable C++23 compiler.
 
 ```sh
-c++ -std=c++23 -O3 -fno-fast-math -ffp-contract=off -Icore/include -Iscreening/include screening/indexing/index.cpp screening/fleet/fleet.cpp screening/refinement/schedule.cpp screening/refinement/refine.cpp screening/refinement/screen.cpp tests/index.cpp -o /tmp/conjkit-index-local
-/tmp/conjkit-index-local --benchmark
+cmake --preset release
+cmake --build --preset release --target test_index benchmark_screening
+build/presets/release/test_index --benchmark
+build/presets/release/benchmark_screening
 ```
 
 [Differential tests](../tests/index.cpp) compare counts and every retained

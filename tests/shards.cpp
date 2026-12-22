@@ -204,7 +204,7 @@ void damage() {
     rejected(Inventory::freeze(plan, context, 4)->join(packets), Problem::stale);
 }
 
-/// @brief Cross the exhaustive replay page limit with gaps and retained rows in later pages.
+/// @brief Exercise long replay timelines with gaps and late retained rows.
 void long_timelines() {
     std::vector<double> edges(522);
     std::vector<std::optional<CartesianState>> a(521, CartesianState{});

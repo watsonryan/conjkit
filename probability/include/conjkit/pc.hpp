@@ -11,7 +11,6 @@
 #include <conjkit/plane.hpp>
 #include <conjkit/radius.hpp>
 
-#include <cmath>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -143,17 +142,12 @@ struct Conditioned {
 /// @brief Check the optional eigenvalue floor for all projected Gaussian methods.
 /// @param floor Variance in square meters. Zero disables repair.
 /// @return True for a finite nonnegative floor.
-[[nodiscard]] inline bool valid_floor(double floor) noexcept {
-    return std::isfinite(floor) && floor >= 0.;
-}
+[[nodiscard]] bool valid_floor(double floor) noexcept;
 /// @brief Check for conflicting covariance settings and unsupported enum values.
 /// @param policy Requested projected covariance handling.
 /// @param floor Optional explicit clipping threshold in square meters.
 /// @return True for a valid policy and compatible finite threshold.
-[[nodiscard]] inline bool valid_policy(CovariancePolicy policy, double floor = 0.) noexcept {
-    return (policy == CovariancePolicy::cara && valid_floor(floor)) ||
-           (policy == CovariancePolicy::strict && floor == 0.);
-}
+[[nodiscard]] bool valid_policy(CovariancePolicy policy, double floor = 0.) noexcept;
 
 /// @brief Region and quadrature rule of the principal-axis method.
 enum class PrincipalRule : std::uint8_t {
@@ -233,6 +227,10 @@ struct PrincipalOptions {
     [[nodiscard]] bool valid() const noexcept {
         return mode.valid() && valid_policy(covariance_policy, minimum_variance_m2);
     }
+
+    /// @param other Settings from another request.
+    /// @return True when every setting matches exactly.
+    constexpr bool operator==(const PrincipalOptions& other) const noexcept = default;
 };
 /// @brief Principal probability with retained mode selection and conditioned Gaussian.
 struct PrincipalEstimate {

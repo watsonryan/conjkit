@@ -5,6 +5,7 @@
  */
 #include <conjkit/shards.hpp>
 #include <conjkit/errors.hpp>
+#include "screening/fleet/classify.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -278,9 +279,8 @@ struct Inventory::Catalog {
     /// @return True when every retained row including all floating-point bits agrees.
     bool agrees(const Packet& packet) const {
         Writer expected("conjkit.replay.v1"), received("conjkit.replay.v1");
-        // Validate two tracks at a time. Revalidating an unordered catalog on every
-        // page would add a quadratic duplicate-ID check to each replay page.
-        std::array<fleet::Record, 256> rows{};
+        // Freeze checked the grid, shape, track sizes and IDs once. Replay every slab
+        // directly from the immutable snapshot, independently of worker pruning.
         auto remaining = packet.task.begin_pair;
         std::size_t first = focus.value_or(0);
         if (!focus) {
@@ -291,22 +291,10 @@ struct Inventory::Catalog {
         }
         std::size_t second = focus ? remaining + (remaining >= first) : first + 1 + remaining;
         for (auto pair = packet.task.begin_pair; pair < packet.task.end_pair; ++pair) {
-            for (std::size_t start = 0; start < slabs;) {
-                const auto count = std::min(slabs - start, rows.size());
-                auto buffer = std::span(rows).first(count);
-                std::array selected{tracks[first], tracks[second]};
-                for (auto& track : selected)
-                    track.states = track.states.subspan(start, count);
-                const fleet::Plan plan{
-                    std::span(edges).subspan(start, count + 1), selected, volume, {}};
-                auto page = fleet::scan(plan, 0, buffer);
-                if (!page || page->used != count) return false;
-                for (auto& row : buffer) {
-                    if (row.status == fleet::Status::outside) continue;
-                    row.slab += start;
-                    expected.record(row);
-                }
-                start += count;
+            for (std::size_t i = 0; i < slabs; ++i) {
+                const auto row = fleet::detail::classify(tracks[first], tracks[second], i,
+                                                         edges[i + 1] - edges[i], volume);
+                if (row.status != fleet::Status::outside) expected.record(row);
             }
             ++second;
             if (focus && second == first) ++second;

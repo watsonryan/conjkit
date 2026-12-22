@@ -10,9 +10,22 @@
 #include <conjkit/encounter.hpp>
 #include <conjkit/methods.hpp>
 #include <algorithm>
-#include <span>
+#include <cmath>
+#include <optional>
 
 namespace conjkit::pair_screen::detail {
+/// @brief Require positive finite dimensions and a screen enclosing the known hard bodies.
+/// @param request Screening threshold and optional individual radii.
+/// @return True if the radii can be used for both screening and local estimates.
+inline bool valid_radii(const Request& request) noexcept {
+    const double screen = request.sphere.radius_m;
+    if (!(screen > 0.) || !std::isfinite(screen)) return false;
+    for (const auto r : {request.primary, request.secondary})
+        if (r && !(r->meters > 0. && r->meters <= screen)) return false;
+    return !request.primary || !request.secondary ||
+           request.primary->meters + request.secondary->meters <= screen;
+}
+
 /// @brief Permit exact zero pivots only on paths with a method that handles them.
 /// @param request Selected plane estimators and policy.
 /// @return True when a named CARA method will condition the projected covariance.
@@ -112,45 +125,37 @@ inline Reason extract(const methods::Record& row, std::optional<CollisionProbabi
     return pc_value ? Reason::none : Reason::invalid_method;
 }
 
-/// @brief Evaluate the requested disk estimators on one validated encounter plane.
+/// @brief Evaluate one eligible method on its validated encounter plane.
 /// @param plane Projected relative state and covariance.
-/// @param radius Combined radius of both objects in meters.
-/// @param request One method or the ordered comparison list.
-/// @param[in,out] visit Storage with one row per selected comparison method.
-/// @return Reason::none on success, or the failure of the single estimator.
-inline Reason integrate(const pc::Plane& plane, double radius, const Request& request,
-                        Visit& visit) {
-    const std::span<const Method> selected =
-        request.method ? std::span{&*request.method, 1} : std::span{request.methods};
-    if (selected.empty()) return Reason::none;
-    std::array<methods::Request, all_methods.size()> plan{};
-    std::array<methods::Record, all_methods.size()> rows{};
-    for (std::size_t i = 0; i < selected.size(); ++i) {
-        plan[i].method = registered(selected[i]);
-        const auto policy = request.covariance_policy;
-        switch (selected[i]) {
-        case Method::elrod:
-            plan[i].options = pc::ElrodOptions{.covariance_policy = policy};
-            break;
-        case Method::foster:
-            plan[i].options = methods::FosterSettings{.covariance_policy = policy};
-            break;
-        case Method::principal_circle:
-            plan[i].options = pc::PrincipalOptions{.covariance_policy = policy};
-            break;
-        case Method::disk:
-            break;
-        }
+/// @param radius Combined radius of both objects.
+/// @param method Local Pc estimator.
+/// @param policy Requested covariance handling for the named methods.
+/// @param[out] value Probability on success.
+/// @param[out] audit Evidence of any covariance adjustment.
+/// @param[out] details Optional comparison row for numerical diagnostics.
+/// @return Reason::none on success or the integration failure.
+inline Reason integrate(const pc::Plane& plane, HardBodyRadius radius, Method method,
+                        pc::CovariancePolicy policy, std::optional<CollisionProbability>& value,
+                        std::optional<pc::CovarianceAudit>& audit, Estimate* details = nullptr) {
+    std::array<methods::Request, 1> plan{};
+    auto& entry = plan.front();
+    entry.method = registered(method);
+    switch (method) {
+    case Method::elrod:
+        entry.options = pc::ElrodOptions{.covariance_policy = policy};
+        break;
+    case Method::foster:
+        entry.options = methods::FosterSettings{.covariance_policy = policy};
+        break;
+    case Method::principal_circle:
+        entry.options = pc::PrincipalOptions{.covariance_policy = policy};
+        break;
+    case Method::disk:
+        break;
     }
-    if (!methods::evaluate(plane, HardBodyRadius{radius}, std::span{plan}.first(selected.size()),
-                           {selected.size(), 0}, rows))
-        return Reason::invalid_method;
-    if (request.method) return extract(rows[0], visit.pc, visit.covariance);
-    for (std::size_t i = 0; i < selected.size(); ++i) {
-        auto& estimate = visit.estimates[i];
-        estimate.reason = extract(rows[i], estimate.pc, estimate.covariance, &estimate);
-    }
-    return Reason::none;
+    std::array<methods::Record, 1> rows{};
+    if (!methods::evaluate(plane, radius, plan, {1, 0}, rows)) return Reason::invalid_method;
+    return extract(rows.front(), value, audit, details);
 }
 
 } // namespace conjkit::pair_screen::detail

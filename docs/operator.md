@@ -23,7 +23,7 @@ conjkit render estimates --out review --open
 `demo` saves a report in `conjkit-demo`. Use `--out NEW_DIR` to change the
 destination. Omit `--open` on a server. The viewer runs offline in a
 browser with JavaScript enabled. `--version` reports the release,
-Git revision when available at configuration, compiler and SHA-256 of the
+Git revision when available at build time, compiler and SHA-256 of the
 readable executable on macOS and Linux.
 
 ## Screen all pairs
@@ -117,12 +117,17 @@ Shorter tiles hold fewer simultaneous arcs but duplicate more boundary samples.
 From C++, link `conjkit::study` and include `<conjkit/fleet_minima.hpp>`.
 `pair_screen::minima` returns every local minimum of one normalized pair,
 including several within one continuous visit. `fleet_minima::search`
-does the same for all pairs whose overlap starts in one time tile.
+does the same for all pairs whose overlap starts in one time tile. Check
+`batch.error` and `batch.unresolved` before interpreting an empty batch.
+For parallel queries, construct the index with `Search::make` and check
+the returned `std::expected`. Keep both the roster and the slices alive
+and unchanged throughout the search.
 
 ```cpp
-const conjkit::fleet_minima::Search index(request, roster, slices, tile);
+const auto index = conjkit::fleet_minima::Search::make(request, roster, slices, tile);
+if (!index) return std::unexpected(index.error());
 conjkit::fleet_minima::Batch batch;
-for (std::size_t i = 0; i < index.size(); ++i) index.query(i, batch);
+for (std::size_t i = 0; i < index->size(); ++i) index->query(i, batch);
 ```
 
 The library starts no threads. `Search` is read-only after construction,

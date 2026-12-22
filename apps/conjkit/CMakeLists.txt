@@ -21,15 +21,15 @@ add_subdirectory("${conjkit_root}/apps/case_io" case_io)
 find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 
-set(CONJKIT_REVISION "source")
-if(EXISTS "${conjkit_root}/.git")
-  execute_process(COMMAND git describe --always --dirty --abbrev=12
-    WORKING_DIRECTORY "${conjkit_root}" OUTPUT_VARIABLE revision
-    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-  if(revision MATCHES "^[A-Za-z0-9._+-]+$")
-    set(CONJKIT_REVISION "${revision}")
-  endif()
-endif()
+# Generate once for the configure-time include check, then refresh on every CLI build.
+# Only the command that reports --version includes the small, write-if-changed header.
+set(revision_header "${CMAKE_CURRENT_BINARY_DIR}/generated/revision.hpp")
+set(revision_command "${CMAKE_COMMAND}" "-DROOT=${conjkit_root}" "-DOUTPUT=${revision_header}"
+    "-DRELEASE=${CONJKIT_RELEASE}" "-DCOMPILER=${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
+    -P "${conjkit_root}/cmake/revision.cmake")
+execute_process(COMMAND ${revision_command} COMMAND_ERROR_IS_FATAL ANY)
+add_custom_target(conjkit_revision COMMAND ${revision_command}
+                  BYPRODUCTS "${revision_header}" VERBATIM)
 
 set(screen_examples "${conjkit_root}/examples/screen")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -59,6 +59,7 @@ add_executable(conjkit_cli
   messages/cdm.cpp messages/history.cpp
   study/commands.cpp study/reports.cpp
   viewer/viewer.cpp viewer/visual_data.cpp)
+add_dependencies(conjkit_cli conjkit_revision)
 target_include_directories(conjkit_cli PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(conjkit_cli PRIVATE conjkit::case_io conjkit_archive yaml-cpp::yaml-cpp conjkit::study Threads::Threads ZLIB::ZLIB)

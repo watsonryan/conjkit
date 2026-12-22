@@ -15,7 +15,7 @@ Use this interface for piecewise linear motion. For normalized ephemerides,
 multiple visits per slab, one-sided states and reconstruction checks, use
 [orbital re-screening](orbital_rescreen.md).
 
-Link `conjkit::screening` and include `<conjkit/rescreen.hpp>`. The
+Link `conjkit::geometry` and include `<conjkit/rescreen.hpp>`. The
 [fleet index](fleet_index.md) plan must contain one protected object.
 
 ## Prepare the trajectories

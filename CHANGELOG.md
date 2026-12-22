@@ -6,6 +6,34 @@
 
 # Changelog
 
+## Unreleased
+
+### C++ migration
+
+- Rebuild consumers against the new public layouts. Use `fleet_minima::Search::make`
+  for a checked index and inspect `Batch::error` after a single-call search.
+  Only equal, explicit group labels suppress pairs.
+- Link probability and assessment explicitly when using them with screening.
+  Geometry, product decoders and provenance now have separate library targets.
+  See the [C++ migration guide](docs/architecture.md).
+- Obtain a `RunSummary` from `study::execute`. It is no longer an aggregate.
+  Reconciliation requires the original preparation or a copy of it.
+- Use strict floating-point compilation for measurement headers. The floor
+  and covariance policy validators now require the probability library.
+
+### Changes
+
+- Added checked pair-analysis factories and focused study headers. The original
+  pair request interface and study umbrella header remain available.
+- Normalized RTN covariance before Hall evaluation. Disk and sampling estimates
+  keep their own covariance requirements in mixed-method comparisons.
+- Checked radii and derived conservative box bounds before pruning fleet pairs.
+  Reconciliation now detects missing optional attempts and mismatched results.
+- Shared one linear classifier across indexed screening and exhaustive replay.
+  Added a [phase benchmark](docs/performance.md#screening-and-verification).
+- Refresh CLI revision information during incremental builds. CI now compiles
+  individual installed headers and runs threaded CLI checks under sanitizers.
+
 ## 0.4.0
 
 First public release, under the BSD 2-Clause License. The release date is

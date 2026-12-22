@@ -128,11 +128,19 @@ void check_transfer(double step, bool missing) {
             mutate(bad);
             CHECK(!bad.reconciles(*frozen));
         };
+        rejects([](auto& x) { x.rows.front().history.reset(); });
         rejects([](auto& x) { ++x.expected; });
         rejects([](auto& x) { ++x.incomplete; });
         rejects([](auto& x) { x.geometry.pop_back(); });
         rejects([](auto& x) { x.geometry[1].duty = 0; });
         rejects([](auto& x) { x.geometry[0].visits.clear(); });
+        rejects([](auto& x) {
+            x.rows.pop_back();
+            x.geometry.back().visits.pop_back();
+        });
+        rejects([](auto& x) { x.rows.front().history->total->nc += .01; });
+        rejects([](auto& x) { ++x.rows[1].intervals; });
+        rejects([](auto& x) { ++x.rows[1].missing; });
         rejects([](auto& x) { x.rows.erase(x.rows.begin()); });
         rejects([](auto& x) { x.rows.push_back(x.rows.front()); });
         rejects([](auto& x) { x.rows[0].visit = 0; });
@@ -524,6 +532,34 @@ void plane() {
             }
         if (r && r->rows.size() == 4) {
             CHECK(r->reconciles(*f));
+            const auto copy = *f;
+            CHECK(r->reconciles(copy));
+            auto spec = f->spec();
+            spec.methods[0].request.method = M::principal_square;
+            const auto square = st::prepare(spec).value();
+            CHECK(!r->reconciles(square));
+            spec = f->spec();
+            std::get<st::Plane>(spec.source).radius_m = 9.;
+            const auto smaller = st::prepare(spec).value();
+            CHECK(!r->reconciles(smaller));
+            auto edited = *r;
+            edited.rows[0].plane.reset();
+            CHECK(!edited.reconciles(*f));
+            edited = *r;
+            edited.rows[0].plane->request.method = M::principal_square;
+            CHECK(!edited.reconciles(*f));
+            edited = *r;
+            edited.rows[1].plane->request.options = pc::ElrodOptions{.order = 128};
+            CHECK(!edited.reconciles(*f));
+            edited = *r;
+            edited.rows[0].plane->outcome = edited.rows[1].plane->outcome;
+            CHECK(!edited.reconciles(*f));
+            edited = *r;
+            std::get<pc::Estimate>(*edited.rows[0].plane->outcome).probability = 0.;
+            CHECK(!edited.reconciles(*f));
+            edited = *r;
+            edited.rows[0] = st::execute(smaller, w).value().rows[0];
+            CHECK(!edited.reconciles(*f));
             auto repeated = *r;
             repeated.rows.back().ordinal = repeated.rows.front().ordinal;
             CHECK(!repeated.reconciles(*f));

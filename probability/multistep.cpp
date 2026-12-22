@@ -4,6 +4,7 @@
  * @author Watson
  */
 #include <conjkit/multistep.hpp>
+#include "inertial_encounter.hpp"
 #include "core/numerics/state_covariance.hpp"
 #include "core/numerics/symmetric_eigen.hpp"
 #include "encounter/encounter_density.hpp"
@@ -172,33 +173,41 @@ inertial_driver(const CartesianState& state, const uncertainty::StateDriver& dri
     return result;
 }
 
-/// @brief Bind the selector to one verified twelve-dimensional input distribution.
-std::expected<Result, Error> run(const Study& s, const Options& options) {
-    using sequence::Indicators;
-    // The supplied blocks stay in their source axes for the exact zero patterns and the
-    // plane projection. Every other stage uses the inertial blocks held in e.
-    const auto& source = s.encounter;
+std::expected<hall::Encounter, Error> detail::inertial_encounter(const Study& s) noexcept {
     auto e = s.encounter;
     const bool rtn = s.covariance_basis == encounter::Basis::rtn;
     if (!rtn && s.covariance_basis != encounter::Basis::inertial)
         return std::unexpected(Error::invalid_study);
-    auto p = options.plan;
-    const auto* trials = std::get_if<Trials>(&options.sampling);
-    const auto* ext = std::get_if<External>(&options.sampling);
-    if (trials && !p.sample_relative_target)
-        p.sample_relative_target = trials->options.relative_target;
     if (!finite(e.primary) || !finite(e.secondary) ||
         !(e.radius_m > 0 && std::isfinite(e.radius_m)) ||
         !(e.mu_m3_s2 > 0 && std::isfinite(e.mu_m3_s2)) ||
         (s.frame != encounter::Frame::eme2000 && s.frame != encounter::Frame::gcrf))
         return std::unexpected(Error::invalid_study);
     if (rtn) {
-        const auto first = inertial(e.primary, source.primary_covariance);
-        const auto second = inertial(e.secondary, source.secondary_covariance);
+        const auto first = inertial(e.primary, e.primary_covariance);
+        const auto second = inertial(e.secondary, e.secondary_covariance);
         if (!first || !second) return std::unexpected(Error::invalid_study);
         e.primary_covariance = *first;
         e.secondary_covariance = *second;
     }
+    return e;
+}
+
+/// @brief Bind the selector to one verified twelve-dimensional input distribution.
+std::expected<Result, Error> run(const Study& s, const Options& options) {
+    using sequence::Indicators;
+    // The supplied blocks stay in their source axes for the exact zero patterns and the
+    // plane projection. Every other stage uses the inertial blocks held in e.
+    const auto& source = s.encounter;
+    const bool rtn = s.covariance_basis == encounter::Basis::rtn;
+    const auto normalized = detail::inertial_encounter(s);
+    if (!normalized) return std::unexpected(normalized.error());
+    const auto& e = *normalized;
+    auto p = options.plan;
+    const auto* trials = std::get_if<Trials>(&options.sampling);
+    const auto* ext = std::get_if<External>(&options.sampling);
+    if (trials && !p.sample_relative_target)
+        p.sample_relative_target = trials->options.relative_target;
     if (options.velocity_check < VelocityCheck::none ||
         options.velocity_check > VelocityCheck::diagonal_and_cross ||
         !pc::valid_policy(options.covariance_policy) || p.usage || p.upper || p.log_correction ||

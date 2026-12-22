@@ -17,6 +17,31 @@ for the workers' linear kernel. Each retained pair had one contact.
 The final reports had no missing or extra contacts, gaps, unresolved
 rows or faults.
 
+## Screening and verification
+
+The [phase benchmark](../benchmarks/screening.cpp) compares the libraries at
+`1e9fec4` with the version that classifies validated tracks directly. Both used
+the same driver, Apple Clang 17 on arm64, C++23, Release optimization and
+strict floating point. Three alternating pairs of processes each ran one
+warm-up and five timed trials per case. Values are median wall times in
+milliseconds over the 15 timed trials for each version and case.
+
+| Catalog | Version | Direct index | Freeze | 16 serial jobs | Exhaustive join |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Sparse | `1e9fec4` | 0.199 | 1.101 | 38.59 | 288.44 |
+| Sparse | Direct classification | 0.138 | 0.955 | 16.30 | 209.71 |
+| Dense | `1e9fec4` | 16.476 | 0.230 | 156.88 | 681.55 |
+| Dense | Direct classification | 9.902 | 0.237 | 163.77 | 469.25 |
+
+Every run recovered 600 hits from 719,400 pairs in the sparse case and
+44,850 hits from 44,850 pairs in the dense case. The join still evaluates
+every pair. Its median fell by 27% and 31% respectively. Dense job time
+rose by 4%. Timings varied between processes, with dense job medians ranging
+from 148 to 196 ms before and 147 to 213 ms after. These synthetic measurements
+do not establish a throughput guarantee or a reliable difference in dense job time.
+The direct scan is a separate traversal. Exclude it when totaling the costs of
+partitioned work. See the [build instructions](fleet_index.md#verification-and-benchmark).
+
 ## Repeated installed runs
 
 Measurements used a fresh export of `a9afb779eaa6fdaf7d5d53f13de195527a534fdb`

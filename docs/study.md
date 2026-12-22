@@ -239,7 +239,9 @@ find_package(conjkit CONFIG REQUIRED COMPONENTS study)
 target_link_libraries(my_client PRIVATE conjkit::study)
 ```
 
-1. Pass [native or OEM products](trajectory.md) to [`study::prepare`](../study/include/conjkit/study.hpp)
+Use `<conjkit/study.hpp>` or choose a [focused study header](architecture.md#choose-a-study-header).
+
+1. Pass [native or OEM products](trajectory.md) to [`study::prepare`](../study/include/conjkit/study/preparation.hpp)
    through `StudySpec`. Use a separate `Workspace` for each concurrent run.
    Each replacement must match the baseline catalog ID and `object_id()`.
    Increase its revision, change the source digest and keep creation and
@@ -252,9 +254,11 @@ target_link_libraries(my_client PRIVATE conjkit::study)
    restores them.
 3. Preparation rejects omitted duties and stale replacements. Execution
    rechecks ordered pair, method, visit keys and counts.
-   `RunSummary::reconciles` checks this inventory even on partial runs.
-   Without a separate roster, completeness covers only supplied cases.
-   Reconciliation cannot authenticate products or verify numerical values.
+   Call `RunSummary::reconciles` with the original preparation or a copy
+   to check this inventory even on partial runs. A new preparation has a
+   different identity. Without a separate roster, completeness covers only
+   supplied cases. [Reconciliation](architecture.md#what-reconciliation-guarantees)
+   checks scalar consistency without recomputing the estimates.
 
 Use `study::execute` to own the full result. The optional callback
 can reject rows, but this mode keeps them all. For [streaming](#stream-results),

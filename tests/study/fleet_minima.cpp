@@ -65,6 +65,19 @@ int main() {
         {200.}, HardBodyRadius{2.}, HardBodyRadius{3.}, pair_screen::Method::disk, true};
     // z=(t-2)(t-5)(t-8) has five stationary points of squared distance, all within one visit.
     const auto cubic = path({{0, -80, 66}, {10, 80, 66}});
+    // Even when the sum is positive, both individual radii must be valid and the
+    // screening sphere must enclose the combined hard body.
+    for (const auto [a, b] : {std::pair{-1., 6.}, {5., 0.}, {100., 101.}}) {
+        auto bad = request;
+        bad.primary = HardBodyRadius{a};
+        bad.secondary = HardBodyRadius{b};
+        const auto rejected = pair_screen::evaluate(cubic, bad);
+        CHECK(!rejected &&
+              rejected.error() == pair_screen::Failure{pair_screen::Error::invalid_radius});
+        const auto local = minima(cubic, bad);
+        CHECK(local.events.empty() && local.gaps.size() == 1 &&
+              local.gaps.front().reason == pair_screen::Reason::invalid_input);
+    }
     const auto result = minima(cubic, request);
     CHECK(result.gaps.empty() && result.events.size() == 3);
     for (unsigned i = 0; i < result.events.size(); ++i) {

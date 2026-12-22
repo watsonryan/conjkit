@@ -98,16 +98,18 @@ inline Result<void> check_source(const StudySpec& s) {
 /// @param e Exact native contract.
 /// @param[out] row Complete typed result or numerical refusal.
 /// @param[in,out] work Counters for actual calls. Reading trial evidence generates no trials.
+/// @param hall_input Inertial encounter for a Hall comparison, otherwise null.
 /// @return Disposition of the native call.
-inline Status dispatch(const StudySpec& s, const methods::Entry& e, Row& row, Workspace& work) {
+inline Status dispatch(const StudySpec& s, const methods::Entry& e, Row& row, Workspace& work,
+                       const hall::Encounter* hall_input) {
     adapters::Input input;
     if (const auto* local = std::get_if<LocalEncounter>(&s.source)) {
         if (s.operation == Operation::automatic)
             input = adapters::Selection{local->study, local->options};
-        else if (e.method == methods::Method::hall_assess)
-            input = local->study.encounter;
+        else if (hall_input)
+            input = adapters::Hall{*hall_input, local->options.orbit};
         else
-            input = adapters::Hall{local->study.encounter, local->options.orbit};
+            return Status::calculation_failure;
     } else if (const auto* generated = std::get_if<GeneratedEnsemble>(&s.source)) {
         std::visit([&](const auto& plan) { input = plan; }, generated->plan);
         ++work.generated_calls;

@@ -159,13 +159,16 @@ find_package(conjkit 0.4 CONFIG REQUIRED COMPONENTS probability)
 target_link_libraries(my_app PRIVATE conjkit::probability)
 ```
 
-The package installs one library per domain. Linking one brings in the
-libraries it depends on.
+Link the domains your application uses directly. See the [C++ architecture guide](docs/architecture.md)
+for the dependency graph, migration notes and narrower study headers.
 
 | Target | Contents |
 | --- | --- |
 | `conjkit::probability` | Plane, rate, orbital, sampling and uncertainty methods |
-| `conjkit::screening` | Pair and fleet screening, indexing and partitioned work |
+| `conjkit::geometry` | Linear and bounded screening, normalized orbital fleets, indices and shards |
+| `conjkit::decoders` | Message and CSV readers, transport and trajectory normalization adapters |
+| `conjkit::provenance` | Run manifests and dependency tracking |
+| `conjkit::screening` | Geometry plus OEM screening, time tiles and orbital rescreening |
 | `conjkit::trajectory` | Trajectory normalization on one time grid |
 | `conjkit::io` | CDM, OEM, OCM and CSV readers and their adapters to the methods |
 | `conjkit::assessment` | Policy, evidence, history and audit |

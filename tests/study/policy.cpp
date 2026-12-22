@@ -3,7 +3,8 @@
  * @brief Exercise independent overlap evidence, disagreement and strict reference comparisons.
  * @author Watson
  */
-#include <conjkit/study.hpp>
+#include <conjkit/study/comparison.hpp>
+#include <conjkit/study/execution.hpp>
 #include "reporting/check.hpp"
 #include <cmath>
 #include <limits>

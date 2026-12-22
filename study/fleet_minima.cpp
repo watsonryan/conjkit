@@ -7,7 +7,9 @@
 #include "local_minima.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
+#include <ranges>
 #include <tuple>
 #include <utility>
 
@@ -24,8 +26,56 @@ Minima minima(std::span<const Instant> edges, std::span<const trajectory::Arc> p
 } // namespace conjkit::pair_screen
 
 namespace conjkit::fleet_minima {
+std::optional<double> Source::enclosing_radius() const noexcept {
+    if (!box_m) return 0.;
+    const auto& box = *box_m;
+    for (double width : box)
+        if (!(width > 0.) || !std::isfinite(width)) return {};
+    const auto radius =
+        std::nextafter(std::hypot(box[0], box[1], box[2]), relative_roundoff::infinity);
+    if (!std::isfinite(radius) || !std::isfinite(bound_m) || bound_m < 0.) return {};
+    return std::max(radius, bound_m);
+}
+
 namespace {
 using Arc = trajectory::Arc; ///< Original state and covariance stencils.
+
+/// @brief Check contact against each screen before spatial pruning, in linear time.
+/// @details In roster order each source is a secondary to earlier primaries. Walking in
+/// reverse checks the other object's box with the same physical radii. Only the largest
+/// peer and the largest outside that peer's group can determine the required clearance.
+/// @param request Shared sphere or per-source boxes and default radii.
+/// @param roster Sources in the same order used by refine().
+/// @return True when every eligible pair fits the sphere or each applicable box.
+bool covers_contact(const Request& request, std::span<const Source> roster) {
+    const auto primary = request.pair.primary.value_or(HardBodyRadius{}).meters;
+    const auto secondary = request.pair.secondary.value_or(HardBodyRadius{}).meters;
+    const auto covered = [&](auto order, double peer_default, double own_default) {
+        // Unknown radii contribute zero. A negative maximum means no eligible peer.
+        double largest = -1., other = -1.;
+        std::optional<std::size_t> group;
+        for (const auto& source : order) {
+            const bool same = source.group && source.group == group;
+            const double peer = same ? other : largest;
+            if (peer >= 0. && (!request.volumes || source.box_m)) {
+                const double limit = request.volumes ? std::ranges::min(*source.box_m)
+                                                     : request.pair.sphere.radius_m;
+                if (source.radius_m.value_or(own_default) + peer > limit) return false;
+            }
+            const double radius = source.radius_m.value_or(peer_default);
+            if (radius > largest) {
+                if (!same) other = largest;
+                largest = radius;
+                group = source.group;
+            } else if (!same) {
+                other = std::max(other, radius);
+            }
+        }
+        return true;
+    };
+    return covered(roster, primary, secondary) &&
+           (!request.volumes || covered(roster | std::views::reverse, secondary, primary));
+}
 
 /// @brief Outward-rounded Cartesian hull and context for a group of supported arcs.
 struct Bounds {
@@ -55,18 +105,21 @@ struct Node {
 /// @param track Source with the original time edges.
 /// @param i Index of a supported arc.
 /// @param radius Enclosing sphere for the object's search volume.
-/// @return Bounds expanded by the certified control construction error on both sides.
-Bounds envelope(const Slice& track, std::size_t i, double radius) {
+/// @return Outward-rounded bounds, or no value for malformed or overflowing controls.
+std::optional<Bounds> envelope(const Slice& track, std::size_t i, double radius) {
     const auto& arc = track.arcs[i];
+    if (!(arc.control_roundoff_m >= 0.)) return {};
     Bounds b{arc.control_m.front(), arc.control_m.front(), track.edges[i], track.edges[i + 1],
              radius};
     for (unsigned k = 0; k < 3; ++k) {
         for (const auto& x : arc.control_m) {
+            if (!std::isfinite(x[k])) return {};
             b.low[k] = std::min(b.low[k], x[k]);
             b.high[k] = std::max(b.high[k], x[k]);
         }
         b.low[k] = std::nextafter(b.low[k] - arc.control_roundoff_m, -relative_roundoff::infinity);
         b.high[k] = std::nextafter(b.high[k] + arc.control_roundoff_m, relative_roundoff::infinity);
+        if (!std::isfinite(b.low[k]) || !std::isfinite(b.high[k])) return {};
     }
     return b;
 }
@@ -167,9 +220,9 @@ void refine(const Request& request, std::span<const Source> roster, const Entry&
     const auto& p = roster[x.source];
     const auto& q = roster[y.source];
     const bool boxes = request.volumes;
-    if (p.group == q.group || (boxes && !p.box_m && !q.box_m)) return;
+    if ((p.group && p.group == q.group) || (boxes && !p.box_m && !q.box_m)) return;
     auto pair = request.pair;
-    if (boxes) pair.sphere.radius_m = std::max(p.bound_m, q.bound_m);
+    if (boxes) pair.sphere.radius_m = std::max(a.bounds.radius, b.bounds.radius);
     if (p.radius_m) pair.primary = HardBodyRadius{*p.radius_m};
     if (q.radius_m) pair.secondary = HardBodyRadius{*q.radius_m};
     const auto lo = std::max(a.bounds.first, b.bounds.first);
@@ -223,7 +276,9 @@ void refine(const Request& request, std::span<const Source> roster, const Entry&
                  e.pc_reason,
                  e.states,
                  e.covariances,
-                 p.radius_m && q.radius_m ? std::optional{*p.radius_m + *q.radius_m} : std::nullopt,
+                 pair.primary && pair.secondary
+                     ? std::optional{pair.primary->meters + pair.secondary->meters}
+                     : std::nullopt,
                  e.covariance_audit});
     }
     if (issue != pair_screen::Reason::none) {
@@ -270,19 +325,57 @@ struct Search::Data {
     std::vector<Node> nodes;        ///< Flat preorder hierarchy.
 };
 
-Search::Search(const Request& request, std::span<const Source> roster,
-               std::span<const Slice> tracks, std::int64_t tile) {
+std::expected<Search, Error> Search::make(const Request& request, std::span<const Source> roster,
+                                          std::span<const Slice> tracks, std::int64_t tile) {
+    if (request.tile_ns <= 0) return std::unexpected(Error::invalid_tile_width);
+    const auto positive = [](double x) { return std::isfinite(x) && x > 0.; };
+    const auto& pair = request.pair;
+    if ((!request.volumes && !positive(pair.sphere.radius_m)) ||
+        !positive(pair.minimum_speed_mps) || !pc::valid_policy(pair.covariance_policy) ||
+        !pair.methods.empty() ||
+        (pair.method && pair_screen::registered(*pair.method) == methods::Method::unknown))
+        return std::unexpected(Error::invalid_request);
+    for (const auto& radius : {pair.primary, pair.secondary})
+        if (radius && !positive(radius->meters)) return std::unexpected(Error::invalid_request);
+    bool has_box = false;
+    for (const auto& source : roster) {
+        if (source.radius_m && !positive(*source.radius_m))
+            return std::unexpected(Error::invalid_source);
+        if (request.volumes && source.box_m) {
+            if (!source.enclosing_radius()) return std::unexpected(Error::invalid_volume);
+            has_box = true;
+        }
+    }
+    if (request.volumes && !has_box) return std::unexpected(Error::invalid_volume);
+    if (!covers_contact(request, roster))
+        return std::unexpected(request.volumes ? Error::invalid_volume : Error::invalid_request);
+
     auto data = std::make_unique<Data>(Data{request, roster, tile, {}, {}});
     auto& entries = data->entries;
+    std::optional<ReferenceFrame> frame;
     for (const auto& track : tracks) {
-        const double d =
-            request.volumes ? roster[track.source].bound_m : request.pair.sphere.radius_m;
+        if (track.source >= roster.size()) return std::unexpected(Error::invalid_source);
+        if (track.arcs.empty() || track.edges.size() != track.arcs.size() + 1)
+            return std::unexpected(Error::invalid_slice);
+        const auto& source = roster[track.source];
+        const auto radius = request.volumes ? source.enclosing_radius() : pair.sphere.radius_m;
+        if (!radius) return std::unexpected(Error::invalid_volume);
         for (std::size_t i = 0; i < track.arcs.size(); ++i) {
-            if (track.arcs[i].status != trajectory::Status::available ||
-                tile_of(track.edges[i], request.tile_ns) > tile ||
-                tile_of({track.edges[i + 1].tai_ns - 1}, request.tile_ns) < tile)
+            const auto lo = track.edges[i], hi = track.edges[i + 1];
+            if (lo >= hi) return std::unexpected(Error::invalid_slice);
+            const auto& arc = track.arcs[i];
+            if (arc.status != trajectory::Status::available) continue;
+            if (lo < arc.state.begin || hi > arc.state.end ||
+                (arc.frame != ReferenceFrame::gcrf && arc.frame != ReferenceFrame::eme2000) ||
+                (frame && *frame != arc.frame))
+                return std::unexpected(Error::invalid_slice);
+            frame = arc.frame;
+            if (tile_of(lo, request.tile_ns) > tile ||
+                tile_of({hi.tai_ns - 1}, request.tile_ns) < tile)
                 continue;
-            entries.push_back({envelope(track, i, d), &track, i});
+            const auto bounds = envelope(track, i, *radius);
+            if (!bounds) return std::unexpected(Error::invalid_slice);
+            entries.push_back({*bounds, &track, i});
         }
     }
     if (entries.size() < 2) {
@@ -291,18 +384,25 @@ Search::Search(const Request& request, std::span<const Source> roster,
         data->nodes.reserve(entries.size() / 2 + 1);
         build(entries, data->nodes, 0, entries.size());
     }
-    data_ = std::move(data);
+    return Search{std::move(data)};
 }
 
+Search::Search(std::unique_ptr<const Data> data) noexcept : data_(std::move(data)) {
+}
 Search::~Search() = default;
 Search::Search(Search&&) noexcept = default;
 Search& Search::operator=(Search&&) noexcept = default;
 
 std::size_t Search::size() const noexcept {
-    return data_->entries.size();
+    return data_ ? data_->entries.size() : 0;
 }
 
 void Search::query(std::size_t index, Batch& batch) const {
+    if (index >= size()) {
+        if (!batch.error) batch.error = Error::invalid_index;
+        ++batch.unresolved;
+        return;
+    }
     const auto& d = *data_;
     const auto& item = d.entries[index];
     if (tile_of(item.bounds.first, d.request.tile_ns) != d.tile) return;
@@ -314,6 +414,7 @@ Batch merge(std::vector<Batch> parts, std::size_t issue_limit) {
     if (parts.empty()) return {};
     auto result = std::move(parts.front());
     for (auto& peer : std::span{parts}.subspan(1)) {
+        if (!result.error) result.error = peer.error;
         result.refined += peer.refined;
         result.unresolved += peer.unresolved;
         for (auto& issue : peer.issues)
@@ -328,10 +429,11 @@ Batch merge(std::vector<Batch> parts, std::size_t issue_limit) {
 
 Batch search(const Request& request, std::span<const Source> roster, std::span<const Slice> tracks,
              std::int64_t tile) {
-    const Search index(request, roster, tracks, tile);
+    const auto index = Search::make(request, roster, tracks, tile);
+    if (!index) return {{}, 0, 1, {}, index.error()};
     std::vector<Batch> parts(1);
-    for (std::size_t i = 0; i < index.size(); ++i)
-        index.query(i, parts.front());
+    for (std::size_t i = 0; i < index->size(); ++i)
+        index->query(i, parts.front());
     return merge(std::move(parts), request.issue_limit);
 }
 } // namespace conjkit::fleet_minima

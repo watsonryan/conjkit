@@ -91,8 +91,9 @@ std::map<std::string, Source> catalog(const Settings& s) {
             const Vec3 box{positive(cells[1]) * 1000, positive(cells[2]) * 1000,
                            positive(cells[3]) * 1000};
             def.box_m = box;
-            def.bound_m = std::nextafter(std::hypot(box[0], box[1], box[2]), INFINITY);
-            if (!std::isfinite(def.bound_m)) fail(Exit::usage, "volume too large");
+            const auto bound = def.enclosing_radius();
+            if (!bound) fail(Exit::usage, "volume too large");
+            def.bound_m = *bound;
         }
     }
     if (entries.empty()) fail(Exit::usage, "empty volume catalog");
@@ -308,19 +309,19 @@ PairCounts eligible(std::vector<Span>& spans, const std::vector<Source>& roster,
         while (!active.empty() && active.begin()->first <= span.begin) {
             const auto& src = roster[active.begin()->second];
             expired.add(src);
-            expired_by_group[src.group].add(src);
+            expired_by_group[*src.group].add(src);
             active.erase(active.begin());
         }
         const auto& src = roster[span.source];
         const auto peers = [&](const Population& total, const Population& same) {
             return boxes && !src.box_m ? total.primaries - same.primaries : total.all - same.all;
         };
-        const auto missed = peers(expired, expired_by_group[src.group]);
+        const auto missed = peers(expired, expired_by_group[*src.group]);
         counts.no_overlap_pairs += missed;
-        counts.pairs += peers(seen, seen_by_group[src.group]) - missed;
+        counts.pairs += peers(seen, seen_by_group[*src.group]) - missed;
         active.emplace(span.end, span.source);
         seen.add(src);
-        seen_by_group[src.group].add(src);
+        seen_by_group[*src.group].add(src);
     }
     return counts;
 }
@@ -487,11 +488,11 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
     for (std::size_t i = 0; i < roster.size(); ++i) {
         auto& src = roster[i];
         src.group = groups[i];
-        if (labels.emplace(property_key(settings, src.id), src.group).first->second != src.group)
+        if (labels.emplace(property_key(settings, src.id), groups[i]).first->second != groups[i])
             fail(Exit::usage,
                  "ambiguous fleet object ID " + src.id + " identifies different groups");
-        objects += src.group == i;
-        radii[src.group] = std::max(radii[src.group], src.radius_m.value_or(0.));
+        objects += groups[i] == i;
+        radii[groups[i]] = std::max(radii[groups[i]], src.radius_m.value_or(0.));
     }
     double largest{}, second{};
     for (double radius : radii) {
@@ -509,7 +510,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
         for (const auto& src : roster) {
             if (!src.box_m) continue;
             // An enclosing sphere cannot guarantee that every face clears the contact radius.
-            const auto peer = radii[src.group] == largest ? second : largest;
+            const auto peer = radii[*src.group] == largest ? second : largest;
             if (src.radius_m.value_or(0.) + peer > std::ranges::min(*src.box_m))
                 fail(Exit::usage,
                      "combined radii exceed a screening half width for " + src.id + " (" +

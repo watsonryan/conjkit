@@ -14,10 +14,10 @@
 /// @brief Synchronous typed adapters exposed by the host study library.
 namespace conjkit::adapters {
 
-/// @brief Hall reduction or time history at a common epoch.
+/// @brief Hall assessment, reduction or time history at a common epoch.
 struct Hall {
     hall::Encounter encounter; ///< Means, joint covariance, HBR and gravity.
-    hall::Options options{};   ///< Native angular and temporal controls.
+    hall::Options options{};   ///< Native controls. Assessment uses only conditioning.
 };
 /// @brief An automatic selection with independent stage diagnostics.
 struct Selection {

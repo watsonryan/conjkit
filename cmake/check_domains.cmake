@@ -14,8 +14,7 @@ function(conjkit_check_domains)
   set(policy types digest sequence reporting assessment evidence history audit manifest)
   # Adapters bind decoded messages to the numerical methods above them.
   set(adapters cdm_multistep oem_ephemeris_pc)
-  set(composites orbital_fleet orbital_shards orbital_rescreen ephemeris
-      probability ${adapters})
+  set(products tiles orbital_rescreen ephemeris)
   set(services ground study)
 
   # A component has no target. Recover its public headers, its sources and the components
@@ -88,6 +87,8 @@ function(conjkit_check_domains)
       set(allowed ${screening})
     elseif(component STREQUAL "trajectory")
       set(allowed types digest trajectory)
+    elseif(component STREQUAL "manifest")
+      set(allowed types digest manifest)
     elseif(component IN_LIST policy)
       set(allowed ${policy})
     elseif(component STREQUAL "oem_trajectory")
@@ -102,9 +103,15 @@ function(conjkit_check_domains)
       set(allowed ${probability} catalog)
     elseif(component STREQUAL "analysis")
       set(allowed types analysis io encounter pc reporting)
-    elseif(component IN_LIST composites)
-      set(allowed ${probability} ${screening} ${policy} io trajectory oem_trajectory
-          trajectory_readers ephemeris_pc ${composites})
+    elseif(component MATCHES "^(orbital_fleet|orbital_shards)$")
+      set(allowed ${screening} trajectory orbital_fleet orbital_shards)
+    elseif(component IN_LIST products)
+      set(allowed ${screening} io trajectory oem_trajectory trajectory_readers
+          orbital_fleet orbital_shards manifest ${products})
+    elseif(component STREQUAL "probability")
+      set(allowed ${probability} ephemeris_pc probability)
+    elseif(component IN_LIST adapters)
+      set(allowed ${probability} io trajectory oem_trajectory ephemeris_pc ${adapters})
     elseif(component IN_LIST services)
       set(allowed ${components} types)
     else()
@@ -180,7 +187,7 @@ function(conjkit_check_domains)
   # Name the source trees. A glob of the whole checkout would also scan every build tree.
   set(sources "")
   foreach(tree IN ITEMS core encounter assessment trajectory io probability screening study
-                        apps adapters tests examples validation fuzz)
+                        apps adapters tests examples validation fuzz benchmarks)
     file(GLOB_RECURSE found RELATIVE "${PROJECT_SOURCE_DIR}"
          "${PROJECT_SOURCE_DIR}/${tree}/*.cpp" "${PROJECT_SOURCE_DIR}/${tree}/*.hpp")
     list(APPEND sources ${found})

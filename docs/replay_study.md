@@ -11,7 +11,7 @@ a worker reply and recomputes its checksum. Independent labels expose
 the omission. Exhaustive replay identifies the affected range for retry.
 
 The default CTest case uses 32 objects. `--stress` uses 4,096. Both link
-the installed `conjkit::screening` library, which brings in
+the installed libraries `conjkit::geometry` and
 `conjkit::assessment`. After [building the examples](../examples/README.md), run
 these commands from the repository root.
 

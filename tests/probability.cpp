@@ -7,13 +7,52 @@
 #include <conjkit/probability.hpp>
 
 #include <cmath>
+#include <random>
 #include <type_traits>
+
+namespace {
+/// @brief Preserve mass under cyclic rotations, length scaling, translation and common velocity.
+/// @details The inputs are dyadic so neither the translation nor the boost loses any bits.
+void equivalent_encounters() {
+    using namespace conjkit;
+    using namespace std::chrono_literals;
+    constexpr probability::Limits limits{{1.}, 1s};
+    std::mt19937 random(2049);
+    for (unsigned trial = 0; trial < 64; ++trial) {
+        const Vec3 miss{0., static_cast<double>(random() % 16), static_cast<double>(random() % 8)};
+        const Vec3 variances{2., 3. + random() % 64, 5. + random() % 24};
+        const auto mass = [&](unsigned rotation, double scale, double shift, double boost) {
+            encounter::Object a{};
+            a.frame = encounter::Frame::gcrf;
+            a.basis = encounter::Basis::inertial;
+            for (unsigned i = 0; i < 3; ++i) {
+                const auto j = (i + rotation) % 3;
+                a.state.position_m[j] = shift;
+                a.state.velocity_mps[j] = boost;
+                a.covariance_m2[j][j] = variances[i] * scale * scale;
+            }
+            auto b = a;
+            for (unsigned i = 0; i < 3; ++i)
+                b.state.position_m[(i + rotation) % 3] += miss[i] * scale;
+            b.state.velocity_mps[rotation] += 128. * scale;
+            return probability::disk(a, b, HardBodyRadius{2. * scale}, encounter::Independent{},
+                                     limits);
+        };
+        const auto original = mass(0, 1., 0., 0.);
+        const auto transformed = mass(1 + trial % 2, trial % 3 ? 8. : .125, 7.e6, 7500.);
+        CHECK(original && transformed && original->probability().value > 0. &&
+              std::abs(transformed->probability().value / original->probability().value - 1.) <
+                  1.e-12);
+    }
+}
+} // namespace
 
 /// @brief Two simultaneous tracks meet with unit relative variance in the encounter plane.
 /// @return Nonzero on an unexpected probability, projection or diagnostic.
 int main() {
     using namespace conjkit;
     using namespace std::chrono_literals;
+    equivalent_encounters();
     static_assert(!std::is_convertible_v<double, HardBodyRadius>);
     static_assert(!std::is_convertible_v<MissMeters, HardBodyRadius>);
     constexpr auto cov = Covariance3{{{.5, 0, 0}, {0, .5, 0}, {0, 0, .5}}};

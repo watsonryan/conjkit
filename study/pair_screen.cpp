@@ -3,7 +3,7 @@
  * @brief Screen two normalized trajectories and resolve geometry and local probability per visit.
  * @author Watson
  */
-#include <conjkit/pair_screen.hpp>
+#include <conjkit/pair_analysis.hpp>
 #include <conjkit/orbital_fleet.hpp>
 #include "pair_probability.hpp"
 #include "screening/fleet/visit_support.hpp"
@@ -14,6 +14,7 @@
 #include <limits>
 #include <numeric>
 #include <span>
+#include <utility>
 
 namespace conjkit::pair_screen {
 namespace {
@@ -108,37 +109,33 @@ std::optional<Point> estimate(const trajectory::Ledger& ledger, TcaWindow bracke
     return {};
 }
 
-/// @brief Project once and evaluate the selected estimators on that encounter plane.
+/// @brief Prepare an encounter plane under a specified source covariance requirement.
 /// @param ledger Frozen pair on the common time grid.
-/// @param request Selected estimators, minimum speed and independence assumption.
-/// @param radius Combined hard-body radius if both physical radii are known.
-/// @param time Integer midpoint of the nominal time bracket.
-/// @param point Nominal TCA estimate and corresponding relative state.
-/// @param[in,out] visit Visit with a certified TCA bracket.
-/// @return The cause for the single method, or a failure shared by the whole comparison.
-Reason probability(const trajectory::Ledger& ledger, const Request& request,
-                   std::optional<HardBodyRadius> radius, Instant time, const Point& point,
-                   Visit& visit) {
-    if (!radius) return Reason::missing_radius;
-    if (!visit.miss_m || !visit.speed_mps) return Reason::numerical_range;
-    if (!request.independent) return Reason::missing_dependence;
+/// @param request Local probability controls.
+/// @param bracket Certified closest approach interval.
+/// @param time Integer midpoint of the bracket.
+/// @param point Estimated relative state at closest approach.
+/// @param semidefinite Permit exact zero pivots for methods that condition the projected plane.
+/// @return Unadjusted plane or a projection failure.
+std::expected<pc::Plane, Reason> project(const trajectory::Ledger& ledger, const Request& request,
+                                         const TcaWindow& bracket, Instant time, const Point& point,
+                                         bool semidefinite) {
     const auto grid = ledger.edges();
-    const auto& bracket = *visit.tca;
     if (bracket.earliest() <= grid.front() || bracket.latest() >= grid.back())
-        return Reason::window_boundary;
+        return std::unexpected(Reason::window_boundary);
     std::array<encounter::Object, 2> objects{};
-    const bool semidefinite = accepts_semidefinite(request);
     // With inertial covariances the projection is invariant to a common translation
     // and boost. Use the compensated relative state to retain small separations.
     objects[1].state = point.relative;
     for (unsigned n = 0; n < 2; ++n) {
         const auto& track = ledger.tracks()[n];
         const auto& arc = track.arcs[point.slab];
-        if (arc.profile != trajectory::Profile::cubic) return Reason::linear_interpolation;
+        if (arc.profile != trajectory::Profile::cubic)
+            return std::unexpected(Reason::linear_interpolation);
         for (const auto& edge : track.transitions)
             if (edge.epoch >= bracket.earliest() && edge.epoch <= bracket.latest() &&
                 (edge.kind != trajectory::BoundaryKind::smooth || !edge.compatible()))
-                return Reason::trajectory_transition;
+                return std::unexpected(Reason::trajectory_transition);
         auto& body = objects[n];
         body.epoch = time;
         body.frame =
@@ -153,21 +150,53 @@ Reason probability(const trajectory::Ledger& ledger, const Request& request,
             track.arcs[i - 1].covariance_status == trajectory::Status::available)
             --i;
         if (track.arcs[i].profile != trajectory::Profile::cubic)
-            return Reason::linear_interpolation;
+            return std::unexpected(Reason::linear_interpolation);
         if (const auto why =
                 covariance(track.id, track.arcs[i], point.offset_ns, body, nullptr, semidefinite);
             why != Reason::none)
-            return why;
+            return std::unexpected(why);
     }
     const double left = (point.offset_ns - delta_ns(time, bracket.earliest())) * 1.e-9;
     const double right = (delta_ns(time, bracket.latest()) - point.offset_ns) * 1.e-9;
     const auto p =
         encounter::prepare(objects[0], objects[1], encounter::Independent{},
                            {request.minimum_speed_mps, std::max(left, right), semidefinite});
-    if (!p) return reason(p.error());
-    if (p->offset_s < -left || p->offset_s > right) return Reason::outside_window;
-    visit.plane = p->plane;
-    return integrate(p->plane, radius->meters, request, visit);
+    if (!p) return std::unexpected(reason(p.error()));
+    if (p->offset_s < -left || p->offset_s > right) return std::unexpected(Reason::outside_window);
+    return p->plane;
+}
+
+/// @brief Reuse a strict projection wherever possible. Only named CARA methods can retry
+/// with semidefinite inputs. Each result retains the same eligibility it has in isolation.
+/// @param ledger Frozen pair on the common time grid.
+/// @param request Selected estimators, covariance policy and independence assertion.
+/// @param radius Combined hard-body radius when both radii are known.
+/// @param time Integer midpoint of the nominal time bracket.
+/// @param point Nominal TCA estimate and corresponding relative state.
+/// @param[in,out] visit Visit with a certified TCA bracket.
+void probability(const trajectory::Ledger& ledger, const Request& request,
+                 std::optional<HardBodyRadius> radius, Instant time, const Point& point,
+                 Visit& visit) {
+    const auto prepare = [&](bool semidefinite) -> std::expected<pc::Plane, Reason> {
+        if (!radius) return std::unexpected(Reason::missing_radius);
+        if (!visit.miss_m || !visit.speed_mps) return std::unexpected(Reason::numerical_range);
+        if (!request.independent) return std::unexpected(Reason::missing_dependence);
+        return project(ledger, request, *visit.tca, time, point, semidefinite);
+    };
+    const auto strict = prepare(false);
+    const auto named = !strict && accepts_semidefinite(request) ? prepare(true) : strict;
+    const auto& external = request.prepare_plane ? strict : named;
+    if (external) visit.plane = *external;
+    visit.plane_reason = external ? Reason::none : external.error();
+    const auto estimate = [&](Method method, auto& value, auto& audit, Estimate* details) {
+        const auto& plane = method == Method::disk ? strict : named;
+        if (!plane) return plane.error();
+        return integrate(*plane, *radius, method, request.covariance_policy, value, audit, details);
+    };
+    if (request.method)
+        visit.pc_reason = estimate(*request.method, visit.pc, visit.covariance, nullptr);
+    for (auto& row : visit.estimates)
+        row.reason = estimate(row.method, row.pc, row.covariance, &row);
 }
 
 /// @brief Preserve candidate support and separate clipped endpoints from proved crossings.
@@ -198,8 +227,8 @@ Visit characterize(const trajectory::Ledger& ledger, const orbital_fleet::Pair& 
             visit.exit = *TcaWindow::between(endpoint(grid, core->end, false), visit.end);
     }
     visit.pc_reason = request.method ? Reason::unresolved_tca : Reason::not_requested;
-    const bool project = request.prepare_plane || request.method || !request.methods.empty();
-    if (project) visit.plane_reason = Reason::unresolved_tca;
+    const bool needs_plane = request.prepare_plane || request.method || !request.methods.empty();
+    if (needs_plane) visit.plane_reason = Reason::unresolved_tca;
     visit.estimates.reserve(request.methods.size());
     for (const auto method : request.methods)
         visit.estimates.push_back({method, {}, Reason::unresolved_tca});
@@ -228,15 +257,7 @@ Visit characterize(const trajectory::Ledger& ledger, const orbital_fleet::Pair& 
         visit.velocity_mps = relative.velocity_mps;
         visit.speed_mps = speed;
     }
-    if (project) {
-        const auto why = probability(ledger, request, radius, t, *point, visit);
-        visit.plane_reason = visit.plane ? Reason::none : why;
-        if (request.method)
-            visit.pc_reason = why;
-        else if (why != Reason::none)
-            for (auto& row : visit.estimates)
-                row.reason = why;
-    }
+    if (needs_plane) probability(ledger, request, radius, t, *point, visit);
     return visit;
 }
 
@@ -271,13 +292,13 @@ Reason gap(const orbital_fleet::Record& row) {
     }
     return Reason::screening_fault;
 }
-} // namespace
 
-std::expected<Result, Failure> evaluate(const trajectory::Ledger& ledger, const Request& request) {
-    const auto grid = ledger.edges();
+/// @brief Validate the shared numerical settings before reading a trajectory.
+/// @param request Geometry, method choices and numerical limits.
+/// @return Success or a radius or settings error.
+std::expected<void, Error> validate(const Request& request) noexcept {
     const auto positive = [](double x) { return std::isfinite(x) && x > 0.; };
-    if (ledger.tracks().size() != 2 || grid.size() < 2 ||
-        !positive(request.refinement.tolerance_s) || !request.refinement.max_nodes ||
+    if (!positive(request.refinement.tolerance_s) || !request.refinement.max_nodes ||
         request.refinement.max_depth > screen::max_refinement_depth ||
         !positive(request.minimum_speed_mps) || !pc::valid_policy(request.covariance_policy) ||
         (request.method &&
@@ -289,16 +310,78 @@ std::expected<Result, Failure> evaluate(const trajectory::Ledger& ledger, const 
         if (index >= seen.size() || seen[index]) return std::unexpected(Error::invalid_input);
         seen[index] = true;
     }
-    if (!positive(request.sphere.radius_m)) return std::unexpected(Error::invalid_radius);
-    for (const auto r : {request.primary, request.secondary})
-        if (r && (!positive(r->meters) || r->meters > request.sphere.radius_m))
-            return std::unexpected(Error::invalid_radius);
-    Result result;
-    if (request.primary && request.secondary) {
-        const double sum = request.primary->meters + request.secondary->meters;
-        if (sum > request.sphere.radius_m) return std::unexpected(Error::invalid_radius);
-        result.combined = HardBodyRadius{sum};
+    if (!valid_radii(request)) return std::unexpected(Error::invalid_radius);
+    return {};
+}
+
+/// @brief Construct common settings for the two independent-error probability requests.
+/// @param sphere Screening threshold.
+/// @param radii Physical radii in ledger order.
+/// @param options Encounter and screening settings.
+/// @return Settings awaiting the method selection and validation.
+Request independent_request(screen::Sphere sphere, BodyRadii radii, AnalysisOptions options) {
+    Request request{};
+    request.sphere = sphere;
+    request.primary = radii.primary;
+    request.secondary = radii.secondary;
+    request.independent = true;
+    request.minimum_speed_mps = options.minimum_speed_mps;
+    request.covariance_policy = options.covariance_policy;
+    request.refinement = options.refinement;
+    return request;
+}
+} // namespace
+
+Analysis::Analysis(Request request) : request_(std::move(request)) {
+}
+
+std::expected<Analysis, Error> Analysis::geometry(screen::Sphere sphere,
+                                                  std::optional<BodyRadii> radii,
+                                                  screen::RefinementOptions refinement) {
+    Request request{};
+    request.sphere = sphere;
+    request.refinement = refinement;
+    if (radii) {
+        request.primary = radii->primary;
+        request.secondary = radii->secondary;
     }
+    if (const auto valid = validate(request); !valid) return std::unexpected(valid.error());
+    return Analysis{std::move(request)};
+}
+
+std::expected<Analysis, Error> Analysis::single(screen::Sphere sphere, BodyRadii radii,
+                                                encounter::Independent, Method method,
+                                                AnalysisOptions options) {
+    auto request = independent_request(sphere, radii, options);
+    request.method = method;
+    if (const auto valid = validate(request); !valid) return std::unexpected(valid.error());
+    return Analysis{std::move(request)};
+}
+
+std::expected<Analysis, Error> Analysis::comparison(screen::Sphere sphere, BodyRadii radii,
+                                                    encounter::Independent,
+                                                    std::span<const Method> methods,
+                                                    AnalysisOptions options) {
+    if (methods.empty() || methods.size() > all_methods.size())
+        return std::unexpected(Error::invalid_input);
+    auto request = independent_request(sphere, radii, options);
+    request.methods.assign(methods.begin(), methods.end());
+    if (const auto valid = validate(request); !valid) return std::unexpected(valid.error());
+    return Analysis{std::move(request)};
+}
+
+std::expected<Result, Failure> Analysis::evaluate(const trajectory::Ledger& ledger) const {
+    return pair_screen::evaluate(ledger, request_);
+}
+
+std::expected<Result, Failure> evaluate(const trajectory::Ledger& ledger, const Request& request) {
+    const auto grid = ledger.edges();
+    if (ledger.tracks().size() != 2 || grid.size() < 2)
+        return std::unexpected(Error::invalid_input);
+    if (const auto valid = validate(request); !valid) return std::unexpected(valid.error());
+    Result result;
+    if (request.primary && request.secondary)
+        result.combined = HardBodyRadius{request.primary->meters + request.secondary->meters};
     const auto scan = [&](screen::Sphere ball) {
         const std::vector<std::optional<schedule::Sweep>> shapes(grid.size() - 1,
                                                                  schedule::Sweep{ball, ball});

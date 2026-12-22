@@ -5,6 +5,11 @@
  */
 #pragma once
 
+#if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0) ||       \
+    defined(_M_FP_FAST)
+#error "Conjkit measurements require strict floating point"
+#endif
+
 #include <conjkit/errors.hpp>
 #include <conjkit/radius.hpp>
 

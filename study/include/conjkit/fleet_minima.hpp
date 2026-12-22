@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <span>
@@ -73,13 +74,16 @@ struct Minima {
 namespace conjkit::fleet_minima {
 /// @brief One trajectory file and the physical properties of its object.
 struct Source {
-    std::string id;                 ///< Satellite designator.
-    std::string file;               ///< Path relative to the input root.
-    std::optional<double> radius_m; ///< Per-object hard-body radius in meters.
-    std::optional<Vec3>
-        box_m;           ///< Radial, transverse and normal half widths of its screen in meters.
-    double bound_m{};    ///< Radius of an enclosing sphere for broad-phase rejection.
-    std::size_t group{}; ///< First roster index for this spacecraft. Equal groups never pair.
+    std::string id;                   ///< Satellite designator.
+    std::string file;                 ///< Path relative to the input root.
+    std::optional<double> radius_m{}; ///< Per-object hard-body radius in meters.
+    std::optional<Vec3> box_m{}; ///< Radial, transverse and normal half widths in meters, absent
+                                 ///< for secondary only.
+    double bound_m{}; ///< Optional expansion of the box's derived enclosing radius in meters.
+    std::optional<std::size_t> group{}; ///< Only equal explicit labels suppress a pair.
+
+    /// @return Enclosing radius in meters, zero for secondary only, or no value for invalid widths.
+    [[nodiscard]] std::optional<double> enclosing_radius() const noexcept;
 };
 
 /// @brief One nonempty slice of a source, with a one-interval halo on either side.
@@ -113,12 +117,44 @@ struct Issue {
     pair_screen::Reason reason{};   ///< Why the minima could not be classified.
 };
 
+/// @brief Structural failure that prevents a complete search.
+enum class Error {
+    invalid_tile_width, ///< Tile duration is zero or negative.
+    invalid_request,    ///< Invalid sphere, estimator or probability controls.
+    invalid_source,     ///< Slice points outside the roster or the physical radius is invalid.
+    invalid_volume,     ///< A box cannot supply a finite enclosing sphere.
+    invalid_slice,      ///< Inconsistent time grid, support, frame or spatial bounds.
+    invalid_index       ///< Requested arc is outside the spatial index.
+};
+
+/// @brief Give a stable identifier for a failed search.
+/// @param error Search error.
+/// @return Identifier with static storage or "unknown" for an unrecognized value.
+[[nodiscard]] constexpr std::string_view error_name(Error error) noexcept {
+    switch (error) {
+    case Error::invalid_tile_width:
+        return "invalid_tile_width";
+    case Error::invalid_request:
+        return "invalid_request";
+    case Error::invalid_source:
+        return "invalid_source";
+    case Error::invalid_volume:
+        return "invalid_volume";
+    case Error::invalid_slice:
+        return "invalid_slice";
+    case Error::invalid_index:
+        return "invalid_index";
+    }
+    return "unknown";
+}
+
 /// @brief Search results for one time tile, or for one worker's share of it.
 struct Batch {
     std::vector<Event> events; ///< Local minima, in canonical order after merge().
     std::size_t refined{};     ///< Overlapping interval pairs submitted to the stationary search.
-    std::size_t unresolved{};  ///< Overlaps with no conclusive minimum classification.
+    std::size_t unresolved{};  ///< Unclassified overlaps plus one per failed search or query.
     std::vector<Issue> issues; ///< Deterministic sample of unresolved overlaps and causes.
+    std::optional<Error> error{}; ///< First structural failure, independent of the issue limit.
 };
 
 /// @brief Screening controls shared by every pair in a fleet.
@@ -141,19 +177,22 @@ struct Request {
  * @brief Spatial index of every available arc that overlaps one time tile.
  * @details Construct once, then call query() for each index below size(). Queries only read
  * the index, so separate threads may run them concurrently into separate batches. The roster
- * and tracks must outlive the index.
+ * and tracks must outlive the index and remain unchanged.
  */
 class Search {
   public:
     /**
-     * @brief Bound each supported arc and build the hierarchy.
+     * @brief Check the tile and source slices, bound each supported arc and build the hierarchy.
      * @param request Screening controls.
      * @param roster Immutable source metadata.
      * @param tracks Source slices in this tile.
      * @param tile Signed tile number on the time axis.
+     * @return A ready index or the first structural error.
      */
-    Search(const Request& request, std::span<const Source> roster, std::span<const Slice> tracks,
-           std::int64_t tile);
+    [[nodiscard]] static std::expected<Search, Error> make(const Request& request,
+                                                           std::span<const Source> roster,
+                                                           std::span<const Slice> tracks,
+                                                           std::int64_t tile);
     /// @brief Release the index.
     ~Search();
     /// @brief Transfer the index.
@@ -169,13 +208,16 @@ class Search {
      * @brief Refine every candidate pair owned by one indexed arc.
      * @details The arc with the later start owns an overlap, so visiting each index once
      * reports each pair of overlapping arcs once.
-     * @param index Position below size().
+     * @param index Position below size(). An out-of-range position records Error::invalid_index.
      * @param[in,out] batch Caller-owned results for this thread.
      */
     void query(std::size_t index, Batch& batch) const;
 
   private:
     struct Data;
+    /// @brief Adopt a fully constructed index.
+    /// @param data Validated index and references to caller-owned inputs.
+    explicit Search(std::unique_ptr<const Data> data) noexcept;
     std::unique_ptr<const Data> data_; ///< Entries, hierarchy and borrowed inputs.
 };
 
@@ -193,7 +235,8 @@ class Search {
  * @param roster Immutable source metadata.
  * @param tracks Source slices in this tile.
  * @param tile Signed tile number on the time axis.
- * @return Ordered events and unresolved counts.
+ * @return Ordered events and unresolved counts. A failed construction sets Batch::error and
+ * increments Batch::unresolved even when diagnostics are disabled.
  */
 [[nodiscard]] Batch search(const Request& request, std::span<const Source> roster,
                            std::span<const Slice> tracks, std::int64_t tile);

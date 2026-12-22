@@ -3,7 +3,7 @@
 # @author Watson
 cmake_minimum_required(VERSION 3.23)
 project(conjkit_examples LANGUAGES CXX)
-find_package(conjkit 0.4 CONFIG REQUIRED COMPONENTS core study assessment screening probability)
+find_package(conjkit 0.4 CONFIG REQUIRED COMPONENTS core study assessment geometry probability)
 enable_testing()
 if(NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
   set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
@@ -28,7 +28,7 @@ add_test(NAME example.ground_replay COMMAND ground_replay
          "${CMAKE_CURRENT_SOURCE_DIR}/synthetic.cdm")
 
 add_executable(replay_study replay_study.cpp)
-target_link_libraries(replay_study PRIVATE conjkit::screening)
+target_link_libraries(replay_study PRIVATE conjkit::geometry conjkit::assessment)
 add_test(NAME example.replay_study COMMAND replay_study)
 
 add_executable(rate_study rate_study.cpp)

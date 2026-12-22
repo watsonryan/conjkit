@@ -48,6 +48,8 @@ std::expected<Outcome, Error> evaluate(const Request& request) {
     using enum methods::Method;
     switch (*method) {
     case hall_assess:
+        if (auto x = std::get_if<Hall>(in))
+            return hall::assess(x->encounter, x->options.conditioning);
         if (auto x = std::get_if<hall::Encounter>(in)) return hall::assess(*x);
         break;
     case hall_two:

@@ -263,6 +263,10 @@ struct FosterSettings {
             region,           zero_miss, max_refinements, relative_tolerance, minimum_variance_m2,
             covariance_policy};
     }
+
+    /// @param other Settings from another request.
+    /// @return True when every setting matches exactly.
+    constexpr bool operator==(const FosterSettings& other) const noexcept = default;
 };
 
 /// @brief One predeclared, single-shard Gaussian disk sample.
@@ -276,6 +280,10 @@ struct SampleSettings {
         return trials > 0 && trials <= sampling::max_shard_trials && confidence > 0. &&
                confidence < 1.;
     }
+
+    /// @param other Settings from another request.
+    /// @return True when every setting matches exactly.
+    constexpr bool operator==(const SampleSettings& other) const noexcept = default;
 };
 
 /// @brief Empty settings select method defaults where the method permits them.
@@ -297,6 +305,10 @@ struct Request {
             },
             options);
     }
+
+    /// @param other Settings from another request.
+    /// @return True when every setting matches exactly.
+    constexpr bool operator==(const Request& other) const noexcept = default;
 };
 
 /// @brief Check plane compatibility and numerical controls before planning a study.

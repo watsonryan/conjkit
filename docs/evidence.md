@@ -129,7 +129,7 @@ original notification even when a local estimate is smaller.
   independently derived numerical enclosure. Statistical limits alone
   cannot establish clearance under this policy.
 
-For native [study results](../study/include/conjkit/study.hpp), use
+For native [study results](../study/include/conjkit/study/results.hpp), use
 `Row::measurement()` to distinguish Pc, expected entries, an upper bound
 and a sample fraction. `study::assess` no longer accepts raw doubles.
 Use a `study::CollisionProbability` threshold with either of these inputs.

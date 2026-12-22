@@ -372,6 +372,81 @@ hall::Encounter head_on() {
     return e;
 }
 
+/// @brief Anisotropic RTN marginals must give the same Hall results as their inertial rotation.
+void hall_axes() {
+    using M = methods::Method;
+    auto rtn = head_on();
+    const double speed = rtn.primary.velocity_mps[1];
+    rtn.primary = {{0., 7.e6, 0.}, {-speed, 0., 0.}};
+    rtn.secondary = {{0., 7.e6, 0.}, {speed, 0., 0.}};
+    for (auto* block : {&rtn.primary_covariance, &rtn.secondary_covariance}) {
+        (*block)[0][0] = 4.;
+        (*block)[1][1] = 100.;
+        (*block)[2][2] = 25.;
+    }
+    // R is +Y, T is ±X and N is ±Z. The signs cancel on a diagonal covariance.
+    auto inertial = rtn;
+    for (auto* block : {&inertial.primary_covariance, &inertial.secondary_covariance}) {
+        (*block)[0][0] = 100.;
+        (*block)[1][1] = 4.;
+    }
+    study::LocalEncounter local{{rtn}};
+    local.study.covariance_basis = encounter::Basis::rtn;
+    study::StudySpec spec{local, {{{M::hall_assess}}, {{M::hall_two}}, {{M::hall_three}}}};
+    const auto prepared = study::prepare(spec);
+    CHECK(prepared);
+    if (!prepared) return;
+    const auto& saved = std::get<study::LocalEncounter>(prepared->spec().source).study;
+    CHECK(saved.covariance_basis == encounter::Basis::rtn &&
+          saved.encounter.primary_covariance == rtn.primary_covariance &&
+          saved.encounter.secondary_covariance == rtn.secondary_covariance);
+    study::Workspace work;
+    const auto batch = study::execute(*prepared, work);
+    CHECK(batch && batch->complete() && batch->rows.size() == 3);
+    if (!batch || !batch->complete() || batch->rows.size() != 3) return;
+    for (const auto& row : batch->rows) {
+        CHECK(row.specialized);
+        if (!row.specialized) return;
+    }
+    const auto assessment = hall::assess(inertial);
+    const auto& actual =
+        std::get<std::expected<hall::Assessment, hall::Error>>(*batch->rows[0].specialized);
+    CHECK(actual && assessment && actual->sigma_time_s == assessment->sigma_time_s);
+    for (unsigned i : {1u, 2u}) {
+        const auto expected =
+            i == 1 ? hall::two_dimensional(inertial) : hall::three_dimensional(inertial);
+        const auto& result =
+            std::get<std::expected<hall::Result, hall::Error>>(*batch->rows[i].specialized);
+        CHECK(result && expected && result->evidence.nc == expected->evidence.nc);
+    }
+
+    auto& source = std::get<study::LocalEncounter>(spec.source).study;
+    source.covariance_basis = encounter::Basis::unspecified;
+    CHECK(study::prepare(spec) == std::unexpected(study::Error::invalid_input));
+    source.covariance_basis = encounter::Basis::inertial;
+    source.frame = encounter::Frame::unspecified;
+    CHECK(study::prepare(spec) == std::unexpected(study::Error::invalid_input));
+}
+
+/// @brief Strict Hall assessment must reject a singular position block without clipping it.
+void hall_conditioning() {
+    auto encounter = head_on();
+    encounter.primary_covariance[2][2] = encounter.secondary_covariance[2][2] = 0.;
+    study::LocalEncounter local{{encounter}};
+    local.options.orbit.conditioning = rates::Conditioning::strict;
+    const auto prepared = study::prepare({local, {{{methods::Method::hall_assess}}}});
+    CHECK(prepared);
+    if (!prepared) return;
+    study::Workspace work;
+    const auto batch = study::execute(*prepared, work);
+    CHECK(batch && !batch->complete() && batch->rows.size() == 1 &&
+          batch->rows.front().specialized);
+    if (!batch || batch->rows.size() != 1 || !batch->rows.front().specialized) return;
+    const auto& result =
+        std::get<std::expected<hall::Assessment, hall::Error>>(*batch->rows.front().specialized);
+    CHECK(result == std::unexpected(hall::Error::covariance));
+}
+
 /// @brief Keep multiple forced reductions distinct from automatic stage adoption.
 void tagged_encounters() {
     using M = methods::Method;
@@ -385,6 +460,12 @@ void tagged_encounters() {
         auto batch = study::execute(*prepared, work);
         CHECK(batch && batch->complete() && batch->rows.size() == 3 && work.specialized_calls == 3);
         if (batch && batch->rows.size() == 3) {
+            CHECK(batch->reconciles(*prepared));
+            for (unsigned i : {0u, 2u}) {
+                auto edited = *batch;
+                std::swap(edited.rows[1].specialized, edited.rows[i].specialized);
+                CHECK(!edited.reconciles(*prepared));
+            }
             CHECK(batch->rows[1].specialized && batch->rows[2].specialized &&
                   !batch->rows[1].measurement() && !batch->rows[2].measurement());
             for (unsigned i : {1u, 2u}) {
@@ -720,6 +801,8 @@ int main() {
     subcase("registry.order", order);
     ephemerides();
     encounters();
+    hall_axes();
+    hall_conditioning();
     subcase("registry.sources", tagged_encounters);
     rates_and_sequence();
     trials();

@@ -117,6 +117,7 @@ reports each change and `strict` disables it.
 
 | Guide | Covers |
 | --- | --- |
+| [C++ architecture](architecture.md) | Library dependencies, checked inputs, study headers and migration guidance |
 | [Trajectories](trajectory.md) | Native and OEM samples on a shared TAI grid with bounded interpolation |
 | [Geometry conventions](geometry.md) | Frame, covariance, geometry and study-policy conventions |
 | [Screen](screen.md) | Bound separation on a curved segment or test a constant-velocity pass |

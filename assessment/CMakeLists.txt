@@ -39,9 +39,9 @@ if(CONJKIT_FLIGHT)
 endif()
 
 conjkit_component(assessment SOURCES policy/assessment.cpp)
-conjkit_component(manifest SOURCES evidence/manifest.cpp LINKS conjkit::digest)
+conjkit_component(manifest LIBRARY provenance SOURCES evidence/manifest.cpp LINKS conjkit::digest)
 conjkit_component(evidence SOURCES evidence/evidence.cpp LINKS conjkit::assessment conjkit::sequence
                   TEST_LABELS review_regression)
 conjkit_component(history SOURCES reporting/history.cpp LINKS conjkit::reporting)
 conjkit_component(audit SOURCES evidence/audit.cpp
-                  LINKS conjkit::assessment conjkit::digest conjkit::evidence)
+                  LINKS conjkit::assessment conjkit::digest conjkit::evidence conjkit::manifest)
