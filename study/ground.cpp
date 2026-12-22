@@ -6,6 +6,7 @@
 #include <conjkit/ground.hpp>
 #include <conjkit/errors.hpp>
 #include <conjkit/io/multistep.hpp>
+#include "core/numerics/vec3.hpp"
 #include "screening/fleet/orbital_inventory.hpp"
 
 #include <algorithm>
@@ -371,7 +372,7 @@ bool matches_state(const CartesianState& knot, const io::State& reported,
     if (!limits)
         return knot.position_m == reported.position_m && knot.velocity_mps == reported.velocity_m_s;
     const auto residual = [](const auto& a, const auto& b) {
-        return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        return numerics::norm({a[0] - b[0], a[1] - b[1], a[2] - b[2]});
     };
     return residual(knot.position_m, reported.position_m) <= limits->position_limit_m &&
            residual(knot.velocity_mps, reported.velocity_m_s) <= limits->velocity_limit_m_s;

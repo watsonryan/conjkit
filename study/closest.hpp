@@ -130,8 +130,8 @@ closest(const trajectory::Arc& first, const trajectory::Arc& second, Instant beg
             curve.v[offset == 0. ? 0 : 2] = v;
         }
         point.tca = {begin.tai_ns + std::llround(offset)};
-        point.miss_m = std::hypot(x[0].hi, x[1].hi, x[2].hi);
-        point.speed_mps = std::hypot(v[0].hi, v[1].hi, v[2].hi);
+        point.miss_m = length(x);
+        point.speed_mps = length(v);
         point.squared = inner(x, x);
         if (!std::isfinite(point.miss_m) || !std::isfinite(point.speed_mps) ||
             !std::isfinite(point.squared.hi) ||

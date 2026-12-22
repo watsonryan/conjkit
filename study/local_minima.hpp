@@ -235,9 +235,8 @@ inline Reason record(const std::array<Arcs, 2>& tracks, std::size_t i, Instant o
         event.position_m[k] = (states[1].position[k] - states[0].position[k]).hi;
         event.velocity_mps[k] = (states[1].velocity[k] - states[0].velocity[k]).hi;
     }
-    const auto length = [](Vec3 x) { return std::hypot(x[0], x[1], x[2]); };
-    event.miss_m = length(event.position_m);
-    event.speed_mps = length(event.velocity_mps);
+    event.miss_m = numerics::norm(event.position_m);
+    event.speed_mps = numerics::norm(event.velocity_mps);
     if (!std::isfinite(event.miss_m) || !std::isfinite(event.speed_mps))
         return Reason::arithmetic_range;
     if (event.miss_m > request.sphere.radius_m) return Reason::none;
@@ -337,8 +336,7 @@ inline FleetResult fleet_minima(std::span<const Instant> edges, minima::Arcs a, 
         }
         if (!direction.first) {
             const auto& p = curve.x.front();
-            if (std::hypot(p[0].hi, p[1].hi, p[2].hi) / 3. <= request.sphere.radius_m)
-                issue(Reason::plateau);
+            if (length(p) / 3. <= request.sphere.radius_m) issue(Reason::plateau);
             continue;
         }
         previous = direction.last;

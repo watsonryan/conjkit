@@ -75,7 +75,7 @@ inline Covariance3 product(Covariance3 a, const Covariance3& b) noexcept {
  * @return Frobenius norm.
  */
 inline double magnitude(const Covariance3& a) noexcept {
-    return std::hypot(norm(a[0]), norm(a[1]), norm(a[2]));
+    return norm({norm(a[0]), norm(a[1]), norm(a[2])});
 }
 
 /// @brief Compensated scalar accumulation.

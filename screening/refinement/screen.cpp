@@ -266,8 +266,9 @@ std::expected<LinearPass, Error> closest(const CartesianState& state, double end
             return std::unexpected(Error::arithmetic_range);
         pass.tca_s = std::clamp(-projection / speed2, t.low, t.high);
     }
-    pass.miss_m = std::hypot(std::fma(v[0], pass.tca_s, r[0]), std::fma(v[1], pass.tca_s, r[1]),
-                             std::fma(v[2], pass.tca_s, r[2]));
+    pass.miss_m =
+        numerics::norm({std::fma(v[0], pass.tca_s, r[0]), std::fma(v[1], pass.tca_s, r[1]),
+                        std::fma(v[2], pass.tca_s, r[2])});
     if (!std::isfinite(pass.miss_m)) return std::unexpected(Error::arithmetic_range);
     return pass;
 }

@@ -6,6 +6,7 @@
 #pragma once
 #include <conjkit/trajectory.hpp>
 #include "core/numerics/compensated.hpp"
+#include "core/numerics/vec3.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -19,7 +20,13 @@ using numerics::Row;
 using numerics::Wide;
 
 using conjkit::delta_ns;
-using trajectory::status_reason;
+
+/// @brief Measure a compensated vector by its leading parts.
+/// @param x Three components with their low-order parts.
+/// @return Length of the rounded vector, in the units of its components.
+inline double length(const Row<3>& x) noexcept {
+    return numerics::norm({x[0].hi, x[1].hi, x[2].hi});
+}
 
 /// @brief Count TAI nanoseconds without signed overflow across the origin.
 /// @param first Earlier instant.
@@ -74,7 +81,6 @@ inline State sample(const trajectory::Arc& arc, Instant origin, double offset_ns
 /// @param delta Relative position in meters.
 /// @return RTN displacement, absent for undefined or poorly conditioned axes.
 inline std::optional<Vec3> rtn(const State& primary, Vec3 delta) {
-    const auto length = [](const Row<3>& x) { return std::hypot(x[0].hi, x[1].hi, x[2].hi); };
     const auto r = length(primary.position), v = length(primary.velocity);
     if (!std::isnormal(r) || !std::isnormal(v)) return {};
     const auto radial = normalized(primary.position, r);

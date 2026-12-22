@@ -217,9 +217,8 @@ Visit characterize(const trajectory::Ledger& ledger, const orbital_fleet::Pair& 
     }
     visit.tca_offset_ns = point->offset_ns;
     const auto& relative = point->relative;
-    const auto norm = [](Vec3 x) { return std::hypot(x[0], x[1], x[2]); };
-    const auto miss = norm(relative.position_m);
-    const auto speed = norm(relative.velocity_mps);
+    const auto miss = numerics::norm(relative.position_m);
+    const auto speed = numerics::norm(relative.velocity_mps);
     if (std::isfinite(miss)) {
         visit.miss_m = miss;
         if (radius) visit.clearance_m = miss - radius->meters;

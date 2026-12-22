@@ -16,8 +16,8 @@ std::optional<Relative> relative(const trajectory::Arc& primary, const trajector
         point.position_m[j] = (b.position[j] - a.position[j]).hi;
         point.velocity_mps[j] = (b.velocity[j] - a.velocity[j]).hi;
     }
-    const auto norm = [](const Vec3& v) { return std::hypot(v[0], v[1], v[2]); };
-    if (!std::isfinite(norm(point.position_m)) || !std::isfinite(norm(point.velocity_mps)))
+    if (!std::isfinite(numerics::norm(point.position_m)) ||
+        !std::isfinite(numerics::norm(point.velocity_mps)))
         return {};
     point.rtn_m = detail::rtn(a, point.position_m);
     return point;
