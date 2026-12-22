@@ -1,0 +1,11 @@
+<oem id="CCSDS_OEM_VERS" version="2.0">
+<header><CREATION_DATE>2020-01-01T00:00:00</CREATION_DATE><ORIGINATOR>TEST</ORIGINATOR></header>
+<body><segment><metadata>
+<OBJECT_NAME>A</OBJECT_NAME><OBJECT_ID>2001-001A</OBJECT_ID>
+<CENTER_NAME>EARTH</CENTER_NAME><REF_FRAME>GCRF</REF_FRAME>
+<TIME_SYSTEM>UTC</TIME_SYSTEM><START_TIME>2020-01-01T00:00:01</START_TIME>
+<STOP_TIME>2020-01-01T00:00:01</STOP_TIME></metadata>
+<data><stateVector><EPOCH>2020-01-01T00:00:01</EPOCH>
+<X units="km">1</X><Y units="km">2</Y><Z units="km">3</Z>
+<X_DOT units="km/s">-4</X_DOT><Y_DOT units="km/s">5</Y_DOT><Z_DOT units="km/s">6</Z_DOT>
+</stateVector></data></segment></body></oem>

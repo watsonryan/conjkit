@@ -15,8 +15,10 @@
 namespace conjkit::rates::detail {
 /// @brief Circular constant in binary64.
 inline constexpr double pi = std::numbers::pi;
-/// @brief Natural log of two pi.
-inline const double log_tau = std::log(2 * pi);
+/// @brief Natural log of the binary64 value of two pi, rounded to binary64.
+/// @details Written out, so the value is fixed at compile time on every platform and does
+/// not depend on the rounding of a library logarithm.
+inline constexpr double log_tau = 0x1.d67f1c864beb4p+0;
 
 using numerics::add;
 using numerics::dot;

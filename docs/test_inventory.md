@@ -7,7 +7,7 @@ Regenerate with python3 -B tools/test_inventory.py build/presets/cli > docs/test
 
 # Test inventory
 
-The CLI preset registers 88 tests: 74 library tests and 14 process tests.
+The CLI preset registers 96 tests: 82 library tests and 14 process tests.
 The release and validation presets register the library tests alone.
 `cli.test_inventory` fails when this file differs from the build.
 
@@ -23,6 +23,7 @@ The release and validation presets register the library tests alone.
 | `conjkit.catalog` | — |
 | `conjkit.conditional` | review_regression, study |
 | `conjkit.contracts` | — |
+| `conjkit.coverage_report` | — |
 | `conjkit.credibility` | — |
 | `conjkit.diagnostics` | — |
 | `conjkit.digest` | — |
@@ -81,6 +82,13 @@ The release and validation presets register the library tests alone.
 | `conjkit.trajectory_consumers` | — |
 | `conjkit.transition` | review_regression |
 | `conjkit.uncertainty` | — |
+| `fuzz.replay.cdm_kvn` | fuzz |
+| `fuzz.replay.cdm_xml` | fuzz |
+| `fuzz.replay.csv` | fuzz |
+| `fuzz.replay.epoch` | fuzz |
+| `fuzz.replay.ocm_kvn` | fuzz |
+| `fuzz.replay.oem_kvn` | fuzz |
+| `fuzz.replay.oem_xml` | fuzz |
 | `study.adapters` | registry.coverage, review_regression, study |
 | `study.fleet_minima` | review_regression, study |
 | `study.fleet_search` | study |
@@ -121,6 +129,13 @@ Select a test by the acceptance case it reproduces with `ctest -L`.
 | `f5.link` | `conjkit.replay_linkage` |
 | `f5.units` | `conjkit.io.units` |
 | `f9.edges` | `conjkit.plane_edges` |
+| `fuzz` | `fuzz.replay.cdm_kvn` |
+| `fuzz` | `fuzz.replay.cdm_xml` |
+| `fuzz` | `fuzz.replay.csv` |
+| `fuzz` | `fuzz.replay.epoch` |
+| `fuzz` | `fuzz.replay.ocm_kvn` |
+| `fuzz` | `fuzz.replay.oem_kvn` |
+| `fuzz` | `fuzz.replay.oem_xml` |
 | `registry.coverage` | `study.adapters` |
 | `scale.exact` | `conjkit.tiles.exact` |
 | `scale.preparation` | `conjkit.preparation_scaling` |

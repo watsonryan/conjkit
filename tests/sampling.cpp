@@ -141,7 +141,7 @@ void zero_hits() {
     for (auto n : {1ULL, 29'957'321ULL, 29'957'322ULL}) {
         const auto study = fixed({n, 0}, .95, .1);
         const auto analytic = -std::expm1(std::log(.05) / static_cast<double>(n));
-        CHECK(study && study->precision == Precision::inadequate && !study->fraction);
+        CHECK(study && study->precision == Precision::inadequate && study->fraction == 0.);
         CHECK(study && std::abs(study->marginal.upper / analytic - 1.) < 1.e-14);
         CHECK(study && (study->marginal.upper < 1e-7) == (n == 29'957'322ULL));
     }

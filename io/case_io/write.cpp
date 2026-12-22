@@ -192,8 +192,8 @@ Object manifest(const Case& c, const study::PreparedStudy& prepared) {
                  {"expires_ns", integer(p->expires.tai_ns)},
                  {"conditioning", q(p->conditioning)}}));
         };
-        for (const auto& p : v.catalog)
-            add(p, v.scenarios.front().id);
+        for (const auto& product : v.catalog)
+            add(product, v.scenarios.front().id);
         for (const auto& s : v.scenarios) {
             Object scenario{
                 {"id", q(s.id)},
@@ -212,8 +212,8 @@ Object manifest(const Case& c, const study::PreparedStudy& prepared) {
                                              {"measurement", q(digest::hex(e->measurement))}});
             }
             scenarios.push_back(obj(scenario));
-            for (const auto& p : s.overlay)
-                add(p, s.id);
+            for (const auto& product : s.overlay)
+                add(product, s.id);
         }
         model["products"] = list(products);
         model["scenarios"] = list(scenarios);

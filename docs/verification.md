@@ -49,6 +49,9 @@ Keep strict floating-point arithmetic when compiling inline validators.
 | `CONJKIT_VALIDATION=ON` | Build [offline validation tools](../validation/README.md) |
 | `CONJKIT_CDM_CORPUS=PATH` | Include the [53-message decoder test](../io/README.md#verification) |
 | `CONJKIT_UBSAN=ON` | Check undefined behavior with Clang or GCC |
+| `CONJKIT_WARNINGS_AS_ERRORS=ON` | Fail on a compiler warning in conjkit sources. Every preset sets it. A sanitizer build keeps its warnings without failing |
+| `CONJKIT_CLANG_TIDY=COMMAND` | Check each library source with [clang-tidy](../.clang-tidy) as it compiles |
+| `CONJKIT_FUZZ=ON` | Build a [libFuzzer target](../fuzz/README.md) for each decoder, with Clang |
 | `CONJKIT_FLIGHT=ON` | Restrict the build to reporting and types and [audit the archive](../cmake/check_flight.cmake). `CONJKIT_FRAME_LIMIT` optionally caps individual frames |
 
 For a local numerical test run without an external corpus, use a C++23
@@ -176,6 +179,45 @@ does not establish a universal rounding guarantee.
   from the restricted package. The [orbital sampling](orbital_sampling.md)
   checks include 5,000 circular passes. The optional product corpus
   supplies 106 full inertial state covariances.
+
+## Static checks, fuzzing and coverage
+
+Every preset builds with `-Wall -Wextra -Wpedantic -Wshadow
+-Wfloat-conversion` and treats a warning as an error. Configure with
+`-DCONJKIT_WARNINGS_AS_ERRORS=OFF` to build with a compiler that reports
+a warning these sources have not met.
+
+```sh
+python3 -m pip install --only-binary=:all: --no-deps -r requirements/lint.lock
+ruff check .
+cmake --preset tidy
+cmake --build --preset tidy
+```
+
+`ruff` checks every Python tool, test and validation script for errors
+with the rules in [ruff.toml](../ruff.toml). The tidy preset runs
+clang-tidy on the libraries with the checks in
+[.clang-tidy](../.clang-tidy), which also records why each excluded check
+is left out. The command-line tool is not covered, because its JSON
+parser does not compile under the Clang release that the pinned
+clang-tidy is built from. Both versions are pinned in
+[lint.lock](../requirements/lint.lock). On macOS the pinned clang-tidy
+needs the SDK path, so configure with
+`-DCONJKIT_CLANG_TIDY="clang-tidy;--extra-arg=-isysroot;--extra-arg=$(xcrun --show-sdk-path)"`.
+
+The [decoder fuzz targets](../fuzz/README.md) cover the CDM, OEM, OCM, CSV
+and epoch readers. Their saved inputs are replayed in every test run.
+
+```sh
+cmake --preset coverage -DCONJKIT_DEPENDENCIES=FETCH
+cmake --build --preset coverage
+python3 -B tools/coverage.py build/presets/coverage
+```
+
+The [coverage tool](../tools/coverage.py) runs the tests of a Clang build
+with source coverage and prints the lines executed in each directory of
+shipped sources. Tests, examples, validation drivers and dependencies are
+left out. CI publishes the same table in the summary of its coverage job.
 
 ## External numerical comparison
 

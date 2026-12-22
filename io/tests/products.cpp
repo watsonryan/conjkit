@@ -311,9 +311,9 @@ void xml_comment_ownership(const std::string& input) {
 <COMMENT>DCP Sensitivity Vector RTN Pos = 1 2 3 [m]</COMMENT>
 <COMMENT>DCP Sensitivity Vector RTN Vel = -3 -2 -1 [m/s]</COMMENT>
 )";
-    const std::string second = "<OBJECT>OBJECT2</OBJECT>";
+    const std::string object = "<OBJECT>OBJECT2</OBJECT>";
     for (bool before : {true, false}) {
-        const auto text = change(input, second, before ? leading + second : second + leading);
+        const auto text = change(input, object, before ? leading + object : object + leading);
         const auto result = parse_provider_cdm_xml(text);
         CHECK(result && result->raw == text);
         const auto& a = result->objects[0];
@@ -325,12 +325,12 @@ void xml_comment_ownership(const std::string& input) {
         CHECK(b.density && b.density->uncertainty == .2 && b.density->position_m[2] == 3 &&
               b.density->velocity_m_s[0] == -3);
     }
-    const auto both = change(change(input, second, leading + second), "<OBJECT>OBJECT1",
+    const auto both = change(change(input, object, leading + object), "<OBJECT>OBJECT1",
                              "<COMMENT>COVARIANCE_SCALE_FACTOR = 2</COMMENT><OBJECT>OBJECT1");
     const auto result = parse_provider_cdm_xml(both);
     CHECK(result && result->objects[0].covariance_scale == 2 &&
           result->objects[1].covariance_scale == 3);
-    CHECK(!parse_provider_cdm_xml(change(both, second, second + leading)));
+    CHECK(!parse_provider_cdm_xml(change(both, object, object + leading)));
     CHECK(!parse_provider_cdm_xml(
         change(input, "<metadata>", "<metadata><COMMENT>HBR = 8 [m]</COMMENT>")));
     CHECK(!parse_provider_cdm_xml(
@@ -342,14 +342,14 @@ void xml_comment_ownership(const std::string& input) {
     const auto split =
         change(change(input, "</stateVector>",
                       "<COMMENT>DCP Density Forecast Uncertainty = 0.2</COMMENT></stateVector>"),
-               second,
+               object,
                "<COMMENT>DCP Sensitivity Vector RTN Pos = 1 2 3 [m]</COMMENT>"
                "<COMMENT>DCP Sensitivity Vector RTN Vel = -3 -2 -1 [m/s]</COMMENT>" +
-                   second);
+                   object);
     CHECK(!parse_provider_cdm_xml(split));
     // A leading comment must retain its source line after segment ownership is resolved.
     const auto invalid =
-        change(input, second, "\n<COMMENT>EXCLUSION_VOLUME_RADIUS = -7 [m]</COMMENT>\n" + second);
+        change(input, object, "\n<COMMENT>EXCLUSION_VOLUME_RADIUS = -7 [m]</COMMENT>\n" + object);
     const auto reason = parse_provider_cdm_xml(invalid);
     CHECK(!reason && reason.error().line == 18);
 }

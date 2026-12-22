@@ -154,11 +154,11 @@ class Inventory {
     /// @param stop Cancellation checked before each replay.
     /// @return Reconciled evidence or failure without any completeness claim.
     [[nodiscard]] std::expected<Study, Error> join(std::span<const Packet> packets,
-                                                   std::function<bool()> stop = {}) const;
+                                                   const std::function<bool()>& stop = {}) const;
     /// @brief Stream the local roster in canonical order with one active job.
     /// @param stop Cancellation checked between jobs.
     /// @return Reconciled evidence or failure.
-    [[nodiscard]] std::expected<Study, Error> scan(std::function<bool()> stop = {}) const;
+    [[nodiscard]] std::expected<Study, Error> scan(const std::function<bool()>& stop = {}) const;
 
   private:
     /// @brief Construct only from a validated plan.

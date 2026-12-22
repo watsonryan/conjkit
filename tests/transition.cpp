@@ -88,7 +88,7 @@ void position(double jump, double dv = 1. / 1024., bool extra = false) {
     trajectory::Request request{at(0s), at(6s), io::Frame::gcrf, 6s};
     request.issue = &issue;
     const auto l = trajectory::normalize(sources, table, request);
-    if (jump)
+    if (jump != 0.)
         CHECK(!l && l.error() == trajectory::Error::position_discontinuity && issue.object == 10 &&
               issue.epoch == at(3s) && issue.residual == jump);
     if (l) CHECK(!l->request().issue);
@@ -115,10 +115,10 @@ void position(double jump, double dv = 1. / 1024., bool extra = false) {
                 long(removed), s.study.pairs.at(0).detail.visits.size());
     CHECK(!removed);
     CHECK(result->complete() && s.changes.size() == 1 &&
-          s.changes[0].change == (dv ? VisitChange::shifted : VisitChange::repeated));
+          s.changes[0].change == (dv != 0. ? VisitChange::shifted : VisitChange::repeated));
     const auto& detail = s.study.pairs.at(0).detail;
     CHECK(detail.visits.size() == 1 && detail.visits.front().confirmed);
-    const double truth = dv ? 3. + 2048. / 1025. : 5.;
+    const double truth = dv != 0. ? 3. + 2048. / 1025. : 5.;
     CHECK(std::ranges::any_of(detail.cells, [&](const auto& cell) {
         const auto t = (l->edges()[cell.slab].tai_ns - at(0s).tai_ns) * 1.e-9;
         const auto h = (l->edges()[cell.slab + 1].tai_ns - l->edges()[cell.slab].tai_ns) * 1.e-9;

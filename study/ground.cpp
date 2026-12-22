@@ -547,7 +547,7 @@ bool localized_crossings(const orbital_fleet::Pair& pair, const orbital_fleet::P
         if (!volume || volume->dimension_error_m != 0.) return false;
         for (const auto* shape : {&volume->first, &volume->last}) {
             const auto* ball = std::get_if<screen::Sphere>(shape);
-            if (!ball || (radius && radius != ball->radius_m)) return false;
+            if (!ball || (radius != 0. && radius != ball->radius_m)) return false;
             radius = ball->radius_m;
         }
     }

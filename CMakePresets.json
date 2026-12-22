@@ -16,7 +16,8 @@
       "installDir": "${sourceDir}/build/presets/${presetName}/install",
       "cacheVariables": {
         "BUILD_TESTING": "ON",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CONJKIT_WARNINGS_AS_ERRORS": "ON"
       }
     },
     {
@@ -76,6 +77,31 @@
       "displayName": "Restricted reporting build",
       "inherits": "release",
       "cacheVariables": { "CONJKIT_FLIGHT": "ON" }
+    },
+    {
+      "name": "tidy",
+      "displayName": "Static checks of the libraries with clang-tidy",
+      "inherits": "release",
+      "cacheVariables": { "CONJKIT_CLANG_TIDY": "clang-tidy" }
+    },
+    {
+      "name": "coverage",
+      "displayName": "Line coverage of the test suite, with Clang",
+      "inherits": "relwithdebinfo",
+      "cacheVariables": { "CONJKIT_BUILD_CLI": "ON" },
+      "environment": {
+        "CXXFLAGS": "$penv{CXXFLAGS} -fprofile-instr-generate -fcoverage-mapping"
+      }
+    },
+    {
+      "name": "fuzz",
+      "displayName": "libFuzzer targets for the decoders, with Clang",
+      "inherits": "relwithdebinfo",
+      "cacheVariables": { "CONJKIT_FUZZ": "ON" },
+      "environment": {
+        "CXXFLAGS": "$penv{CXXFLAGS} -fsanitize=fuzzer-no-link,address -fno-omit-frame-pointer",
+        "ASAN_OPTIONS": "halt_on_error=1"
+      }
     }
   ],
   "buildPresets": [
@@ -88,7 +114,19 @@
     { "name": "validation", "inherits": "base", "configurePreset": "validation" },
     { "name": "ubsan", "inherits": "base", "configurePreset": "ubsan", "configuration": "RelWithDebInfo" },
     { "name": "asan", "inherits": "base", "configurePreset": "asan", "configuration": "RelWithDebInfo" },
-    { "name": "flight", "inherits": "base", "configurePreset": "flight" }
+    { "name": "flight", "inherits": "base", "configurePreset": "flight" },
+    {
+      "name": "tidy",
+      "inherits": "base",
+      "configurePreset": "tidy",
+      "targets": [
+        "conjkit_digest", "conjkit_encounter", "conjkit_reporting", "conjkit_trajectory",
+        "conjkit_probability", "conjkit_io", "conjkit_assessment", "conjkit_screening",
+        "conjkit_study"
+      ]
+    },
+    { "name": "coverage", "inherits": "base", "configurePreset": "coverage", "configuration": "RelWithDebInfo" },
+    { "name": "fuzz", "inherits": "base", "configurePreset": "fuzz", "configuration": "RelWithDebInfo", "targets": ["conjkit_fuzzers"] }
   ],
   "testPresets": [
     {
@@ -106,6 +144,14 @@
     { "name": "validation", "inherits": "base", "configurePreset": "validation" },
     { "name": "ubsan", "inherits": "base", "configurePreset": "ubsan", "configuration": "RelWithDebInfo" },
     { "name": "asan", "inherits": "base", "configurePreset": "asan", "configuration": "RelWithDebInfo" },
-    { "name": "flight", "inherits": "base", "configurePreset": "flight" }
+    { "name": "flight", "inherits": "base", "configurePreset": "flight" },
+    { "name": "coverage", "inherits": "base", "configurePreset": "coverage", "configuration": "RelWithDebInfo" },
+    {
+      "name": "fuzz",
+      "inherits": "base",
+      "configurePreset": "fuzz",
+      "configuration": "RelWithDebInfo",
+      "filter": { "include": { "label": "fuzz.run" } }
+    }
   ]
 }

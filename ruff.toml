@@ -1,0 +1,11 @@
+## @file ruff.toml
+# @brief Lint every Python tool, test and validation script for errors, not for style.
+# @author Watson
+target-version = "py39"
+line-length = 100
+
+[lint]
+# Syntax and import errors, undefined and unused names, and the pylint error class.
+select = ["E4", "E7", "E9", "F", "PLE"]
+# A tensor sum indexes with k and l, and a short lambda may name a formula in place.
+ignore = ["E741", "E731"]

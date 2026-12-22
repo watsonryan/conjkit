@@ -587,12 +587,12 @@ std::expected<Study, Error> collect(const Inventory& roster, std::span<const Ins
 }
 } // namespace
 
-std::expected<Study, Error> Inventory::scan(std::function<bool()> stop) const {
+std::expected<Study, Error> Inventory::scan(const std::function<bool()>& stop) const {
     return collect(*this, data_->edges, data_->pairs, {}, stop);
 }
 
 std::expected<Study, Error> Inventory::join(std::span<const Packet> packets,
-                                            std::function<bool()> stop) const {
+                                            const std::function<bool()>& stop) const {
     std::vector<std::optional<digest::Hash>> submitted(size());
     for (const auto& p : packets) {
         if (p.snapshot != identity()) return std::unexpected(Error::stale);

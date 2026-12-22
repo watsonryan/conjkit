@@ -288,7 +288,7 @@ void near_tangent() {
         for (auto dynamics : {Dynamics::two_body, Dynamics::alternate}) {
             Window window{mu, -90., 90., 15., 0., 8192};
             auto result = evaluate(pair, window, dynamics);
-            if (!offset) {
+            if (offset == 0.) {
                 CHECK(result == std::unexpected(Error::unresolved_contact));
                 continue;
             }
@@ -336,7 +336,7 @@ void small_draw() {
     CHECK(draw);
     if (!draw) return;
     const auto delta = (*draw)[0].velocity_mps[2];
-    CHECK(delta && longitude + delta == longitude);
+    CHECK(delta != 0. && longitude + delta == longitude);
     auto result = trial(plan, 0);
     CHECK(result &&
           std::abs(result->initial[0].position_m[0] - (std::cos(longitude) - delta)) < 1.e-31);

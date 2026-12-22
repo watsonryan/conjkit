@@ -178,12 +178,15 @@ function(conjkit_check_domains)
   set(throwing io/src/epoch_text.hpp io/src/products.cpp io/src/xml.cpp
       screening/refinement/schedule.cpp study/execution.cpp)
   # Tests, examples and drivers follow the same rule for naming a header.
-  file(GLOB_RECURSE sources RELATIVE "${PROJECT_SOURCE_DIR}" CONFIGURE_DEPENDS
-       "${PROJECT_SOURCE_DIR}/*.cpp" "${PROJECT_SOURCE_DIR}/*.hpp")
+  # Name the source trees. A glob of the whole checkout would also scan every build tree.
+  set(sources "")
+  foreach(tree IN ITEMS core encounter assessment trajectory io probability screening study
+                        apps adapters tests examples validation fuzz)
+    file(GLOB_RECURSE found RELATIVE "${PROJECT_SOURCE_DIR}"
+         "${PROJECT_SOURCE_DIR}/${tree}/*.cpp" "${PROJECT_SOURCE_DIR}/${tree}/*.hpp")
+    list(APPEND sources ${found})
+  endforeach()
   foreach(source IN LISTS sources)
-    if(source MATCHES "^(build|stage|relocated)/")
-      continue()
-    endif()
     file(STRINGS "${PROJECT_SOURCE_DIR}/${source}" parents
          REGEX "^[ \t]*#[ \t]*include[ \t]*\"([^\"]*/)?[.][.]/")
     if(parents)

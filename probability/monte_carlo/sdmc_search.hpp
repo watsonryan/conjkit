@@ -156,7 +156,7 @@ struct Search {
                 if (resolved(*p)) return *p;
                 ambiguous = true;
             }
-            if (!p->slope) return std::unexpected(Error::unresolved_contact);
+            if (p->slope == 0.) return std::unexpected(Error::unresolved_contact);
             if (p->slope < 0)
                 a = *p;
             else

@@ -80,6 +80,14 @@ Commits before the tag carried the same version number. Compared with those:
 - `--explain` chooses its advice from the kind of failure, set where the
   failure is raised, and no longer from words in the message. An invalid
   option value gets usage advice.
+- The OCM reader and the benchmark key reader convert numbers under the
+  classic locale. A process locale with a decimal comma no longer makes
+  them reject a valid number.
+- Every preset treats a compiler warning as an error, with `-Wshadow` and
+  `-Wfloat-conversion` added. `CONJKIT_WARNINGS_AS_ERRORS=OFF` turns it off.
+- New presets: `tidy` checks the library sources with clang-tidy, `fuzz` builds
+  a libFuzzer target for each decoder and `coverage` reports the lines the
+  tests execute. The saved fuzz inputs are replayed in every test run.
 - `multistep::Study` gained `covariance_basis`, which changes its layout.
 - State epochs must increase strictly across all segments of an ephemeris.
 - Burn simulation, the CDM trial calculator, the impulse and free-drift

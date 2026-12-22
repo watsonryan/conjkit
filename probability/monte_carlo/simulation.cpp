@@ -33,13 +33,13 @@ bool valid(double mu, const Model& model) noexcept {
         return false;
     for (const auto& s : model.spacecraft)
         if (!(s.drag_area_m2_kg >= 0 && std::isfinite(s.drag_area_m2_kg) && s.radiation_mps2 >= 0 &&
-              std::isfinite(s.radiation_mps2) && (!s.radiation_mps2 || norm(model.sun_m) > 0)))
+              std::isfinite(s.radiation_mps2) && (s.radiation_mps2 == 0. || norm(model.sun_m) > 0)))
             return false;
     for (const auto& body : model.bodies)
         if (!(body.mu_m3_s2 >= 0 && std::isfinite(body.mu_m3_s2) && body.orbit_mu_m3_s2 >= 0 &&
               std::isfinite(body.orbit_mu_m3_s2) && std::isfinite(norm(body.position_m)) &&
               std::isfinite(norm(body.velocity_mps)) &&
-              (!body.mu_m3_s2 || norm(body.position_m) > 0)))
+              (body.mu_m3_s2 == 0. || norm(body.position_m) > 0)))
             return false;
     return true;
 }
@@ -98,7 +98,7 @@ Vec3 drift(Vec3 position, const Vec3& velocity, double time) noexcept {
 /// @return Success or an ephemeris or singularity error.
 std::expected<void, Error> perturb(Vec3& a, const Vec3& r, const Body& body, double time) noexcept {
     Vec3 b{};
-    if (body.orbit_mu_m3_s2) {
+    if (body.orbit_mu_m3_s2 != 0.) {
         const auto at = orbital_sampling::propagate({body.position_m, body.velocity_mps},
                                                     body.orbit_mu_m3_s2, time);
         if (!at) return error_of(at);
@@ -136,9 +136,9 @@ std::expected<Vec3, Error> force(const CartesianState& state, double mu, double 
         radial += coefficient * ((n + 1) * legendre + s * derivative);
         axial -= coefficient * derivative;
     };
-    if (model.j2) zonal(2, model.j2 * q * q, .5 * (3 * s2 - 1), 3 * s);
-    if (model.j3) zonal(3, model.j3 * q * q * q, .5 * s * (5 * s2 - 3), .5 * (15 * s2 - 3));
-    if (model.j4)
+    if (model.j2 != 0.) zonal(2, model.j2 * q * q, .5 * (3 * s2 - 1), 3 * s);
+    if (model.j3 != 0.) zonal(3, model.j3 * q * q * q, .5 * s * (5 * s2 - 3), .5 * (15 * s2 - 3));
+    if (model.j4 != 0.)
         zonal(4, model.j4 * q * q * q * q, .125 * ((35 * s2 - 30) * s2 + 3),
               .5 * s * (35 * s2 - 15));
     Vec3 a{};
@@ -146,7 +146,7 @@ std::expected<Vec3, Error> force(const CartesianState& state, double mu, double 
         a[i] = gravity * (radial * (r[i] / radius) + (i == 2 ? axial : 0.));
     const auto& craft = model.spacecraft[object];
     const auto& air = model.atmosphere;
-    if (craft.drag_area_m2_kg && air.density_kg_m3) {
+    if (craft.drag_area_m2_kg != 0. && air.density_kg_m3 != 0.) {
         const Vec3 relative{v[0] + air.rotation_rad_s * r[1], v[1] - air.rotation_rad_s * r[0],
                             v[2]};
         const double exponent =
@@ -157,11 +157,11 @@ std::expected<Vec3, Error> force(const CartesianState& state, double mu, double 
             a[i] -= drag * relative[i];
     }
     for (const auto& body : model.bodies)
-        if (body.mu_m3_s2) {
+        if (body.mu_m3_s2 != 0.) {
             auto ok = perturb(a, r, body, time);
             if (!ok) return error_of(ok);
         }
-    if (craft.radiation_mps2) {
+    if (craft.radiation_mps2 != 0.) {
         const Vec3 ray = difference(r, drift(model.sun_m, model.sun_velocity_mps, time));
         const double distance = norm(ray);
         if (!std::isnormal(distance)) return std::unexpected(Error::numerical_range);

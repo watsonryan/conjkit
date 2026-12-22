@@ -380,9 +380,10 @@ void reconcile(const Saved& saved, const Value& inventory) {
                     str(row, "kind") != (plane ? "plane" : "campaign"))
                     fail(3, "method identity mismatch");
                 if (!plane)
-                    for (const auto* name : {"parent", "pair_digest", "primary_revision",
-                                             "secondary_revision", "begin_ns", "end_ns"})
-                        if (str(row, name) != str(d, name)) fail(3, "substituted source identity");
+                    for (const auto* member : {"parent", "pair_digest", "primary_revision",
+                                               "secondary_revision", "begin_ns", "end_ns"})
+                        if (str(row, member) != str(d, member))
+                            fail(3, "substituted source identity");
                 const auto state = str(row, "status");
                 bool recognized = false;
                 for (unsigned code = 0; code <= unsigned(st::Status::missing_velocity_covariance);
@@ -491,14 +492,14 @@ void check_archive(const Value& manifest, std::int64_t epoch) {
         if (role != "reconstruction") continue;
         const auto& e = field(scenario, "execution");
         const auto object = str(e, "object_id"), command = str(e, "command_id");
-        const auto epoch = ns(e, "epoch_ns");
+        const auto executed = ns(e, "epoch_ns");
         std::uint64_t number{};
         auto parse = std::from_chars(command.data(), command.data() + command.size(), number);
         if (mode == "pre_execution" || !flown.insert(object).second || !number ||
             parse.ec != std::errc{} || command != std::to_string(number) ||
             str(e, "plan") != str(*scenarios.at(parent), "history") ||
-            array(model, "duties").Empty() || epoch > ns(e, "created_ns") ||
-            epoch > ns(array(model, "duties")[0], "begin_ns"))
+            array(model, "duties").Empty() || executed > ns(e, "created_ns") ||
+            executed > ns(array(model, "duties")[0], "begin_ns"))
             fail(3, "invalid command lineage");
         add(str(e, "measurement"), "measurement", &e);
         bool planned = false, measured = false;
@@ -511,7 +512,7 @@ void check_archive(const Value& manifest, std::int64_t epoch) {
                 measured = true;
             }
             if (str(p, "scenario") == parent && str(p, "id") == object &&
-                ns(p, "received_ns") <= epoch)
+                ns(p, "received_ns") <= executed)
                 planned = true;
         }
         if (!planned || !measured) fail(3, "unlinked reconstruction");

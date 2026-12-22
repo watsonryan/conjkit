@@ -145,8 +145,8 @@ template <std::size_t N> CartesianCovariance covariance(const Field& field) {
         const double pivot = residual[k][k];
         if (!std::isfinite(pivot) || pivot < 0.) field.fail("invalid_covariance");
         for (std::size_t i = k + 1; i < N; ++i) {
-            if (!pivot && residual[i][k]) field.fail("invalid_covariance");
-            if (pivot)
+            if (pivot == 0. && residual[i][k] != 0.) field.fail("invalid_covariance");
+            if (pivot != 0.)
                 for (std::size_t j = k + 1; j <= i; ++j)
                     residual[i][j] -= (residual[i][k] / pivot) * residual[j][k];
         }
@@ -717,7 +717,7 @@ study::Plane projected(const Field& plane) {
 }
 } // namespace
 
-std::expected<Case, Diagnostic> read(std::filesystem::path path) {
+std::expected<Case, Diagnostic> read(const std::filesystem::path& path) {
     try {
         const auto raw = bytes(path);
         const Document doc(path.string(), raw);
@@ -756,7 +756,7 @@ std::expected<Case, Diagnostic> read(std::filesystem::path path) {
             if (std::holds_alternative<methods::SampleSettings>(resolved.request.options) &&
                 !spec.budget.max_trials)
                 item.fail("missing_trial_budget");
-            spec.methods.push_back(std::move(resolved));
+            spec.methods.push_back(resolved);
         }
         return result;
     } catch (const Diagnostic& diagnostic) {

@@ -284,8 +284,9 @@ std::expected<Conditioned, Error> condition(Plane p, double floor) noexcept {
     const double a = p.xx_m2 / scale, b = p.xy_m2 / scale, d = p.yy_m2 / scale;
     const double gap = std::hypot(a - d, 2 * b), major = (a + d + gap) * .5;
     auto determinant = [](Plane q, double divisor) {
-        const double b = q.xy_m2 / divisor, bb = b * b;
-        return std::fma(q.xx_m2 / divisor, q.yy_m2 / divisor, -bb) + std::fma(-b, b, bb);
+        const double cross = q.xy_m2 / divisor, square = cross * cross;
+        return std::fma(q.xx_m2 / divisor, q.yy_m2 / divisor, -square) +
+               std::fma(-cross, cross, square);
     };
     auto det = determinant(p, scale);
     const bool positive = original[1] > 0.;

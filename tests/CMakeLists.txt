@@ -45,6 +45,8 @@ conjkit_test(conjkit.error_names SOURCE error_names.cpp
 if(Python3_Interpreter_FOUND)
   add_test(NAME conjkit.doc_links COMMAND "${Python3_EXECUTABLE}" -B
            "${CMAKE_CURRENT_SOURCE_DIR}/doc_links.py")
+  add_test(NAME conjkit.coverage_report COMMAND "${Python3_EXECUTABLE}" -B
+           "${CMAKE_CURRENT_SOURCE_DIR}/coverage_report.py")
   if(CONJKIT_BUILD_CLI)
     # The published inventory describes the CLI preset, which registers every test.
     add_test(NAME cli.test_inventory COMMAND "${Python3_EXECUTABLE}" -B

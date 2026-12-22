@@ -72,7 +72,7 @@ std::expected<Trial, Error> linear(const Pair& initial, const Window& w, unsigne
     out.initial_overlap = d0 <= w.radius_m;
     double t0 = w.begin_s;
     if (!out.initial_overlap) {
-        if (!speed) return std::unexpected(Error::numerical_range);
+        if (speed == 0.) return std::unexpected(Error::numerical_range);
         // Solve backward from the constrained minimum. Rationalize the smaller root
         // when the interval ends on the inward leg of the trajectory.
         const double along = std::min(0., dot(closest, direction));

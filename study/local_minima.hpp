@@ -104,8 +104,10 @@ inline Wide crossing(Row<6> slope, Wide start, double width) {
 /// @return True for a root of at least the required multiplicity.
 inline bool repeated(Row<6> slope, std::uint64_t duration, std::uint64_t offset, unsigned count) {
     const auto divisor = std::gcd(duration, offset);
-    const double a = static_cast<double>((duration - offset) / divisor);
-    const double b = static_cast<double>(offset / divisor);
+    // Both quotients are exact, since the divisor is the greatest common divisor.
+    const double a =
+        static_cast<double>((duration - offset) / divisor); // NOLINT(bugprone-integer-division)
+    const double b = static_cast<double>(offset / divisor); // NOLINT(bugprone-integer-division)
     for (unsigned n = 6; n > count; --n)
         for (unsigned k = 1; k < n; ++k)
             slope[k - 1] = slope[k - 1] * a + slope[k] * b;
@@ -278,7 +280,7 @@ inline std::string_view record(const std::array<Arcs, 2>& tracks, std::size_t i,
         if (!event.covariance_reason[n].empty()) event.covariances[n].reset();
     }
     event.pc_reason = local_pc(request, bodies, event);
-    result.events.push_back(std::move(event));
+    result.events.push_back(event);
     return {};
 }
 } // namespace minima
@@ -350,7 +352,9 @@ inline FleetResult fleet_minima(std::span<const Instant> edges, minima::Arcs a, 
         };
         if (direction.first > 0 && (left < 0 || (i == 0 && slope.front().hi == 0.)))
             issue(emit(0.));
-        unsigned budget = request.refinement.max_nodes;
+        // The node limit is far below the range of unsigned. Saturate instead of wrapping.
+        unsigned budget = static_cast<unsigned>(std::min<std::size_t>(
+            request.refinement.max_nodes, std::numeric_limits<unsigned>::max()));
         const double width = static_cast<double>(elapsed(lo, hi));
         const auto multiple = [&](double knot, unsigned count) {
             return minima::repeated(slope, elapsed(lo, hi), static_cast<std::uint64_t>(knot),

@@ -667,7 +667,7 @@ void crossing_covariance(bool emit = false) {
         };
         const auto sampled = run();
         CHECK(sampled && sampled->total);
-        if (sampled && sampled->total && !velocity_variance)
+        if (sampled && sampled->total && velocity_variance == 0.)
             CHECK(std::abs(sampled->total->nc - .001699767294460627) < 2.e-16);
         controls.orbital = Orbital{};
         controls.orbital->diagnostics = false;

@@ -314,7 +314,7 @@ def correlated(fig, data):
 # @param destination Output directory.
 def draw(data, destination):
     import matplotlib.pyplot as plt
-    import scienceplots  # Register the publication styles locally.
+    import scienceplots  # noqa: F401  Imported to register the publication styles.
     destination.mkdir(parents=True, exist_ok=True)
     settings = {'font.family': 'STIXGeneral', 'font.size': 9, 'mathtext.fontset': 'stix',
                 'pdf.fonttype': 42, 'text.color': INK, 'xtick.color': MUTED, 'ytick.color': MUTED,

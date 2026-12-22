@@ -55,5 +55,5 @@ struct Diagnostic {
 /// @brief Load and validate a v1 case and all referenced product bytes.
 /// @param path Path to the root YAML document. Relative inputs resolve from its directory.
 /// @return Owned, typed inputs or the first validation failure.
-[[nodiscard]] std::expected<Case, Diagnostic> read(std::filesystem::path path);
+[[nodiscard]] std::expected<Case, Diagnostic> read(const std::filesystem::path& path);
 } // namespace conjkit::case_io

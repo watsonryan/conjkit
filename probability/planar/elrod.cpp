@@ -32,7 +32,8 @@ double integrate(Conditional g, unsigned n) noexcept {
     double total = 0., compensation = 0.;
     for (unsigned i = 1; i <= n / 2; ++i) {
         // Use the angle from the center to resolve nodes near the narrow marginal peak.
-        const double theta = (n / 2 - i + .5) * step;
+        // The node index counts whole steps from the center, so the quotient is an integer.
+        const double theta = (n / 2 - i + .5) * step; // NOLINT(bugprone-integer-division)
         const double side = std::cos(theta);
         const double z = g.transverse * std::sin(theta);
         if (z > normal::tail) continue;

@@ -437,9 +437,9 @@ void catalog(std::uint32_t seed, bool rotating, Cache& cache, bool wide) {
         CHECK(std::ranges::count_if(audit.visits, [](auto& v) {
                   return v.primary == 10 && v.secondary == 2 && v.confirmed;
               }) == 1);
-        CHECK(std::ranges::count_if(audit.events, [](auto& e) {
-                  return e.primary == 10 && e.secondary == 2 && e.edge.impulse &&
-                         e.edge.time == at(3s) && e.edge.owner == 0;
+        CHECK(std::ranges::count_if(audit.events, [](auto& event) {
+                  return event.primary == 10 && event.secondary == 2 && event.edge.impulse &&
+                         event.edge.time == at(3s) && event.edge.owner == 0;
               }) == 1);
     }
 }

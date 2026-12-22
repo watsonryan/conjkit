@@ -91,8 +91,8 @@ inline std::expected<Arc, screen::Error> rebase(const CartesianState& a, const C
     const auto source_error =
         right == source.end_s ? subtract({right}, {source.begin_s}).error : 0.;
     const auto time_error = plus(duration.error, source_error);
-    arc.lower_s =
-        time_error ? std::max(0., std::nextafter(duration.value - time_error, 0.)) : duration.value;
+    arc.lower_s = time_error != 0. ? std::max(0., std::nextafter(duration.value - time_error, 0.))
+                                   : duration.value;
     arc.upper_s = plus(duration.value, time_error);
     if (!elapsed.valid() || !duration.valid() || !std::isfinite(arc.upper_s))
         return std::unexpected(screen::Error::arithmetic_range);

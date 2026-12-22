@@ -11,8 +11,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
+#include <locale>
 #include <map>
 #include <optional>
+#include <sstream>
 #include <vector>
 
 namespace conjkit::io {
@@ -68,9 +70,15 @@ struct Record {
         std::string si(mantissa);
         si += 'e';
         si += std::to_string(shift);
-        char* end{};
-        const auto value = std::strtod(si.c_str(), &end);
-        if (end != si.data() + si.size() || !std::isfinite(value) ||
+        // Convert under the classic locale. The process locale may write a decimal comma.
+        std::istringstream in{std::move(si)};
+        in.imbue(std::locale::classic());
+        double value{};
+        in >> value;
+        // Some standard libraries signal range loss even when a nonzero subnormal
+        // has been rounded correctly. Accept it only after checking the full token.
+        const bool tiny = value != 0 && std::abs(value) <= std::numeric_limits<double>::min();
+        if (in.bad() || !in.eof() || (in.fail() && !tiny) || !std::isfinite(value) ||
             (value == 0 && mantissa.find_first_of("123456789") != Text::npos))
             detail::fail(line, "invalid or out-of-range OCM number");
         return value;

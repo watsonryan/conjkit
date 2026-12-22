@@ -8,9 +8,19 @@ cmake_path(SET conjkit_source_root NORMALIZE "${CMAKE_CURRENT_LIST_DIR}/..")
 ## @brief Apply strict floating point and configuration flags to one local target.
 function(conjkit_configure_target target)
   set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
+  if(CONJKIT_CLANG_TIDY)
+    # The checks and the sources they cover are in .clang-tidy at the repository root.
+    set_target_properties(${target} PROPERTIES CXX_CLANG_TIDY "${CONJKIT_CLANG_TIDY}")
+  endif()
   if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
     target_compile_options(${target} PRIVATE
-      -Wall -Wextra -Wpedantic -fno-fast-math -ffp-contract=off)
+      -Wall -Wextra -Wpedantic -Wshadow -Wfloat-conversion -fno-fast-math -ffp-contract=off)
+    # Instrumentation changes what the optimizer can prove, and a compiler then reports
+    # warnings that are false. A sanitizer build keeps its warnings without failing on them.
+    if(CONJKIT_WARNINGS_AS_ERRORS AND NOT CONJKIT_UBSAN
+       AND NOT "${CMAKE_CXX_FLAGS} $ENV{CXXFLAGS}" MATCHES "-fsanitize")
+      target_compile_options(${target} PRIVATE -Werror)
+    endif()
     if(CONJKIT_FLIGHT)
       target_compile_options(${target} PRIVATE -fno-exceptions -fno-rtti)
     endif()
@@ -70,6 +80,8 @@ function(conjkit_test name)
     target_include_directories(${arg_TARGET} PRIVATE
       "${conjkit_source_root}" "${conjkit_source_root}/tests")
     conjkit_configure_target(${arg_TARGET})
+    # The static checks cover shipped sources. A test compiles without them.
+    set_target_properties(${arg_TARGET} PROPERTIES CXX_CLANG_TIDY "")
     if(CONJKIT_UBSAN)
       # A test of header-only code links no instrumented archive to bring in the runtime.
       target_link_options(${arg_TARGET} PRIVATE -fsanitize=undefined,float-divide-by-zero)

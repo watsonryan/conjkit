@@ -13,7 +13,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <locale>
 #include <map>
+#include <sstream>
 #include <tuple>
 #include <unordered_set>
 
@@ -111,12 +113,16 @@ struct Csv {
         const auto text = get(index);
         if (text.empty() || text.find_first_not_of("0123456789.+-eE") != absent)
             invalid("expected decimal in column " + std::to_string(index + 1));
-        // A comma, closing quote, padding, or string terminator follows the field.
-        char* end{};
-        const double value = std::strtod(text.data(), &end) * scale;
+        // Convert under the classic locale. The process locale may write a decimal comma.
+        std::istringstream in{std::string(text)};
+        in.imbue(std::locale::classic());
+        double parsed{};
+        in >> parsed;
+        const bool tiny = parsed != 0. && std::abs(parsed) <= std::numeric_limits<double>::min();
+        const double value = parsed * scale;
         const auto mantissa = text.substr(0, text.find_first_of("eE"));
-        if (end != text.data() + text.size() || !std::isfinite(value) ||
-            (value == 0. && mantissa.find_first_of("123456789") != absent))
+        if (in.bad() || !in.eof() || (in.fail() && !tiny) || !std::isfinite(value) ||
+            (parsed == 0. && mantissa.find_first_of("123456789") != absent))
             invalid("invalid or out-of-range number in column " + std::to_string(index + 1));
         return value;
     }

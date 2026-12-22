@@ -181,7 +181,7 @@ struct Query {
      * @param h Duration in seconds, zero to disable pruning.
      */
     void primary(std::size_t slab, std::size_t focus, const Vec3& axes, double h) {
-        auto a = h ? enclose(focus, plan.tracks[focus].states[slab], h, axes) : std::nullopt;
+        auto a = h != 0. ? enclose(focus, plan.tracks[focus].states[slab], h, axes) : std::nullopt;
         for (std::size_t j = 0; j < plan.tracks.size(); ++j) {
             if (j == focus) continue;
             auto b = a ? enclose(j, plan.tracks[j].states[slab], h, axes) : std::nullopt;
@@ -227,7 +227,7 @@ std::expected<Result, fleet::Error> scan(const fleet::Plan& plan) {
         boxes.clear();
         fallback.clear();
         for (std::size_t i = 0; i < plan.tracks.size(); ++i) {
-            auto b = h ? enclose(i, plan.tracks[i].states[slab], h, axes) : std::nullopt;
+            auto b = h != 0. ? enclose(i, plan.tracks[i].states[slab], h, axes) : std::nullopt;
             if (b)
                 boxes.push_back(*b);
             else

@@ -1,0 +1,37 @@
+## @file .clang-tidy
+# @brief Static checks for the library sources. A finding fails the tidy build.
+# @author Watson
+# The excluded checks, and why:
+#   easily-swappable-parameters, narrowing-conversions, implicit-widening, signed-bitwise,
+#   enum-size: style, or already covered by compiler warnings.
+#   exception-escape: a noexcept kernel treats exhausted memory or an impossible variant
+#   state as fatal.
+#   std-exception-baseclass: the decoders and the interval arithmetic stop by throwing a
+#   value that their own file catches.
+#   suspicious-stringview-data-usage: from_chars takes the end pointer beside data().
+#   unchecked-optional-access: a private helper relies on a block its caller has checked.
+#   invalid-enum-default-initialization: a zero kind marks an issue of the whole inventory.
+Checks: >-
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-invalid-enum-default-initialization,
+  -bugprone-narrowing-conversions,
+  -bugprone-signed-bitwise,
+  -bugprone-std-exception-baseclass,
+  -bugprone-suspicious-stringview-data-usage,
+  -bugprone-unchecked-optional-access,
+  performance-*,
+  -performance-enum-size,
+  misc-definitions-in-headers,
+  misc-redundant-expression,
+  misc-unused-using-decls,
+  modernize-use-nullptr,
+  modernize-use-override,
+  readability-container-size-empty,
+  readability-misleading-indentation,
+  readability-redundant-smartptr-get
+WarningsAsErrors: '*'
+HeaderFilterRegex: '/(core|assessment|encounter|trajectory|probability|screening|study|io|apps)/'
