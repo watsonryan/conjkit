@@ -22,19 +22,19 @@ def export(root, files):
 
 ## @brief Exercise the grouping, the exclusions and the rendered table.
 class CoverageReport(unittest.TestCase):
-    ## @brief Sum each domain separately and keep the application apart from the libraries.
+    ## @brief Sum each domain separately and keep the tool apart from its host adapters.
     def test_domains_are_summed(self):
         root = Path("/work/conjkit")
         rows = coverage.summarize(export(root, {
             "probability/planar/pc.cpp": (80, 100),
             "probability/include/conjkit/pc.hpp": (10, 10),
             "io/src/xml.cpp": (30, 60),
-            "io/case_io/read.cpp": (5, 50),
+            "apps/case_io/read.cpp": (5, 50),
             "apps/conjkit/main.cpp": (20, 40),
             "core/numerics/vec3.hpp": (7, 7),
         }), root)
-        self.assertEqual(rows, [("apps", 20, 40), ("core", 7, 7), ("io", 30, 60),
-                                ("io/case_io", 5, 50), ("probability", 90, 110)])
+        self.assertEqual(rows, [("apps/case_io", 5, 50), ("apps/conjkit", 20, 40), ("core", 7, 7),
+                                ("io", 30, 60), ("probability", 90, 110)])
 
     ## @brief Leave out tests, examples, validation drivers, fuzz harnesses and other trees.
     def test_only_shipped_sources_count(self):

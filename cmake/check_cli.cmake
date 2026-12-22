@@ -22,7 +22,7 @@ function(conjkit_check_cli)
   # one fails here, and so would a stale entry.
   set(frozen "")
   # Host adapters and generated resources belong to the application.
-  set(host "${conjkit_root}/io/case_io" "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  set(host "${conjkit_root}/apps/case_io" "${CMAKE_CURRENT_BINARY_DIR}/generated")
   set(used "")
 
   # Scan headers as well as sources. Only main dispatches all families.

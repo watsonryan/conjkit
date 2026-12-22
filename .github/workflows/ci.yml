@@ -212,7 +212,7 @@ jobs:
         run: |
           # Copy the application, its host adapters and its tests without any library source.
           mkdir "$RUNNER_TEMP/cli-only"
-          git archive HEAD apps cmake docs examples io/case_io schemas tests tools |
+          git archive HEAD apps cmake docs examples schemas tests tools |
             tar -x -C "$RUNNER_TEMP/cli-only"
           options=(-DCONJKIT_DEPENDENCIES=FETCH)
           prefix="$PWD/stage"

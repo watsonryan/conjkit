@@ -17,7 +17,7 @@ else()
   include("${conjkit_root}/cmake/components.cmake")
 endif()
 include("${conjkit_root}/cmake/dependencies.cmake")
-add_subdirectory("${conjkit_root}/io/case_io" case_io)
+add_subdirectory("${conjkit_root}/apps/case_io" case_io)
 find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 

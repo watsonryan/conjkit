@@ -20,7 +20,7 @@ import sys
 ## @brief Repository root, which prefixes every source file in a profile.
 ROOT = Path(__file__).resolve().parents[1]
 ## @brief Trees whose sources are shipped, each reported as its own row.
-DOMAINS = ("apps", "assessment", "core", "encounter", "io/case_io", "io", "probability",
+DOMAINS = ("apps/case_io", "apps/conjkit", "assessment", "core", "encounter", "io", "probability",
            "screening", "study", "trajectory")
 ## @brief Path parts that mark a test or a build product inside a domain.
 EXCLUDED = ("tests",)
@@ -33,7 +33,7 @@ def domain(name):
     parts = name.split("/")
     if any(part in EXCLUDED for part in parts[:-1]):
         return None
-    # The longest prefix wins, so the host adapters under io/ keep a row of their own.
+    # The longest prefix wins, so a tree inside another could keep a row of its own.
     for candidate in sorted(DOMAINS, key=len, reverse=True):
         if name.startswith(candidate + "/"):
             return candidate

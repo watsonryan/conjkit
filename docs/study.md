@@ -262,7 +262,7 @@ pass a `study::ResultWriter` to `study::execute_streaming`. Stage each
 row privately. The executor calls `commit` once after checking the
 inventory and calls `rollback` on rejection or exception. Writer
 exceptions propagate after rollback. Check `complete()` even after a
-successful commit. The [directory writer](../io/case_io/write.cpp)
+successful commit. The [directory writer](../apps/case_io/write.cpp)
 implements this contract for the CLI.
 
 Use [typed assessments](evidence.md#typed-probability-records) when
