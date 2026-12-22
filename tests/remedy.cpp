@@ -1,6 +1,6 @@
 /**
  * @file remedy.cpp
- * @brief Check that each reason and each field fault selects the advice its name promises.
+ * @brief Check the advice that each reason and field fault selects, and the exit statuses.
  * @author Watson
  */
 #include "apps/case_io/remedy.hpp"
@@ -62,6 +62,17 @@ void fields() {
     static_assert(remedy_of("expected a number") == Remedy::unspecified);
     static_assert(remedy_of("") == Remedy::unspecified);
 }
+
+/// @brief Keep the published integer of each exit status, which scripts and reports read.
+void statuses() {
+    using case_io::Exit;
+    static_assert(static_cast<int>(Exit::success) == 0 && static_cast<int>(Exit::usage) == 2 &&
+                  static_cast<int>(Exit::input) == 3 && static_cast<int>(Exit::incomplete) == 4 &&
+                  static_cast<int>(Exit::disagreement) == 5 && static_cast<int>(Exit::output) == 6);
+    // A diagnostic raised without a status is a fault of the request.
+    static_assert(case_io::Diagnostic{}.code == Exit::usage);
+    CHECK(case_io::Diagnostic{Exit::input, "unavailable input"}.code == Exit::input);
+}
 } // namespace
 
 /// @brief Run the advice checks.
@@ -69,5 +80,6 @@ void fields() {
 int main() {
     reasons();
     fields();
+    statuses();
     return finish();
 }

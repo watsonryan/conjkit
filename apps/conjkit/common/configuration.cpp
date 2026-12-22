@@ -17,13 +17,13 @@ using json::Path;
 
 bool take(Args& args, std::string_view key) {
     const auto count = std::erase(args, key);
-    if (count > 1) fail(2, "duplicate option " + std::string(key));
+    if (count > 1) fail(Exit::usage, "duplicate option " + std::string(key));
     return count != 0;
 }
 
 std::string argument(const Args& args, Args::const_iterator option) {
     if (option + 1 == args.end() || option[1].empty() || option[1].starts_with("--"))
-        fail(2, "missing value for " + *option);
+        fail(Exit::usage, "missing value for " + *option);
     return option[1];
 }
 
@@ -44,7 +44,8 @@ void configure(Args& args) {
     if (pos == args.end()) return;
     const Path path = argument(args, pos);
     args.erase(pos, pos + 2);
-    if (args.empty() || has(args, "--config")) fail(2, "supply one command and one --config");
+    if (args.empty() || has(args, "--config"))
+        fail(Exit::usage, "supply one command and one --config");
     const yaml::Document config(path.string(), json::bytes(path));
     const std::initializer_list<std::string_view> sections{
         "defaults", "screen", "catalog",  "compare-trajectories", "pc", "cdm", "history", "inspect",
@@ -52,7 +53,7 @@ void configure(Args& args) {
     config.root.object(sections);
     const auto first = std::ranges::find_if(
         args, [](const auto& arg) { return arg != "--quiet" && arg != "--open"; });
-    if (first == args.end()) fail(2, "missing command");
+    if (first == args.end()) fail(Exit::usage, "missing command");
     const auto command = *first;
     const std::set<std::string> flags{"--iid",      "--independent", "--require-full-coverage",
                                       "--progress", "--review",      "--tracss",
@@ -184,22 +185,22 @@ Command::Command(Args raw) : args(std::move(raw)) {
         take(args, "--progress");
         quiet = !has(args, "--json");
     }
-    if (args.empty()) fail(2, "missing command");
+    if (args.empty()) fail(Exit::usage, "missing command");
     explain = has(args, "--explain");
     const bool launch = take(args, "--open");
-    if (args.empty()) fail(2, "missing command");
+    if (args.empty()) fail(Exit::usage, "missing command");
     const auto command = args.front();
     if (command == "demo" && !has(args, "--out") && !has(args, "--help") && !has(args, "-h"))
         args.insert(args.end(), {"--out", "conjkit-demo"});
     if (launch) {
         const auto out = std::ranges::find(args, "--out");
-        if (out == args.end()) fail(2, "--open needs --out NEW_DIR");
+        if (out == args.end()) fail(Exit::usage, "--open needs --out NEW_DIR");
         open = Path(argument(args, out)) / "index.html";
         if (command == "render" || command == "demo") return;
         if (command != "fleet" && command != "benchmark" && command != "pc" &&
             command != "catalog" && command != "compare-trajectories" && command != "screen" &&
             command != "cdm" && command != "history")
-            fail(2, "this command has no interactive report");
+            fail(Exit::usage, "this command has no interactive report");
         if (!has(args, "--html")) args.emplace_back("--html");
     }
 }

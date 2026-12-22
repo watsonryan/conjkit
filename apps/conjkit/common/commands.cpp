@@ -72,14 +72,14 @@ std::string version(bool identify_binary) {
     return value + "\nExecutable digest unavailable";
 }
 
-int example(const Args& tokens) {
+Exit example(const Args& tokens) {
     Args args(tokens.begin() + 1, tokens.end());
     const bool demo = tokens.front() == "demo";
     if (args.size() == 1 && (args.front() == "--help" || args.front() == "-h")) {
         std::cout
             << "conjkit init [NEW_DIR]     Write editable OEM, pair and defaults files\n"
                "conjkit demo [--out NEW_DIR] [--open] [--json]   Run the synthetic encounter\n";
-        return 0;
+        return Exit::success;
     }
     const bool machine = take(args, "--json");
     Path target = "conjkit-example";
@@ -88,14 +88,14 @@ int example(const Args& tokens) {
     else if (!demo && args.size() == 1 && !args[0].starts_with("--"))
         target = args.front();
     else if (demo || !args.empty())
-        fail(2, "see conjkit init --help or conjkit demo --help");
+        fail(Exit::usage, "see conjkit init --help or conjkit demo --help");
     if (!demo) {
         initialize(target);
         if (machine)
             std::cout << json::obj({{"directory", json::q(target.string())}}) << '\n';
         else
             std::cout << "Run conjkit screen \"" << (target / "encounter.yaml").string() << "\"\n";
-        return 0;
+        return Exit::success;
     }
     const auto tmp = std::filesystem::temp_directory_path() /
                      ("conjkit-demo-" + std::to_string(std::random_device{}()));

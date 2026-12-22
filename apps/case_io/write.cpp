@@ -452,19 +452,19 @@ Receipt run(const Case& c, const study::PreparedStudy& p, const json::Path& dest
     st::StreamSummary summary;
     if (stream) {
         const auto result = st::execute_streaming(p, work, writer);
-        if (!result) fail(6, "native transaction failed");
+        if (!result) fail(Exit::output, "native transaction failed");
         summary = *result;
     } else {
         auto result = st::execute(p, work);
-        if (!result || !result->reconciles(p)) fail(6, "native transaction failed");
+        if (!result || !result->reconciles(p)) fail(Exit::output, "native transaction failed");
         summary = {result->rows.size(), result->expected, result->incomplete};
         for (auto& r : result->rows) {
             const auto* visit =
                 r.visit ? &result->geometry.at(r.duty).visits.at(*r.visit) : nullptr;
-            if (!writer.stage(std::move(r), visit)) fail(6, "cannot stage row");
+            if (!writer.stage(std::move(r), visit)) fail(Exit::output, "cannot stage row");
         }
         if (!writer.commit(summary, std::move(result->geometry), work))
-            fail(6, "incomplete output");
+            fail(Exit::output, "incomplete output");
     }
 
     return {summary, writer.scientific_digest()};

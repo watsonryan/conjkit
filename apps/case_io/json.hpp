@@ -29,10 +29,10 @@ using Object = std::map<std::string, std::string>;
 using List = std::vector<std::string>;
 
 /// @brief Stop a command with a typed process boundary diagnostic.
-/// @param code Stable exit code.
+/// @param code Exit status of the process.
 /// @param text Diagnostic including the affected field or path.
-/// @param remedy What to check, when it is more specific than the exit code.
-[[noreturn]] inline void fail(int code, std::string text, Remedy remedy = Remedy::unspecified) {
+/// @param remedy What to check, when it is more specific than the exit status.
+[[noreturn]] inline void fail(Exit code, std::string text, Remedy remedy = Remedy::unspecified) {
     throw Diagnostic{code, std::move(text), remedy};
 }
 
@@ -42,9 +42,9 @@ using List = std::vector<std::string>;
 inline std::string bytes(const Path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in || !std::filesystem::is_regular_file(path))
-        fail(3, "unavailable input " + path.string(), Remedy::input);
+        fail(Exit::input, "unavailable input " + path.string(), Remedy::input);
     std::string data{std::istreambuf_iterator<char>(in), {}};
-    if (in.bad()) fail(3, "read failed " + path.string());
+    if (in.bad()) fail(Exit::input, "read failed " + path.string());
     return data;
 }
 
@@ -52,7 +52,7 @@ inline std::string bytes(const Path& path) {
 /// @param value Parsed JSON subtree.
 /// @param depth Number of nested containers in the document.
 inline void unique(const Value& value, unsigned depth = 0) {
-    if (depth > 64) fail(3, "excessive JSON nesting");
+    if (depth > 64) fail(Exit::input, "excessive JSON nesting");
     if (value.IsArray())
         for (const auto& v : value.GetArray())
             unique(v, depth + 1);
@@ -60,7 +60,7 @@ inline void unique(const Value& value, unsigned depth = 0) {
     std::set<std::string> names;
     for (const auto& member : value.GetObject()) {
         if (!names.emplace(member.name.GetString(), member.name.GetStringLength()).second)
-            fail(3, "duplicate JSON member");
+            fail(Exit::input, "duplicate JSON member");
         unique(member.value, depth + 1);
     }
 }
@@ -73,7 +73,7 @@ inline Document parse(const std::string& source) {
         d.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag |
                 rapidjson::kParseFullPrecisionFlag>(source.data(), source.size())
             .HasParseError())
-        fail(3, "malformed JSON");
+        fail(Exit::input, "malformed JSON");
     unique(d);
     return d;
 }
@@ -83,7 +83,7 @@ inline Document parse(const std::string& source) {
 inline std::string dump(const Value& v) {
     rapidjson::StringBuffer b;
     rapidjson::Writer<rapidjson::StringBuffer> writer(b);
-    if (!v.Accept(writer)) fail(6, "JSON serialization failed");
+    if (!v.Accept(writer)) fail(Exit::output, "JSON serialization failed");
     return {b.GetString(), b.GetSize()};
 }
 /// @brief Encode an exact, escaped JSON string.
@@ -97,10 +97,10 @@ inline std::string q(std::string_view x) {
 /// @param x Finite numerical observation.
 /// @return Locale-independent round-trip JSON number.
 inline std::string number(double x) {
-    if (!std::isfinite(x)) fail(6, "nonfinite output");
+    if (!std::isfinite(x)) fail(Exit::output, "nonfinite output");
     char b[64];
     const auto [end, ec] = std::to_chars(b, b + sizeof b, x);
-    if (ec != std::errc{}) fail(6, "number conversion failed");
+    if (ec != std::errc{}) fail(Exit::output, "number conversion failed");
     return {b, end};
 }
 /// @brief Encode a JSON boolean.
@@ -143,14 +143,14 @@ inline std::string list(const List& entries) {
 /// @param key Required field.
 /// @return Immutable value tied to the owning document.
 inline const Value& field(const Value& v, const char* key) {
-    if (!v.IsObject() || !v.HasMember(key)) fail(3, "missing field "s + key);
+    if (!v.IsObject() || !v.HasMember(key)) fail(Exit::input, "missing field "s + key);
     return v[key];
 }
 /// @brief Read an exact string without type coercion.
 /// @param v String value.
 /// @return UTF-8 contents.
 inline std::string text(const Value& v) {
-    if (!v.IsString()) fail(3, "expected string");
+    if (!v.IsString()) fail(Exit::input, "expected string");
     return {v.GetString(), v.GetStringLength()};
 }
 /// @brief Require a named string.
@@ -164,7 +164,7 @@ inline std::string str(const Value& v, const char* k) {
 /// @param v Numeric node.
 /// @return Binary64 value.
 inline double real(const Value& v) {
-    if (!v.IsNumber() || !std::isfinite(v.GetDouble())) fail(3, "expected finite number");
+    if (!v.IsNumber() || !std::isfinite(v.GetDouble())) fail(Exit::input, "expected finite number");
     return v.GetDouble();
 }
 /// @brief Require an unsigned index.
@@ -173,7 +173,7 @@ inline double real(const Value& v) {
 /// @return Exact index.
 inline unsigned index(const Value& v, const char* k) {
     const auto& x = field(v, k);
-    if (!x.IsUint()) fail(3, "invalid index "s + k);
+    if (!x.IsUint()) fail(Exit::input, "invalid index "s + k);
     return x.GetUint();
 }
 /// @brief Require an encoded signed TAI nanosecond count.
@@ -185,7 +185,7 @@ inline std::int64_t ns(const Value& v, const char* k) {
     std::int64_t n{};
     const auto result = std::from_chars(s.data(), s.data() + s.size(), n);
     if (result.ec != std::errc{} || result.ptr != s.data() + s.size())
-        fail(3, "invalid epoch "s + k);
+        fail(Exit::input, "invalid epoch "s + k);
     return n;
 }
 /// @brief Require a named array.
@@ -194,7 +194,7 @@ inline std::int64_t ns(const Value& v, const char* k) {
 /// @return Checked array view.
 inline auto array(const Value& v, const char* k) {
     const auto& x = field(v, k);
-    if (!x.IsArray()) fail(3, "expected array "s + k);
+    if (!x.IsArray()) fail(Exit::input, "expected array "s + k);
     return x.GetArray();
 }
 /// @brief Require a boolean field.
@@ -203,7 +203,7 @@ inline auto array(const Value& v, const char* k) {
 /// @return Boolean without coercion.
 inline bool boolean(const Value& v, const char* k) {
     const auto& x = field(v, k);
-    if (!x.IsBool()) fail(3, "expected boolean "s + k);
+    if (!x.IsBool()) fail(Exit::input, "expected boolean "s + k);
     return x.GetBool();
 }
 /// @brief Digest exact bytes.

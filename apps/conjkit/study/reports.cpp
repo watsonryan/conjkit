@@ -122,26 +122,27 @@ std::string method_help(bool markdown) {
 /// @param reference Independently supplied JSON roster.
 /// @return Every failed comparison and the identity of the reference.
 Verification verify(const Saved& run, const Value& reference) {
-    if (str(reference, "schema") != "conjkit.reference/v1") fail(3, "unknown reference schema");
+    if (str(reference, "schema") != "conjkit.reference/v1")
+        fail(Exit::input, "unknown reference schema");
     std::set<std::string> wanted;
     for (const auto& [tag, row] : run.logical_rows)
         if (boolean(row, "required")) wanted.insert(tag);
-    if (wanted.empty()) fail(3, "no mandatory reference roster");
+    if (wanted.empty()) fail(Exit::input, "no mandatory reference roster");
     List differences;
     for (const auto& x : array(reference, "rows")) {
-        if (!x.IsObject()) fail(3, "invalid reference row");
+        if (!x.IsObject()) fail(Exit::input, "invalid reference row");
         const auto key = logical(x);
-        if (!wanted.erase(key)) fail(3, "unexpected reference " + key);
+        if (!wanted.erase(key)) fail(Exit::input, "unexpected reference " + key);
         const auto& r = run.logical_rows.at(key);
         if (str(x, "method") != str(r, "method") || str(x, "revision") != str(r, "revision"))
-            fail(3, "incompatible reference method or revision " + key);
+            fail(Exit::input, "incompatible reference method or revision " + key);
         const auto a = real(field(x, "absolute")), b = real(field(x, "relative")),
                    expected = real(field(x, "expected"));
         const auto& y = field(r, "value");
         const bool strict = x.HasMember("strict") && boolean(x, "strict");
         const auto result = study::verify(
             y.IsNumber() ? std::optional<double>{real(y)} : std::nullopt, {expected, a, b, strict});
-        if (!result) fail(3, "invalid verification criterion");
+        if (!result) fail(Exit::input, "invalid verification criterion");
         const auto tolerance = result->tolerance;
         if (!result->passed)
             differences.push_back(obj({{"case", key},
@@ -150,7 +151,7 @@ Verification verify(const Saved& run, const Value& reference) {
                                        {"tolerance", number(tolerance)},
                                        {"strict", flag(strict)}}));
     }
-    if (!wanted.empty()) fail(3, "reference roster missing " + *wanted.begin());
+    if (!wanted.empty()) fail(Exit::input, "reference roster missing " + *wanted.begin());
     const bool complete = boolean(run.coverage, "complete");
     const bool matched = differences.empty();
     return {matched, complete,
@@ -215,7 +216,7 @@ std::string compare(const Saved& a, const Saved& b) {
         if (!a.logical_rows.contains(key)) extra.push_back(key);
     const auto& x = field(a.manifest, "inputs");
     const auto& y = field(b.manifest, "inputs");
-    if (!x.IsObject() || !y.IsObject()) fail(3, "missing input inventory");
+    if (!x.IsObject() || !y.IsObject()) fail(Exit::input, "missing input inventory");
     for (const auto& v : x.GetObject())
         if (!y.HasMember(v.name) || y[v.name] != v.value) inputs.push_back(dump(v.name));
     for (const auto& v : y.GetObject())

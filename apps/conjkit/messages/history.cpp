@@ -99,10 +99,10 @@ Options parse(bool history, std::span<const std::string> args) {
             o.files.emplace_back(key);
             continue;
         }
-        if (!seen.insert(key).second) fail(2, "duplicate option " + key);
+        if (!seen.insert(key).second) fail(Exit::usage, "duplicate option " + key);
         const auto value = [&]() -> const std::string& {
             if (++i == args.size() || args[i].empty() || args[i].starts_with("--"))
-                fail(2, "missing value for " + key);
+                fail(Exit::usage, "missing value for " + key);
             return args[i];
         };
         const auto positive = [&] { return yaml::Field{.path = key, .value = value()}.real(true); };
@@ -125,15 +125,16 @@ Options parse(bool history, std::span<const std::string> args) {
         else if (history && key == "--max-tca-shift-s")
             o.max_shift = positive();
         else
-            fail(2, "unknown option " + key);
+            fail(Exit::usage, "unknown option " + key);
     }
-    if (o.html && !o.output) fail(2, "--html requires --out NEW_DIR");
+    if (o.html && !o.output) fail(Exit::usage, "--html requires --out NEW_DIR");
     if (o.predictions) {
         if (!o.files.empty() || o.independent || o.radius)
-            fail(2, "--predictions takes no CDMs, set radii and dependence in each pair YAML");
+            fail(Exit::usage,
+                 "--predictions takes no CDMs, set radii and dependence in each pair YAML");
         return o;
     }
-    if (!history && o.files.size() != 1) fail(2, "supply one CDM file");
+    if (!history && o.files.size() != 1) fail(Exit::usage, "supply one CDM file");
     if (history && o.files.size() == 1 && fs::is_directory(o.files.front())) {
         const auto folder = o.files.front();
         o.files.clear();
@@ -146,7 +147,8 @@ Options parse(bool history, std::span<const std::string> args) {
         }
         std::ranges::sort(o.files);
     }
-    if (o.files.empty()) fail(2, "supply CDM files or a directory containing .cdm, .kvn or .xml");
+    if (o.files.empty())
+        fail(Exit::usage, "supply CDM files or a directory containing .cdm, .kvn or .xml");
     return o;
 }
 
@@ -175,21 +177,22 @@ void order(std::vector<Row>& rows, const Options& o) {
         const auto& previous = rows[i - 1].source;
         const auto prefix = *c.header.message_id + " ";
         if (first.header.originator != c.header.originator)
-            fail(2, prefix + "different originator");
+            fail(Exit::usage, prefix + "different originator");
         for (std::size_t k = 0; k < 2; ++k) {
             const auto& a = first.objects[k];
             const auto& b = c.objects[k];
             if (a.catalog != b.catalog || a.designator != b.designator ||
                 a.international_designator != b.international_designator)
-                fail(2, prefix + "different ordered object pair");
+                fail(Exit::usage, prefix + "different ordered object pair");
         }
         if (previous.header.creation_date == c.header.creation_date)
-            fail(2, prefix + "duplicate or ambiguous creation time with " +
-                        *previous.header.message_id);
+            fail(Exit::usage, prefix + "duplicate or ambiguous creation time with " +
+                                  *previous.header.message_id);
         earliest = std::min(earliest, c.tca);
         latest = std::max(latest, c.tca);
         if (elapsed(earliest, latest) > o.max_shift)
-            fail(2, prefix + "TCA span exceeds --max-tca-shift-s, check for mixed encounters");
+            fail(Exit::usage,
+                 prefix + "TCA span exceeds --max-tca-shift-s, check for mixed encounters");
         row.creation_gap = elapsed(previous.header.creation_date, c.header.creation_date);
         row.tca_shift = elapsed(previous.tca, c.tca);
         row.gap = o.max_gap && *row.creation_gap > *o.max_gap;
@@ -201,7 +204,7 @@ void order(std::vector<Row>& rows, const Options& o) {
 /// @param name Command name used for the output schema and filenames.
 /// @param result Report fields, summaries and completeness status.
 /// @return Zero for a complete report or four for partial work.
-int present(const Options& o, const std::string& name, Report result) {
+Exit present(const Options& o, const std::string& name, Report result) {
     auto& [complete, report, table, text, notes] = result;
     report["schema"] = q("conjkit." + name + "/v1");
     report["version"] = q(CONJKIT_VERSION);
@@ -230,7 +233,7 @@ int present(const Options& o, const std::string& name, Report result) {
                 std::cout << note << '\n';
         if (o.output) std::cout << "\nResults in " << o.output->string() << '\n';
     }
-    return complete ? 0 : 4;
+    return complete ? Exit::success : Exit::incomplete;
 }
 
 /// @brief A dated pair input, with an explicit absolute origin for elapsed-second CSVs.
@@ -254,11 +257,11 @@ std::vector<Prediction> manifest(const fs::path& file) {
             p.origin = pair::absolute_utc(item["origin_utc"].text());
         list.push_back(std::move(p));
     }
-    if (list.empty()) fail(2, "empty prediction history");
+    if (list.empty()) fail(Exit::usage, "empty prediction history");
     std::ranges::sort(list, {}, &Prediction::created);
     for (std::size_t i = 1; i < list.size(); ++i)
         if (list[i].created == list[i - 1].created)
-            fail(2, "ambiguous prediction creation time for " + list[i].file);
+            fail(Exit::usage, "ambiguous prediction creation time for " + list[i].file);
     return list;
 }
 
@@ -285,10 +288,10 @@ Instant absolute(Instant t, const Prediction& p) {
     if (p.origin) {
         // The offset table begins after the TAI epoch, so origins are strictly positive.
         if (t.tai_ns > std::numeric_limits<std::int64_t>::max() - p.origin->tai_ns)
-            fail(2, "elapsed TCA out of range in " + p.file);
+            fail(Exit::usage, "elapsed TCA out of range in " + p.file);
         t.tai_ns += p.origin->tai_ns;
     }
-    if (!pair::utc_label(t)) fail(2, "TCA outside the UTC offset table in " + p.file);
+    if (!pair::utc_label(t)) fail(Exit::usage, "TCA outside the UTC offset table in " + p.file);
     return t;
 }
 
@@ -310,7 +313,7 @@ std::optional<pair::Inputs> overlap(const pair::Product& a, const pair::Product&
     try {
         return pair::normalize_pair(a, b, options.max_gap);
     } catch (const Diagnostic& issue) {
-        if (issue.code != 4) throw;
+        if (issue.code != Exit::incomplete) throw;
         return {};
     }
 }
@@ -337,12 +340,13 @@ Report predictions(const Options& o) {
         auto& objects = options.objects;
         std::error_code ec;
         if (fs::equivalent(objects[0].ephemeris, objects[1].ephemeris, ec))
-            fail(2, "two distinct ephemerides required in " + p.file);
+            fail(Exit::usage, "two distinct ephemerides required in " + p.file);
         const auto a = pair::read_product(objects[0], {}), b = pair::read_product(objects[1], {});
-        if (a.id.empty() || b.id.empty()) fail(2, "set explicit CSV object IDs in " + p.file);
+        if (a.id.empty() || b.id.empty())
+            fail(Exit::usage, "set explicit CSV object IDs in " + p.file);
         const auto inputs = overlap(a, b, options);
         if (a.relative != p.origin.has_value())
-            fail(2, "supply origin_utc only for elapsed t_s pairs in " + p.file);
+            fail(Exit::usage, "supply origin_utc only for elapsed t_s pairs in " + p.file);
         json::List bodies;
         for (std::size_t k = 0; k < 2; ++k) {
             const auto& body = objects[k];
@@ -350,7 +354,7 @@ Report predictions(const Options& o) {
             const auto original =
                 std::visit([](const auto& x) { return x.object_id; }, product.data);
             if (i && (ids[k] != body.id || source_ids[k] != original))
-                fail(2, "different ordered object pair in " + p.file);
+                fail(Exit::usage, "different ordered object pair in " + p.file);
             if (product.identity.format == pair::ProductFormat::csv)
                 identities.push_back({"csv", body.id, {}});
             else
@@ -362,7 +366,8 @@ Report predictions(const Options& o) {
                                   {"source_id", q(original)},
                                   {"sigma_rtn_m", "null"}}));
         }
-        if (source_ids[0] == source_ids[1]) fail(2, "identical source objects in " + p.file);
+        if (source_ids[0] == source_ids[1])
+            fail(Exit::usage, "identical source objects in " + p.file);
         const auto screen = inputs ? pair::evaluate(options, *inputs) : pair_screen::Result{};
         const bool finished = inputs && pair::complete(options, screen);
         const auto created = *pair::utc_label(p.created);
@@ -381,7 +386,7 @@ Report predictions(const Options& o) {
             earliest = std::min(earliest.value_or(low), low);
             latest = std::max(latest.value_or(high), high);
             if (seconds_between(*earliest, *latest) > o.max_shift)
-                fail(2, "prediction TCA span exceeds --max-tca-shift-s in " + p.file);
+                fail(Exit::usage, "prediction TCA span exceeds --max-tca-shift-s in " + p.file);
             if (previous) shift = seconds_between(*previous, *tca);
             miss = v.miss_m;
             speed = v.speed_mps;
@@ -425,7 +430,8 @@ Report predictions(const Options& o) {
     const auto groups = pair::identity_groups(identities);
     for (std::size_t i = 0; i < groups.size(); ++i)
         if (groups[i] != i % 2)
-            fail(2, "cannot verify the same ordered object pair in " + revisions[i / 2].file);
+            fail(Exit::usage,
+                 "cannot verify the same ordered object pair in " + revisions[i / 2].file);
     return {complete,
             {{"source", q("predictions")}, {"rows", json::list(records)}},
             table.str(),
@@ -437,11 +443,11 @@ Report predictions(const Options& o) {
 }
 } // namespace
 
-int messages(std::string_view command, std::span<const std::string> args) {
+Exit messages(std::string_view command, std::span<const std::string> args) {
     const bool history = command == "history";
     if (args.size() == 1 && (args.front() == "--help" || args.front() == "-h")) {
         usage(history);
-        return 0;
+        return Exit::success;
     }
     const auto o = parse(history, args);
     if (o.predictions) return present(o, "history", predictions(o));

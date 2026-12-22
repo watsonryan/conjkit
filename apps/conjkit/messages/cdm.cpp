@@ -63,7 +63,7 @@ void check_pair(const io::Cdm& message) {
     };
     const auto& [a, b] = message.objects;
     if (pair::compare_identity(identity(a), identity(b)).match == pair::IdentityMatch::same)
-        fail(2, "CDM identifies the same spacecraft in both roles");
+        fail(Exit::usage, "CDM identifies the same spacecraft in both roles");
 }
 
 /// @brief Minimum relative speed in m/s and maximum absolute TCA correction in seconds.
@@ -282,8 +282,8 @@ Row read_message(const std::filesystem::path& file, const Options& o, bool histo
                        ? io::parse_provider_cdm_xml(raw)
                        : io::parse_provider_cdm_kvn(raw);
     if (!message)
-        fail(2, file.string() + ":" + std::to_string(message.error().line) + " " +
-                    message.error().reason);
+        fail(Exit::usage, file.string() + ":" + std::to_string(message.error().line) + " " +
+                              message.error().reason);
     if (history || o.independent) {
         try {
             check_pair(*message);

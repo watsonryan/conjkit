@@ -127,10 +127,10 @@ struct Arguments {
                 key != "--iid" && key != "--html" && key != "--explain" && key != "--review" &&
                 key != "--progress") {
                 if (++i == args.size() || args[i].empty() || args[i].starts_with("--"))
-                    fail(2, "missing value for " + key);
+                    fail(Exit::usage, "missing value for " + key);
                 value = args[i];
             }
-            if (!flags.emplace(key, value).second) fail(2, "duplicate option " + key);
+            if (!flags.emplace(key, value).second) fail(Exit::usage, "duplicate option " + key);
         }
     }
 };
@@ -156,11 +156,11 @@ std::uint64_t count(const std::string& key, const std::string& value, std::uint6
 Catalog directory(Arguments& args, bool compare) {
     Catalog targets;
     auto path = args.flags.extract("--against");
-    if (!path) fail(2, "missing --against DIR");
+    if (!path) fail(Exit::usage, "missing --against DIR");
     targets.directory = path.mapped();
     if (args.files.size() != (compare ? 2u : 1u))
-        fail(2, compare ? "supply nominal and proposed trajectories"
-                        : "supply one primary trajectory");
+        fail(Exit::usage, compare ? "supply nominal and proposed trajectories"
+                                  : "supply one primary trajectory");
     if (compare) {
         auto& replacement = targets.proposed.emplace();
         replacement.ephemeris = args.files[1];
@@ -169,9 +169,10 @@ Catalog directory(Arguments& args, bool compare) {
     }
     if (auto node = args.flags.extract("--radii"); node) {
         if (args.flags.contains("--secondary-radius-m"))
-            fail(2, "choose --radii or --secondary-radius-m", Remedy::radii);
+            fail(Exit::usage, "choose --radii or --secondary-radius-m", Remedy::radii);
         targets.radii = read_radii(node.mapped());
-        if (targets.radii->empty()) fail(2, "empty secondary radius catalog", Remedy::radii);
+        if (targets.radii->empty())
+            fail(Exit::usage, "empty secondary radius catalog", Remedy::radii);
     }
     if (auto node = args.flags.extract("--jobs"); node)
         targets.jobs = count(node.key(), node.mapped(), 1, 256);
@@ -182,8 +183,8 @@ Catalog directory(Arguments& args, bool compare) {
         targets.sort = order.mapped();
         if (targets.sort != "file" && targets.sort != "miss" && targets.sort != "pc" &&
             targets.sort != "tca")
-            fail(2, "expected --sort file, miss, pc or tca");
-        if (args.flags.contains("--review")) fail(2, "choose --review or --sort");
+            fail(Exit::usage, "expected --sort file, miss, pc or tca");
+        if (args.flags.contains("--review")) fail(Exit::usage, "choose --review or --sort");
     }
     if (args.flags.erase("--review")) targets.sort = "review";
     return targets;
@@ -228,10 +229,10 @@ void direct(Options& o, const Arguments& args, std::string_view command, bool ba
         else if (key == "--independent")
             o.request.independent = true;
         else
-            fail(2, "unknown option " + key + " for " + std::string(command));
+            fail(Exit::usage, "unknown option " + key + " for " + std::string(command));
     }
     if (!args.flags.contains("--screen-radius-m")) {
-        if (command == "screen") fail(2, "missing --screen-radius-m", Remedy::radii);
+        if (command == "screen") fail(Exit::usage, "missing --screen-radius-m", Remedy::radii);
         o.request.sphere.radius_m = 1000.;
     }
     policy(o, compute, selected);
@@ -240,7 +241,7 @@ void direct(Options& o, const Arguments& args, std::string_view command, bool ba
 
 pair_screen::Result evaluate(const Options& options, const Inputs& inputs) {
     auto result = pair_screen::evaluate(inputs.ledger, options.request);
-    if (!result) fail(2, "invalid pair, physical model or screening parameters");
+    if (!result) fail(Exit::usage, "invalid pair, physical model or screening parameters");
     // A hit in the overlap proves an encounter. Exclusion needs the entire required window.
     if (options.window.require_full && !inputs.full) {
         using enum pair_screen::Decision;
@@ -263,10 +264,10 @@ bool complete(const Options& o, const pair_screen::Result& r) {
     return std::ranges::all_of(r.visits, [](const auto& v) { return v.pc.has_value(); });
 }
 
-int run(std::string_view command, std::span<const std::string> tokens) {
+Exit run(std::string_view command, std::span<const std::string> tokens) {
     if (tokens.size() == 1 && (tokens.front() == "--help" || tokens.front() == "-h")) {
         usage(command);
-        return 0;
+        return Exit::success;
     }
     Arguments args(tokens);
     Options o;
@@ -274,18 +275,18 @@ int run(std::string_view command, std::span<const std::string> tokens) {
         if (node.mapped() == "strict")
             o.request.covariance_policy = pc::CovariancePolicy::strict;
         else if (node.mapped() != "cara")
-            fail(2, "--covariance-policy must be cara or strict");
+            fail(Exit::usage, "--covariance-policy must be cara or strict");
     }
     o.json = args.flags.erase("--json") != 0;
     if (auto node = args.flags.extract("--out"); node) o.output = node.mapped();
     o.html = args.flags.erase("--html");
-    if (o.html && !o.output) fail(2, "--html and --open need --out NEW_DIR");
+    if (o.html && !o.output) fail(Exit::usage, "--html and --open need --out NEW_DIR");
     o.explain = args.flags.erase("--explain");
     if (auto node = args.flags.extract("--start"); node) o.window.start = node.mapped();
     if (auto node = args.flags.extract("--stop"); node) o.window.stop = node.mapped();
     o.window.require_full = args.flags.erase("--require-full-coverage");
     if (o.window.require_full && o.window.start.empty() && o.window.stop.empty())
-        fail(2, "--require-full-coverage needs --start or --stop");
+        fail(Exit::usage, "--require-full-coverage needs --start or --stop");
     if (command == "catalog" || command == "compare-trajectories") {
         auto targets = directory(args, command == "compare-trajectories");
         direct(o, args, command, true);
@@ -296,7 +297,7 @@ int run(std::string_view command, std::span<const std::string> tokens) {
         o.selection = "foster,elrod,disk,principal_circle";
         if (auto node = args.flags.extract("--method"); node) {
             if (args.flags.contains("--methods") || node.mapped().contains(','))
-                fail(2, "use --method NAME or --methods LIST");
+                fail(Exit::usage, "use --method NAME or --methods LIST");
             o.selection = node.mapped();
         }
         if (auto node = args.flags.extract("--methods"); node) o.selection = node.mapped();
@@ -304,7 +305,7 @@ int run(std::string_view command, std::span<const std::string> tokens) {
             o.ephemeris_model = node.mapped();
             if (o.ephemeris_model != "full-state" && o.ephemeris_model != "position-only" &&
                 o.ephemeris_model != "cara")
-                fail(2, "--ephemeris-model must be full-state, cara or position-only");
+                fail(Exit::usage, "--ephemeris-model must be full-state, cara or position-only");
         }
         if (auto node = args.flags.extract("--trials"); node) {
             o.trials = count(node.key(), node.mapped(), 1, 1000000);
@@ -316,37 +317,41 @@ int run(std::string_view command, std::span<const std::string> tokens) {
         }
         const bool ensemble = o.selection == "ensemble";
         if (ensemble || o.selection == "trajectory_mc") {
-            if (!o.ephemeris_model.empty()) fail(2, "--ephemeris-model requires ephemeris");
+            if (!o.ephemeris_model.empty())
+                fail(Exit::usage, "--ephemeris-model requires ephemeris");
             if (args.files.size() != (ensemble ? 1u : 2u))
-                fail(2, ensemble ? "ensemble requires one trial manifest"
-                                 : "trajectory_mc requires two nominal trajectory files");
+                fail(Exit::usage, ensemble ? "ensemble requires one trial manifest"
+                                           : "trajectory_mc requires two nominal trajectory files");
             if (ensemble && o.sampling_controls)
-                fail(2, "ensemble uses every supplied draw and accepts no seed or trial count");
+                fail(Exit::usage,
+                     "ensemble uses every supplied draw and accepts no seed or trial count");
             const bool iid = ensemble && args.flags.erase("--iid");
             std::filesystem::path factors;
             if (!ensemble) {
                 auto field = args.flags.extract("--factors");
-                if (!field) fail(2, "trajectory_mc requires --factors with joint error columns");
+                if (!field)
+                    fail(Exit::usage, "trajectory_mc requires --factors with joint error columns");
                 factors = field.mapped();
             }
             for (const auto& [key, value] : args.flags)
                 if (key != "--primary-radius-m" && key != "--secondary-radius-m" &&
                     key != "--max-gap-s" && key != "--frame")
-                    fail(2, key + " is incompatible with " + o.selection);
+                    fail(Exit::usage, key + " is incompatible with " + o.selection);
             direct(o, args, command, ensemble);
             return window_mc(o, factors, iid);
         }
     }
     if (args.files.size() == 1) {
         if (!args.flags.empty())
-            fail(2, "put screening options in YAML, unexpected " + args.flags.begin()->first);
+            fail(Exit::usage,
+                 "put screening options in YAML, unexpected " + args.flags.begin()->first);
         configure_pair(args.files.front(), o);
     } else if (args.files.size() == 2)
         direct(o, args, command, false);
     else
-        fail(2, "supply two trajectory files or one pair YAML");
+        fail(Exit::usage, "supply two trajectory files or one pair YAML");
     if (command == "pc") {
-        if (!o.request.method) fail(2, "pc conflicts with compute_pc=never");
+        if (!o.request.method) fail(Exit::usage, "pc conflicts with compute_pc=never");
         o.request.method.reset();
         o.require_pc = true;
         select_methods(o);
@@ -359,6 +364,6 @@ int run(std::string_view command, std::span<const std::string> tokens) {
     if (!o.selection.empty()) analysis = advanced(o, inputs, result, finished, text);
     report(o, inputs, result, finished, analysis);
     if (!o.json && !text.empty()) std::cout << text << '\n';
-    return finished ? 0 : 4;
+    return finished ? Exit::success : Exit::incomplete;
 }
 } // namespace conjkit::case_io::pair

@@ -61,7 +61,7 @@ Instant epoch(Text clock, Text field, const std::string& where) {
                             : clock == "t_s" ? io::Clock::elapsed_s
                                              : io::Clock::tai_ns;
     const auto instant = io::parse_epoch(convention, field, offsets);
-    if (!instant) fail(2, where + instant.error().reason);
+    if (!instant) fail(Exit::usage, where + instant.error().reason);
     return *instant;
 }
 
@@ -69,7 +69,7 @@ Instant epoch(Text clock, Text field, const std::string& where) {
 /// @param path Source file.
 /// @param error First fault found by the library reader.
 [[noreturn]] void reject(const std::filesystem::path& path, const io::ParseError& error) {
-    fail(2,
+    fail(Exit::usage,
          path.string() + (error.line ? ":" + std::to_string(error.line) : "") + " " + error.reason);
 }
 
@@ -129,34 +129,35 @@ void attach(Product& product, const Object& object, const std::string& contents)
     if (!decoded) reject(*object.covariance, decoded.error());
     auto& rows = decoded->rows;
     if (decoded->elapsed != product.relative)
-        fail(2, "ephemeris and covariance time origins differ", Remedy::covariance);
+        fail(Exit::usage, "ephemeris and covariance time origins differ", Remedy::covariance);
     if (auto* native = std::get_if<tr::NativeProduct>(&product.data)) {
         if (product.identity.format == ProductFormat::ocm &&
             (native->segments.size() != 1 || !native->segments.front().covariances.empty()))
-            fail(2, "an OCM sidecar requires one segment without embedded covariance",
+            fail(Exit::usage, "an OCM sidecar requires one segment without embedded covariance",
                  Remedy::covariance);
         auto& data = native->segments.front().covariances;
-        if (!data.empty()) fail(2, "cannot replace inline CSV covariance", Remedy::covariance);
+        if (!data.empty())
+            fail(Exit::usage, "cannot replace inline CSV covariance", Remedy::covariance);
         if (rows.front().epoch < product.first || rows.back().epoch > product.last)
-            fail(2, "covariance epoch outside the trajectory", Remedy::covariance);
+            fail(Exit::usage, "covariance epoch outside the trajectory", Remedy::covariance);
         data = std::move(rows);
         return;
     }
     auto& oem = std::get<io::Oem>(product.data);
     for (const auto& segment : oem.segments)
         if (!segment.covariances.empty())
-            fail(2, "cannot replace embedded OEM covariance", Remedy::covariance);
+            fail(Exit::usage, "cannot replace embedded OEM covariance", Remedy::covariance);
     // The augmented in-memory product no longer represents the OEM bytes alone.
     // Both file digests remain in the source provenance.
     oem.raw.clear();
     auto segment = oem.segments.begin();
     for (const auto& row : rows) {
         const auto label = utc(row.epoch);
-        if (!label) fail(2, utc_error);
+        if (!label) fail(Exit::usage, utc_error);
         while (segment != oem.segments.end() && segment->stop < *label)
             ++segment;
         if (segment == oem.segments.end() || *label < segment->start)
-            fail(2, "covariance epoch outside OEM segments", Remedy::covariance);
+            fail(Exit::usage, "covariance epoch outside OEM segments", Remedy::covariance);
         segment->covariances.push_back({*label, row.frame, row.matrix_si});
     }
 }
@@ -166,13 +167,13 @@ void attach(Product& product, const Object& object, const std::string& contents)
 ReferenceFrame frame(std::string_view name) {
     if (name == "GCRF") return ReferenceFrame::gcrf;
     if (name == "EME2000") return ReferenceFrame::eme2000;
-    fail(2, "expected GCRF or EME2000");
+    fail(Exit::usage, "expected GCRF or EME2000");
 }
 
 std::chrono::nanoseconds gap(double seconds) {
     const double ns = seconds * 1.e9;
     if (!(ns >= 1. && ns <= 0x1p53) || std::round(ns) / 1.e9 != seconds)
-        fail(2, "max_gap_s must be a positive whole number of nanoseconds up to 2^53 ns");
+        fail(Exit::usage, "max_gap_s must be a positive whole number of nanoseconds up to 2^53 ns");
     return std::chrono::nanoseconds{std::llround(ns)};
 }
 
@@ -182,7 +183,7 @@ Instant absolute_utc(std::string_view text) {
 
 Instant absolute_utc(io::Utc label) {
     const auto instant = io::resolve(label, offsets);
-    if (!instant) fail(2, utc_error);
+    if (!instant) fail(Exit::usage, utc_error);
     return *instant;
 }
 
@@ -196,7 +197,7 @@ Product read_product(Object& object, std::string fallback) {
     const auto raw = json::bytes(object.ephemeris);
     auto identity = "nominal-interpolant/v1:" + digest::hex(digest::sha256(raw));
     const auto start = raw.find_first_not_of(" \r\n\t");
-    if (start == Text::npos) fail(2, object.ephemeris.string() + " is empty");
+    if (start == Text::npos) fail(Exit::usage, object.ephemeris.string() + " is empty");
     const auto first = Text(raw).substr(start);
     Product product;
     if (first.starts_with("CCSDS_OCM_VERS")) {
@@ -204,19 +205,21 @@ Product read_product(Object& object, std::string fallback) {
         if (!decoded) reject(object.ephemeris, decoded.error());
         product = from_ocm(std::move(*decoded));
         if (object.frame && *object.frame != product.frame)
-            fail(2, object.ephemeris.string() + " inconsistent OCM reference frame", Remedy::frame);
+            fail(Exit::usage, object.ephemeris.string() + " inconsistent OCM reference frame",
+                 Remedy::frame);
         object.frame = product.frame;
         if (object.id.empty()) object.id = product.id;
     } else if (first.starts_with('<') || first.starts_with("CCSDS_OEM_VERS")) {
         auto decoded = first.starts_with('<') ? io::parse_provider_oem_xml(raw)
                                               : io::parse_provider_oem_kvn(raw);
         if (!decoded)
-            fail(2, object.ephemeris.string() + ":" + std::to_string(decoded.error().line) + " " +
-                        decoded.error().reason);
+            fail(Exit::usage, object.ephemeris.string() + ":" +
+                                  std::to_string(decoded.error().line) + " " +
+                                  decoded.error().reason);
         if (object.id.empty()) object.id = decoded->object_id;
         for (const auto& segment : decoded->segments) {
             if (object.frame && *object.frame != segment.frame)
-                fail(2, object.ephemeris.string() + " inconsistent OEM reference frame",
+                fail(Exit::usage, object.ephemeris.string() + " inconsistent OEM reference frame",
                      Remedy::frame);
             object.frame = segment.frame;
         }
@@ -241,7 +244,7 @@ Product read_product(Object& object, std::string fallback) {
         product.last = segment.samples.back().epoch;
     }
     if (*object.frame != ReferenceFrame::gcrf && *object.frame != ReferenceFrame::eme2000)
-        fail(2, "screen requires GCRF or EME2000");
+        fail(Exit::usage, "screen requires GCRF or EME2000");
     if (object.covariance) {
         const auto extra = json::bytes(*object.covariance);
         attach(product, object, extra);
@@ -278,7 +281,7 @@ Inputs load_inputs(std::array<Object, 2>& objects, std::chrono::nanoseconds max_
                    const Window& window) {
     std::error_code ec;
     if (std::filesystem::equivalent(objects[0].ephemeris, objects[1].ephemeris, ec))
-        fail(2, "two distinct ephemeris files are required");
+        fail(Exit::usage, "two distinct ephemeris files are required");
     const auto a = read_product(objects[0], "A"), b = read_product(objects[1], "B");
     return normalize_pair(a, b, max_gap, nullptr, window);
 }
@@ -296,18 +299,19 @@ Inputs align(std::span<const tr::Input> sources, tr::Request request, bool relat
     std::optional<Instant> start, stop;
     if (!window.start.empty()) start = epoch(clock, window.start, "--start ");
     if (!window.stop.empty()) stop = epoch(clock, window.stop, "--stop ");
-    if (start && stop && *start >= *stop) fail(2, "--start must precede --stop");
+    if (start && stop && *start >= *stop) fail(Exit::usage, "--start must precede --stop");
     const bool full = (!start || *start >= request.begin) && (!stop || *stop <= request.end);
     if (start) request.begin = std::max(request.begin, *start);
     if (stop) request.end = std::min(request.end, *stop);
     if (request.begin >= request.end)
-        fail(4, "no positive-duration overlap with usable trajectories", Remedy::coverage);
+        fail(Exit::incomplete, "no positive-duration overlap with usable trajectories",
+             Remedy::coverage);
     auto ledger = tr::normalize_mixed(sources, offsets, request);
     if (!ledger) {
         if (ledger.error() == tr::Error::invalid_identity)
-            fail(2, "provider object IDs must be distinct");
-        if (ledger.error() == tr::Error::invalid_epoch) fail(2, utc_error);
-        fail(2, "cannot normalize trajectory samples or segment boundaries");
+            fail(Exit::usage, "provider object IDs must be distinct");
+        if (ledger.error() == tr::Error::invalid_epoch) fail(Exit::usage, utc_error);
+        fail(Exit::usage, "cannot normalize trajectory samples or segment boundaries");
     }
     return {std::move(*ledger), relative, full, start, stop};
 }
@@ -326,12 +330,14 @@ Inputs normalize_pair(const Product& a, const Product& b, std::chrono::nanosecon
     const auto intersect = [&](const Product& primary) {
         const auto decision = compare_identity(primary.identity, b.identity);
         if (decision.match == IdentityMatch::same)
-            fail(2, "cannot screen a spacecraft against itself (" + primary.identity.id + " and " +
-                        b.identity.id + " match by " + std::string(decision.basis) + ")");
-        if (primary.id == b.id) fail(2, "object IDs must be distinct");
-        if (primary.relative != b.relative) fail(2, "cannot pair elapsed t_s with absolute epochs");
+            fail(Exit::usage, "cannot screen a spacecraft against itself (" + primary.identity.id +
+                                  " and " + b.identity.id + " match by " +
+                                  std::string(decision.basis) + ")");
+        if (primary.id == b.id) fail(Exit::usage, "object IDs must be distinct");
+        if (primary.relative != b.relative)
+            fail(Exit::usage, "cannot pair elapsed t_s with absolute epochs");
         if (primary.frame != b.frame)
-            fail(2, "both trajectories must use the same frame", Remedy::frame);
+            fail(Exit::usage, "both trajectories must use the same frame", Remedy::frame);
         first = std::max(first, primary.first);
         last = std::min(last, primary.last);
     };

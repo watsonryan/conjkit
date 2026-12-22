@@ -72,14 +72,14 @@ Settings parse_settings(bool benchmark, std::span<const std::string> args) {
     for (std::size_t i = 0; i < args.size(); ++i) {
         const auto& key = args[i];
         if (!key.starts_with("--")) {
-            if (benchmark || !s.folder.empty()) fail(2, "unexpected argument " + key);
+            if (benchmark || !s.folder.empty()) fail(Exit::usage, "unexpected argument " + key);
             s.folder = key;
             continue;
         }
-        if (!seen.insert(key).second) fail(2, "duplicate option " + key);
+        if (!seen.insert(key).second) fail(Exit::usage, "duplicate option " + key);
         const auto value = [&]() -> const std::string& {
             if (++i == args.size() || args[i].starts_with("--") || args[i].empty())
-                fail(2, "missing value for " + key);
+                fail(Exit::usage, "missing value for " + key);
             return args[i];
         };
         const auto field = [&] {
@@ -105,10 +105,10 @@ Settings parse_settings(bool benchmark, std::span<const std::string> args) {
                 s.tolerance = field().real();
             else if (key == "--covariance-units") {
                 const auto& unit = value();
-                if (unit != "m2" && unit != "km2") fail(2, "expected m2 or km2");
+                if (unit != "m2" && unit != "km2") fail(Exit::usage, "expected m2 or km2");
                 s.scale = unit == "m2" ? 1. : 1.e6;
             } else
-                fail(2, "unknown benchmark option " + key);
+                fail(Exit::usage, "unknown benchmark option " + key);
         } else if (key == "--frame")
             o.objects[0].frame = pair::frame(value());
         else if (key == "--max-gap-s")
@@ -130,7 +130,7 @@ Settings parse_settings(bool benchmark, std::span<const std::string> args) {
             if (policy == "strict")
                 o.request.covariance_policy = pc::CovariancePolicy::strict;
             else if (policy != "cara")
-                fail(2, "--covariance-policy must be cara or strict");
+                fail(Exit::usage, "--covariance-policy must be cara or strict");
         } else if (key == "--min-speed-mps")
             o.request.minimum_speed_mps = field().real(true);
         else if (key == "--radius-m")
@@ -152,38 +152,40 @@ Settings parse_settings(bool benchmark, std::span<const std::string> args) {
         else if (key == "--tile-s")
             s.tile_ns = field().integer(1, 86400) * 1000000000LL;
         else
-            fail(2, "unknown fleet option " + key);
+            fail(Exit::usage, "unknown fleet option " + key);
     }
-    if (o.html && !o.output) fail(2, "--html requires --out NEW_DIR");
+    if (o.html && !o.output) fail(Exit::usage, "--html requires --out NEW_DIR");
     if (benchmark) {
         if (s.folder.empty() || s.reference.empty())
-            fail(2, "benchmark tracss requires --results and --reference");
-        if (s.tolerance < 0) fail(2, "--match-window-s cannot be negative");
+            fail(Exit::usage, "benchmark tracss requires --results and --reference");
+        if (s.tolerance < 0) fail(Exit::usage, "--match-window-s cannot be negative");
         return s;
     }
-    if (s.folder.empty()) fail(2, "fleet needs an ephemeris directory");
+    if (s.folder.empty()) fail(Exit::usage, "fleet needs an ephemeris directory");
     if (s.official) {
         if (!o.window.start.empty() || !o.window.stop.empty() ||
             o.request.sphere.radius_m != 10000 || o.objects[0].frame == ReferenceFrame::gcrf)
-            fail(2, "--tracss fixes the UTC window, EME2000 frame and 10 km spherical radius");
+            fail(Exit::usage,
+                 "--tracss fixes the UTC window, EME2000 frame and 10 km spherical radius");
         o.window.start = "2025-01-01T12:00:00Z";
         o.window.stop = "2025-01-08T12:00:00Z";
         o.objects[0].frame = ReferenceFrame::eme2000;
     }
     if (o.window.require_full && o.window.start.empty() && o.window.stop.empty())
-        fail(2, "--require-full-coverage needs --start or --stop");
+        fail(Exit::usage, "--require-full-coverage needs --start or --stop");
     if (!s.volumes.empty() && seen.contains("--screen-radius-m"))
-        fail(2, "choose --volumes or --screen-radius-m");
+        fail(Exit::usage, "choose --volumes or --screen-radius-m");
     if (seen.count("--radius-m") + seen.count("--combined-radius-m") + seen.count("--radii") +
             seen.count("--volumes") >
         1)
-        fail(2, "choose one source of object radii", Remedy::radii);
+        fail(Exit::usage, "choose one source of object radii", Remedy::radii);
     if (s.radius && (!(*s.radius > 0.) || 2 * *s.radius > o.request.sphere.radius_m))
-        fail(2, "combined radius must be positive and within the screen", Remedy::radii);
+        fail(Exit::usage, "combined radius must be positive and within the screen", Remedy::radii);
     pair::policy(o, compute, method);
     if (o.require_pc &&
         (!o.request.independent || (!s.radius && s.radii.empty() && s.volumes.empty())))
-        fail(2, "required Pc needs --independent and a source of radii", Remedy::dependence);
+        fail(Exit::usage, "required Pc needs --independent and a source of radii",
+             Remedy::dependence);
     return s;
 }
 
@@ -217,14 +219,14 @@ void describe(bool benchmark, const Object& summary) {
 }
 } // namespace
 
-int run(bool benchmark, std::span<const std::string> args) {
+Exit run(bool benchmark, std::span<const std::string> args) {
     if (benchmark && !args.empty() && args.front() == "tracss")
         args = args.subspan(1);
     else if (benchmark && (args.empty() || (args.front() != "--help" && args.front() != "-h")))
-        fail(2, "expected benchmark tracss");
+        fail(Exit::usage, "expected benchmark tracss");
     if (args.size() == 1 && (args[0] == "--help" || args[0] == "-h")) {
         usage(benchmark);
-        return 0;
+        return Exit::success;
     }
     const auto s = parse_settings(benchmark, args);
     std::optional<Publication> tx;
@@ -262,11 +264,11 @@ int run(bool benchmark, std::span<const std::string> args) {
         std::cout << data;
     else
         describe(benchmark, summary);
-    if (summary.at("complete") == "false") return 4;
+    if (summary.at("complete") == "false") return Exit::incomplete;
     if (benchmark &&
         (summary.at("missing") != "0" || summary.at("extra") != "0" ||
          summary.at("criteria_mismatches") != "0" || summary.at("pc_threshold_flips") != "0"))
-        return 5;
-    return 0;
+        return Exit::disagreement;
+    return Exit::success;
 }
 } // namespace conjkit::case_io::tracss

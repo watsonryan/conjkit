@@ -18,9 +18,10 @@ using namespace yaml;
 std::string bytes(const Path& path) {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
     const auto size = input.tellg();
-    if (!input || size < 0) error(path.string(), {}, "unavailable_input", 3);
+    if (!input || size < 0) error(path.string(), {}, "unavailable_input", Exit::input);
     std::string raw(static_cast<std::size_t>(size), '\0');
-    if (!input.seekg(0).read(raw.data(), size)) error(path.string(), {}, "unreadable_input", 3);
+    if (!input.seekg(0).read(raw.data(), size))
+        error(path.string(), {}, "unreadable_input", Exit::input);
     return raw;
 }
 
@@ -35,7 +36,7 @@ struct Files {
     /// @return Root of the requested input.
     const Field& load(const Field& path) {
         const auto& name = path.text();
-        if (!pins.keys.contains(name)) path.fail("missing_digest " + name, 3);
+        if (!pins.keys.contains(name)) path.fail("missing_digest " + name, Exit::input);
         if (auto it = loaded.find(name); it != loaded.end()) return it->second;
         const Path relative{name};
         if (relative.is_absolute() || relative.lexically_normal() != relative)
@@ -43,7 +44,8 @@ struct Files {
         const auto absolute = base / relative;
         const auto raw = bytes(absolute);
         const auto hash = digest::sha256(raw);
-        if (digest::hex(hash) != pins[name].text()) path.fail("digest_mismatch " + name, 3);
+        if (digest::hex(hash) != pins[name].text())
+            path.fail("digest_mismatch " + name, Exit::input);
         result.inputs.emplace(name, hash);
         if (path.path.ends_with(".policy")) result.policy_json = raw;
         return loaded.emplace(name, Document(absolute.string(), raw).root).first->second;
@@ -106,13 +108,14 @@ const ArchiveClock& archive(Files& files, const Field& path, Text kind, const Fi
     const auto received = at(src["received_utc"], table);
     const auto expiry = at(src["expires_utc"], table);
     const auto& producer = src["producer"].text();
-    if (!src["trusted_receipt"].flag()) src["trusted_receipt"].fail("untrusted_receipt", 3);
+    if (!src["trusted_receipt"].flag())
+        src["trusted_receipt"].fail("untrusted_receipt", Exit::input);
     if (created > received || received > c.cutoff) src["received_utc"].fail("invalid_clock");
     if (expiry <= c.cutoff) src["expires_utc"].fail("expired_input");
     if (oem) oem->header = {creation, producer, {}, {}};
     auto [it, inserted] =
         files.result.clocks.try_emplace(path.text(), std::string(kind), created, received, expiry);
-    if (!inserted && it->second.kind != kind) path.fail("conflicting_archive_role", 3);
+    if (!inserted && it->second.kind != kind) path.fail("conflicting_archive_role", Exit::input);
     return it->second;
 }
 
@@ -193,7 +196,7 @@ study::Product product(Files& files, const Field& path, const study::Campaign& c
     p.revision = src["revision"].integer();
     oem.object_id = name;
     p.canceled = src["canceled"].flag();
-    if (p.canceled) src["canceled"].fail("inactive_revision", 3);
+    if (p.canceled) src["canceled"].fail("inactive_revision", Exit::input);
     p.conditioning = src["conditioning"].text();
     std::set<std::string> owners;
     const auto components = [&](Text key, auto& target) {
@@ -265,7 +268,7 @@ study::Product product(Files& files, const Field& path, const study::Campaign& c
         const auto& issue = result.error();
         src.fail("invalid_product " + std::string(study::error_name(issue.reason)) +
                      " input=" + std::string(issue.input),
-                 issue == study::Error::unavailable_revision ? 3 : 2);
+                 issue == study::Error::unavailable_revision ? Exit::input : Exit::usage);
     }
     return std::move(*result);
 }
@@ -456,7 +459,8 @@ study::Campaign campaign(const Field& root, Files& files) {
         if (!ids.insert(id).second || !roster.emplace(name, c.catalog.size()).second)
             row.fail("duplicate_object");
         auto p = product(files, row["product"], c, name, id);
-        if (p->revision != row["revision"].integer()) row["revision"].fail("revision_mismatch", 3);
+        if (p->revision != row["revision"].integer())
+            row["revision"].fail("revision_mismatch", Exit::input);
         if (name == catalog["protected"].text()) c.protected_id = id;
         c.catalog.push_back(std::move(p));
     }
@@ -737,7 +741,7 @@ std::expected<Case, Diagnostic> read(const std::filesystem::path& path) {
                          "window_utc", "snapshot", "time_offsets", "pairs", "scenarios", "model",
                          "policy", "digests", "execution_roster"});
             root["source"].require("supplied_ephemerides");
-            if (!root.keys.contains("digests")) root.fail("missing_digests", 3);
+            if (!root.keys.contains("digests")) root.fail("missing_digests", Exit::input);
             Files files{path.parent_path(), root["digests"], result};
             spec.source = campaign(root, files);
         }
@@ -763,7 +767,8 @@ std::expected<Case, Diagnostic> read(const std::filesystem::path& path) {
     } catch (const Diagnostic& diagnostic) {
         return std::unexpected(diagnostic);
     } catch (const std::exception& exception) {
-        return std::unexpected(Diagnostic{2, path.string() + " invalid_input " + exception.what()});
+        return std::unexpected(
+            Diagnostic{Exit::usage, path.string() + " invalid_input " + exception.what()});
     }
 }
 } // namespace conjkit::case_io

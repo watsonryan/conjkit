@@ -73,14 +73,14 @@ Options parse(bool inspect, std::span<const std::string> args) {
     for (std::size_t i = 0; i < args.size(); ++i) {
         const auto& key = args[i];
         if (!key.starts_with("--")) {
-            if (count == options.objects.size()) fail(2, "too many input paths");
+            if (count == options.objects.size()) fail(Exit::usage, "too many input paths");
             options.objects[count++].ephemeris = key;
             continue;
         }
-        if (!seen.insert(key).second) fail(2, "duplicate option " + key);
+        if (!seen.insert(key).second) fail(Exit::usage, "duplicate option " + key);
         const auto value = [&]() -> const std::string& {
             if (++i == args.size() || args[i].empty() || args[i].starts_with("--"))
-                fail(2, "missing value for " + key);
+                fail(Exit::usage, "missing value for " + key);
             return args[i];
         };
         if (key == "--json")
@@ -103,12 +103,12 @@ Options parse(bool inspect, std::span<const std::string> args) {
         } else if (inspect && key == "--covariance")
             options.objects[0].covariance = value();
         else
-            fail(2, "unknown option " + key);
+            fail(Exit::usage, "unknown option " + key);
     }
     if (count != (inspect ? 1u : 2u))
-        fail(2, inspect ? "supply one trajectory" : "supply two trajectories");
+        fail(Exit::usage, inspect ? "supply one trajectory" : "supply two trajectories");
     if (options.window.require_full && options.window.start.empty() && options.window.stop.empty())
-        fail(2, "--require-full-coverage needs --start or --stop");
+        fail(Exit::usage, "--require-full-coverage needs --start or --stop");
     return options;
 }
 
@@ -145,11 +145,11 @@ void separation(const Inputs& inputs, const ps::Survey& survey, json::Object& ro
 }
 } // namespace
 
-int geometry(std::string_view command, std::span<const std::string> args) {
+Exit geometry(std::string_view command, std::span<const std::string> args) {
     const bool inspect = command == "inspect";
     if (args.size() == 1 && (args.front() == "--help" || args.front() == "-h")) {
         usage(inspect);
-        return 0;
+        return Exit::success;
     }
     auto o = parse(inspect, args);
     std::optional<Product> product;
@@ -222,6 +222,6 @@ int geometry(std::string_view command, std::span<const std::string> args) {
         row["explanations"] = json::list(explanations);
     }
     std::cout << (o.json ? json::obj(row) + "\n" : text.str());
-    return complete ? 0 : 4;
+    return complete ? Exit::success : Exit::incomplete;
 }
 } // namespace conjkit::case_io::pair

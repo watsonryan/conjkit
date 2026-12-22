@@ -46,11 +46,21 @@ enum class Remedy : std::uint8_t {
     usage           ///< An option or a configuration value is invalid.
 };
 
+/// @brief Exit status of the command-line tool. The integers are published.
+enum class Exit : int {
+    success = 0,      ///< The requested work completed.
+    usage = 2,        ///< An option, a configuration value or an input field is invalid.
+    input = 3,        ///< A file is unavailable, unreadable or does not match its archive record.
+    incomplete = 4,   ///< Required work is incomplete. The available results are kept.
+    disagreement = 5, ///< Results were produced and do not agree with their reference.
+    output = 6        ///< The output cannot be written, or the tool failed internally.
+};
+
 /// @brief Case preparation fault before any numerical execution.
 struct Diagnostic {
-    int code{}; ///< 2 for invalid configuration or 3 for an unavailable or unauthenticated file.
-    std::string message{}; ///< File, logical field and source location when available.
-    Remedy remedy{};       ///< What to check, when the raising code knows more than the status.
+    Exit code{Exit::usage}; ///< Status that the process returns for this fault.
+    std::string message{};  ///< File, logical field and source location when available.
+    Remedy remedy{};        ///< What to check, when the raising code knows more than the status.
 };
 /// @brief Load and validate a v1 case and all referenced product bytes.
 /// @param path Path to the root YAML document. Relative inputs resolve from its directory.

@@ -4,6 +4,7 @@
  * @author Watson
  */
 #pragma once
+#include <conjkit/case_io.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -13,5 +14,5 @@ namespace conjkit::case_io::pair {
 /// @param command Either inspect or closest.
 /// @param args Command arguments following the subcommand.
 /// @return Zero for complete work or four for incomplete coverage or arithmetic.
-int geometry(std::string_view command, std::span<const std::string> args);
+Exit geometry(std::string_view command, std::span<const std::string> args);
 } // namespace conjkit::case_io::pair

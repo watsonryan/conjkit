@@ -111,10 +111,10 @@ std::string_view advice(Remedy remedy) {
 std::string_view advice(const Diagnostic& diagnostic) {
     if (diagnostic.remedy != Remedy::unspecified) return advice(diagnostic.remedy);
     // Exit 2 is an invalid request, 3 an unavailable file and 6 an output failure.
-    return advice(diagnostic.code == 2   ? Remedy::usage
-                  : diagnostic.code == 3 ? Remedy::input
-                  : diagnostic.code == 6 ? Remedy::output
-                                         : Remedy::unspecified);
+    return advice(diagnostic.code == Exit::usage    ? Remedy::usage
+                  : diagnostic.code == Exit::input  ? Remedy::input
+                  : diagnostic.code == Exit::output ? Remedy::output
+                                                    : Remedy::unspecified);
 }
 
 /// @brief Summarize assumptions and collect each distinct remedy once.

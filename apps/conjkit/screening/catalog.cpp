@@ -40,7 +40,8 @@ using json::q;
 std::vector<Object> members(const fs::path& directory, const Object& defaults,
                             std::vector<std::string>& ignored) {
     std::error_code ec;
-    if (!fs::is_directory(directory, ec)) fail(3, "unavailable catalog " + directory.string());
+    if (!fs::is_directory(directory, ec))
+        fail(Exit::input, "unavailable catalog " + directory.string());
     std::vector<Object> files;
     std::map<std::string, fs::path> covariance;
     std::set<std::string> stems;
@@ -53,18 +54,19 @@ std::vector<Object> members(const fs::path& directory, const Object& defaults,
             ignored.push_back(path.filename().string());
             continue;
         }
-        if (!entry.is_regular_file()) fail(3, "expected regular file " + path.string());
+        if (!entry.is_regular_file()) fail(Exit::input, "expected regular file " + path.string());
         const auto stem = path.stem().string();
         if (ext == ".csv" && stem.ends_with("_cov")) {
             if (!covariance.emplace(stem.substr(0, stem.size() - 4), path).second)
-                fail(2, "duplicate covariance file for " + stem, Remedy::covariance);
+                fail(Exit::usage, "duplicate covariance file for " + stem, Remedy::covariance);
         } else {
-            if (!stems.insert(stem).second) fail(2, "ambiguous catalog stem " + stem);
+            if (!stems.insert(stem).second) fail(Exit::usage, "ambiguous catalog stem " + stem);
             files.push_back(defaults);
             files.back().ephemeris = path;
         }
     }
-    if (files.empty()) fail(2, "no CSV, OEM, XML or KVN trajectories in " + directory.string());
+    if (files.empty())
+        fail(Exit::usage, "no CSV, OEM, XML or KVN trajectories in " + directory.string());
     std::ranges::sort(files, {}, &Object::ephemeris);
     std::ranges::sort(ignored);
     for (auto& file : files) {
@@ -72,7 +74,8 @@ std::vector<Object> members(const fs::path& directory, const Object& defaults,
             file.covariance = node.mapped();
     }
     if (!covariance.empty())
-        fail(2, "unmatched covariance " + covariance.begin()->second.string(), Remedy::covariance);
+        fail(Exit::usage, "unmatched covariance " + covariance.begin()->second.string(),
+             Remedy::covariance);
     return files;
 }
 
@@ -125,13 +128,15 @@ std::vector<Entry> execute(const Options& o, const Catalog& catalog, const Produ
     keys.reserve(entries.size());
     for (auto& entry : entries) {
         if (entry.error) std::rethrow_exception(entry.error);
-        if (!seen.insert(entry.id).second) fail(2, "duplicate catalog object " + entry.id);
+        if (!seen.insert(entry.id).second)
+            fail(Exit::usage, "duplicate catalog object " + entry.id);
         keys.push_back(std::move(entry.keys));
     }
     const auto groups = identity_groups(keys);
     for (std::size_t i = 0; i < groups.size(); ++i)
         if (groups[i] != i)
-            fail(2, "duplicate catalog object " + entries[i].id + " and " + entries[groups[i]].id);
+            fail(Exit::usage,
+                 "duplicate catalog object " + entries[i].id + " and " + entries[groups[i]].id);
     if (catalog.sort != "file")
         std::stable_sort(entries.begin(), entries.end(), [&](const Entry& x, const Entry& y) {
             if (catalog.sort == "review" && x.priority() != y.priority())
@@ -144,7 +149,7 @@ std::vector<Entry> execute(const Options& o, const Catalog& catalog, const Produ
 }
 } // namespace
 
-int run_catalog(Options o, Catalog catalog) {
+Exit run_catalog(Options o, Catalog catalog) {
     auto& primary = o.objects[0];
     const auto a = read_product(primary, primary.ephemeris.stem().string());
     std::optional<Product> proposed;
@@ -258,6 +263,6 @@ int run_catalog(Options o, Catalog catalog) {
             std::cout << entries.size() - shown << " additional members hidden by --top\n";
         if (o.output) std::cout << "Results in " << o.output->string() << '\n';
     }
-    return incomplete ? 4 : 0;
+    return incomplete ? Exit::incomplete : Exit::success;
 }
 } // namespace conjkit::case_io::pair

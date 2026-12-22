@@ -295,9 +295,10 @@ void select_methods(Options& o) {
             id = mc;
         else if (token == "two_body" || token == "orbital" || token == "orbital_mc" ||
                  token == "conjkit.orbital_sampling.sample")
-            json::fail(2, "Two-body propagation ignores later trajectory samples. Use "
-                          "--method trajectory_mc --factors modes.yaml for path errors or "
-                          "--method ensemble with paired realizations.");
+            json::fail(Exit::usage,
+                       "Two-body propagation ignores later trajectory samples. Use "
+                       "--method trajectory_mc --factors modes.yaml for path errors or "
+                       "--method ensemble with paired realizations.");
         else if (token == "ephemeris" || token == ephemeris)
             id = ephemeris;
         else {
@@ -305,16 +306,16 @@ void select_methods(Options& o) {
             o.request.methods.push_back(method);
             id = method_id(method);
         }
-        if (requested(o, id)) json::fail(2, "duplicate probability method");
+        if (requested(o, id)) json::fail(Exit::usage, "duplicate probability method");
         o.analysis_methods.push_back(id);
         if (end == names.npos) break;
         names.remove_prefix(end + 1);
     }
     if (!o.ephemeris_model.empty() && !requested(o, ephemeris))
-        json::fail(2, "--ephemeris-model requires ephemeris or all");
+        json::fail(Exit::usage, "--ephemeris-model requires ephemeris or all");
     o.request.prepare_plane = requested(o, mc);
     if (o.sampling_controls && !o.request.prepare_plane)
-        json::fail(2, "--trials and --seed require mc, trajectory_mc or all");
+        json::fail(Exit::usage, "--trials and --seed require mc, trajectory_mc or all");
     if (!o.explain && o.selection != "auto" &&
         o.analysis_methods.size() == o.request.methods.size())
         o.selection.clear();
@@ -323,7 +324,8 @@ void select_methods(Options& o) {
 std::string advanced(const Options& o, const Inputs& inputs, const pair_screen::Result& result,
                      bool& finished, std::string& text) {
     if (!result.combined || !o.request.independent)
-        json::fail(2, "probability methods require two radii and independent Gaussian errors",
+        json::fail(Exit::usage,
+                   "probability methods require two radii and independent Gaussian errors",
                    Remedy::dependence);
     const auto radius = result.combined->meters;
     const bool local = !o.request.methods.empty() || requested(o, mc);

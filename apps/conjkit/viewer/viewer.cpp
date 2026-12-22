@@ -32,7 +32,7 @@ void sweep_visit(Value& visit, double radius, Document::AllocatorType& pool) {
     if (!visit.IsObject() || !visit.HasMember("plane") || visit["plane"].IsNull()) return;
     const auto& p = visit["plane"];
     const auto mean = array(p, "mean_m");
-    if (mean.Size() != 2) fail(3, "invalid plane mean");
+    if (mean.Size() != 2) fail(Exit::input, "invalid plane mean");
     const pc::Plane model{{real(mean[0]), real(mean[1])},
                           real(field(p, "xx_m2")),
                           real(field(p, "xy_m2")),
@@ -70,7 +70,7 @@ void sensitivity(Value& pair, Document::AllocatorType& pool) {
         pair["combined_radius_m"].IsNull())
         return;
     const auto radius = real(pair["combined_radius_m"]);
-    if (!pair["visits"].IsArray()) fail(3, "invalid encounter list");
+    if (!pair["visits"].IsArray()) fail(Exit::input, "invalid encounter list");
     for (auto& visit : pair["visits"].GetArray())
         sweep_visit(visit, radius, pool);
 }
@@ -80,27 +80,27 @@ void sensitivity(Value& pair, Document::AllocatorType& pool) {
 /// @return Standalone HTML document with embedded report data.
 std::string interactive(const std::string& payload) {
     auto doc = parse(payload);
-    if (!doc.IsObject()) fail(3, "expected results object");
+    if (!doc.IsObject()) fail(Exit::input, "expected results object");
     if (doc.HasMember("schema") && str(doc, "schema") == "conjkit.trajectory-mc/v1") {
         const auto& interval = field(doc, "interval");
         if (!interval.IsNull() &&
             (!boolean(doc, "iid") || !interval.IsArray() || interval.Size() != 2))
-            fail(3, "invalid trial confidence interval");
+            fail(Exit::input, "invalid trial confidence interval");
         for (const auto& trial : array(doc, "results")) {
             const auto& hit = field(trial, "hit");
-            if (!hit.IsNull() && !hit.IsBool()) fail(3, "invalid trial outcome");
+            if (!hit.IsNull() && !hit.IsBool()) fail(Exit::input, "invalid trial outcome");
         }
     } else if (doc.HasMember("results")) {
-        if (!doc["results"].IsArray()) fail(3, "invalid results list");
+        if (!doc["results"].IsArray()) fail(Exit::input, "invalid results list");
         for (auto& row : doc["results"].GetArray()) {
-            if (!row.IsObject()) fail(3, "invalid catalog record");
+            if (!row.IsObject()) fail(Exit::input, "invalid catalog record");
             for (auto key : {"nominal", "proposed"})
                 if (row.HasMember(key)) sensitivity(row[key], doc.GetAllocator());
         }
     } else if (doc.HasMember("rows")) {
-        if (!doc["rows"].IsArray()) fail(3, "invalid message list");
+        if (!doc["rows"].IsArray()) fail(Exit::input, "invalid message list");
         for (auto& row : doc["rows"].GetArray()) {
-            if (!row.IsObject()) fail(3, "invalid message record");
+            if (!row.IsObject()) fail(Exit::input, "invalid message record");
             if (row.HasMember("screen") && row["screen"].IsObject())
                 sensitivity(row["screen"], doc.GetAllocator());
             else if (row.HasMember("radius_m") && row["radius_m"].IsNumber())
@@ -140,7 +140,7 @@ std::string render_report(const json::Path& directory) {
     if (std::filesystem::exists(directory / "manifest.json"))
         return reports::render(load(directory));
     const auto sums = parse(bytes(directory / "checksums.json"));
-    if (!sums.IsObject()) fail(3, "invalid checksum inventory");
+    if (!sums.IsObject()) fail(Exit::input, "invalid checksum inventory");
     // Only read known filenames. Do not interpret a manifest key as a path.
     for (auto name : {"screen", "pc", "catalog", "comparison", "cdm", "history"}) {
         const auto file = std::string(name) + ".json";
@@ -154,11 +154,13 @@ std::string render_report(const json::Path& directory) {
         std::vector<std::string> names{file, csv};
         if (pair) names.push_back("range.svg");
         if (sums.HasMember("index.html")) names.push_back("index.html");
-        if (sums.MemberCount() != names.size()) fail(3, "unexpected report checksum inventory");
+        if (sums.MemberCount() != names.size())
+            fail(Exit::input, "unexpected report checksum inventory");
         std::string data;
         for (const auto& path : names) {
             auto content = bytes(directory / path);
-            if (hash(content) != str(sums, path.c_str())) fail(3, "checksum mismatch for " + path);
+            if (hash(content) != str(sums, path.c_str()))
+                fail(Exit::input, "checksum mismatch for " + path);
             if (path == file) data = std::move(content);
         }
         const auto type = trajectory                  ? "trajectory-mc"
@@ -166,10 +168,10 @@ std::string render_report(const json::Path& directory) {
                           : file == "comparison.json" ? "compare-trajectories"
                                                       : name;
         if (str(parse(data), "schema") != "conjkit."s + type + "/v1")
-            fail(3, "unsupported report schema");
+            fail(Exit::input, "unsupported report schema");
         return interactive(data);
     }
-    fail(3, "unrecognized report directory");
+    fail(Exit::input, "unrecognized report directory");
 }
 
 void open_report(const json::Path& document) {
@@ -193,20 +195,20 @@ void open_report(const json::Path& document) {
         if (result == child && WIFEXITED(status) && !WEXITSTATUS(status)) return;
     }
 #endif
-    json::fail(6, "saved report, could not open " + document.string());
+    json::fail(Exit::output, "saved report, could not open " + document.string());
 }
-int render_command(std::span<const std::string> args) {
+Exit render_command(std::span<const std::string> args) {
     const auto size = args.size();
     if (size == 4 && args[2] == "--out") {
         auto html = render_report(args[1]);
         Publication(args[3]).commit({{"index.html", std::move(html)}}, false);
-        return 0;
+        return Exit::success;
     }
     if (size == 2 && args[1] == "--help") {
         std::cout << "conjkit render DIR --out NEW_DIR [--open]     Render a saved study, "
                      "trajectory or CDM report\n";
-        return 0;
+        return Exit::success;
     }
-    fail(2, "invalid arguments, use conjkit --help");
+    fail(Exit::usage, "invalid arguments, use conjkit --help");
 }
 } // namespace conjkit::case_io

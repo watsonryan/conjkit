@@ -23,10 +23,10 @@ void update(digest::Sha256& state, std::string_view bytes) {
 
 Publication::Publication(const json::Path& destination) : destination_(destination) {
     if (destination.empty() || fs::exists(destination))
-        fail(6, "output already exists or is empty");
+        fail(Exit::output, "output already exists or is empty");
     temp_ = destination.parent_path() / ("." + destination.filename().string() + ".partial-" +
                                          std::to_string(std::random_device{}()));
-    if (!fs::create_directory(temp_)) fail(6, "cannot create output transaction");
+    if (!fs::create_directory(temp_)) fail(Exit::output, "cannot create output transaction");
 }
 Publication::~Publication() {
     rollback();
@@ -51,9 +51,9 @@ void Publication::commit(const json::Object& files, bool seal) {
         write(name, data);
         if (seal) sums_[name] = q(hash(data));
     }
-    if (std::getenv("CONJKIT_TEST_WRITE_FAILURE")) fail(6, "injected write failure");
+    if (std::getenv("CONJKIT_TEST_WRITE_FAILURE")) fail(Exit::output, "injected write failure");
     if (seal) write("checksums.json", obj(sums_) + "\n");
-    if (fs::exists(destination_)) fail(6, "output was concurrently published");
+    if (fs::exists(destination_)) fail(Exit::output, "output was concurrently published");
     fs::rename(temp_, destination_);
     temp_.clear();
 }
@@ -69,7 +69,7 @@ void RowFile::discard() noexcept {
 
 void RowFile::append(const std::string& key, const std::string& value) {
     if (!index_.emplace(key, Range{output_.tellp(), value.size()}).second)
-        fail(6, "duplicate native row");
+        fail(Exit::output, "duplicate native row");
     output_ << value << '\n';
     update(digest_, value);
     update(digest_, "\n");

@@ -4,6 +4,7 @@
  * @author Watson
  */
 #pragma once
+#include <conjkit/case_io.hpp>
 #include <span>
 #include <string>
 
@@ -12,5 +13,5 @@ namespace conjkit::case_io::tracss {
 /// @param benchmark True to compare previously saved events.
 /// @param args Arguments following fleet or benchmark.
 /// @return CLI completion status.
-int run(bool benchmark, std::span<const std::string> args);
+Exit run(bool benchmark, std::span<const std::string> args);
 } // namespace conjkit::case_io::tracss

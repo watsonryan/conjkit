@@ -118,10 +118,10 @@ std::string report_mc(const Options& o, const mc::Plan& plan, const mc::Result& 
 }
 } // namespace
 
-int window_mc(Options& o, const json::Path& factors, bool iid) {
+Exit window_mc(Options& o, const json::Path& factors, bool iid) {
     const auto a = o.objects[0].radius_m, b = o.objects[1].radius_m;
     if (!a || !b || !std::isfinite(*a + *b))
-        fail(2, "provide both physical radii with a finite sum", Remedy::radii);
+        fail(Exit::usage, "provide both physical radii with a finite sum", Remedy::radii);
     mc::Plan plan{.trials = o.trials, .seed = o.seed, .combined = {*a + *b}, .iid = iid};
     Ensemble draws;
     std::optional<bool> relative;
@@ -134,29 +134,30 @@ int window_mc(Options& o, const json::Path& factors, bool iid) {
             const auto inputs = load_inputs(o.objects, o.max_gap, o.window);
             relative = inputs.relative;
             if (!inputs.full)
-                fail(4, "requested window exceeds trajectory coverage", Remedy::coverage);
+                fail(Exit::incomplete, "requested window exceeds trajectory coverage",
+                     Remedy::coverage);
             auto modes = read_modes(factors, inputs);
             plan.modes = modes.size();
             auto source = mc::gaussian(inputs.ledger, std::move(modes));
             if (!source) {
                 if (source.error() == mc::Error::incomplete_coverage)
-                    fail(4, "unavailable state interval");
+                    fail(Exit::incomplete, "unavailable state interval");
                 fail(
-                    2,
+                    Exit::usage,
                     "each mode must match the original knots on one continuous segment per object");
             }
             draws.source = std::move(*source);
         } catch (const Diagnostic& d) {
-            if (d.code != 4) throw;
+            if (d.code != Exit::incomplete) throw;
             mc::Result unavailable{};
             unavailable.reason = mc::Error::incomplete_coverage;
             const auto text = report_mc(o, plan, unavailable, {}, relative);
             std::cout << (o.json ? text : d.message) << '\n';
-            return 4;
+            return Exit::incomplete;
         }
     }
     const auto result = mc::run(plan, draws.source);
-    if (!result) fail(2, "invalid sampling plan, supply 1 through 1000000 draws");
+    if (!result) fail(Exit::usage, "invalid sampling plan, supply 1 through 1000000 draws");
     if (!draws.ids.empty()) relative = draws.relative();
     const auto text = report_mc(o, plan, *result, draws.ids, relative);
     if (o.json)
@@ -179,6 +180,6 @@ int window_mc(Options& o, const json::Path& factors, bool iid) {
                                    : "Descriptive fraction only. Use --iid only for independent, "
                                      "identically distributed trials.\n");
     }
-    return result->reason ? 4 : 0;
+    return result->reason ? Exit::incomplete : Exit::success;
 }
 } // namespace conjkit::case_io::pair

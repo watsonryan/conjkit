@@ -21,17 +21,17 @@ namespace {
 /// @brief Check syntax before reading files or starting any work.
 /// @param args Exact argument tokens without executable name.
 /// @return Command exit code.
-int invoke(const std::vector<std::string>& args) {
+Exit invoke(const std::vector<std::string>& args) {
     const auto size = args.size();
     if (size == 1 && (args.front() == "--version" || args.front() == "-V")) {
         std::cout << version(true) << '\n';
-        return 0;
+        return Exit::success;
     }
     if (size == 1 && (args[0] == "--help" || args[0] == "-h")) {
         help();
-        return 0;
+        return Exit::success;
     }
-    if (args.empty()) json::fail(2, "invalid arguments, use conjkit --help");
+    if (args.empty()) json::fail(Exit::usage, "invalid arguments, use conjkit --help");
     const auto& command = args.front();
     const auto tokens = std::span(args).subspan(1);
     if (command == "demo" || command == "init") return example(args);
@@ -57,20 +57,22 @@ int dispatch(std::span<char*> arguments) noexcept {
         explain = command.explain;
         if (command.quiet) std::cout.setstate(std::ios::failbit);
         const auto status = invoke(command.args);
-        if (!command.open.empty() && (status == 0 || status == 4 || status == 5))
+        if (!command.open.empty() &&
+            (status == Exit::success || status == Exit::incomplete || status == Exit::disagreement))
             open_report(command.open);
-        return status;
+        return static_cast<int>(status);
     } catch (const Diagnostic& e) {
-        json::Object error{{"code", std::to_string(e.code)}, {"error", json::q(e.message)}};
+        const auto code = static_cast<int>(e.code);
+        json::Object error{{"code", std::to_string(code)}, {"error", json::q(e.message)}};
         if (explain) error["advice"] = json::q(pair::advice(e));
         std::cerr << json::obj(error) << '\n';
-        return e.code;
+        return code;
     } catch (const std::exception& e) {
         std::cerr << "internal or output failure: " << e.what() << '\n';
-        return 6;
+        return static_cast<int>(Exit::output);
     } catch (...) {
         std::cerr << "unknown internal failure\n";
-        return 6;
+        return static_cast<int>(Exit::output);
     }
 }
 } // namespace conjkit::case_io
