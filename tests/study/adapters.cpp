@@ -344,7 +344,7 @@ void ephemerides() {
             cov[k][k] = 1.;
         arc.covariances.push_back({sample.epoch, arc.frame, cov});
     }
-    c.catalog[1] = study::Product::from_native(c.catalog[1], std::move(second)).value();
+    c.catalog[1] = study::Product::from_native(c.catalog[1].metadata(), std::move(second)).value();
     const auto mixed = study::prepare({c, {request}});
     CHECK(mixed);
     if (!mixed) return;
@@ -355,7 +355,7 @@ void ephemerides() {
     study::PreparationIssue issue;
     CHECK(study::prepare({c, {request}}, &issue) == std::unexpected(study::Error::invalid_input));
     CHECK(issue.reason == study::Error::invalid_input && issue.input == "offsets" &&
-          issue.object == c.catalog.front().id);
+          issue.object == c.catalog.front()->id);
 }
 
 /// @brief Opposing circular orbits, five-meter combined sphere and independent Cartesian errors.

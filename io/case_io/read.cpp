@@ -455,7 +455,7 @@ study::Campaign campaign(const Field& root, Files& files) {
         if (!ids.insert(id).second || !roster.emplace(name, c.catalog.size()).second)
             row.fail("duplicate_object");
         auto p = product(files, row["product"], c, name, id);
-        if (p.revision != row["revision"].integer()) row["revision"].fail("revision_mismatch", 3);
+        if (p->revision != row["revision"].integer()) row["revision"].fail("revision_mismatch", 3);
         if (name == catalog["protected"].text()) c.protected_id = id;
         c.catalog.push_back(std::move(p));
     }
@@ -516,17 +516,18 @@ study::Campaign campaign(const Field& root, Files& files) {
                 const auto& name = history["object"].text();
                 if (overlay.keys.size() != 1 || !roster.contains(name))
                     overlay.fail("invalid_overlay");
-                s.execution = measurement(history, clocks, files, c, c.catalog[roster.at(name)].id);
+                s.execution =
+                    measurement(history, clocks, files, c, c.catalog[roster.at(name)]->id);
             }
             for (const auto& [name, index] : overlay.keys) {
                 if (!roster.contains(name)) overlay.items[index].fail("unknown_object");
                 const auto& original = c.catalog[roster.at(name)];
-                auto replacement = product(files, overlay.items[index], c, name, original.id);
-                if (replacement.revision <= original.revision ||
-                    replacement.created < original.created ||
-                    replacement.created < clocks.created ||
-                    replacement.received < original.received ||
-                    replacement.received < clocks.received)
+                auto replacement = product(files, overlay.items[index], c, name, original->id);
+                if (replacement->revision <= original->revision ||
+                    replacement->created < original->created ||
+                    replacement->created < clocks.created ||
+                    replacement->received < original->received ||
+                    replacement->received < clocks.received)
                     overlay.items[index].fail("invalid_lineage");
                 s.overlay.push_back(std::move(replacement));
             }

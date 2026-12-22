@@ -14,6 +14,20 @@ namespace {
 using namespace conjkit;
 using namespace std::chrono;
 namespace st = study;
+
+/// @brief Replace a product by one with an edited archive record, through its factory.
+/// @tparam Edit Callable taking the record to change.
+/// @param p Product replaced in place when the edited record is admissible.
+/// @param edit Change applied to a copy of the record.
+/// @return Nothing on success, or the factory's rejection with the product unchanged.
+template <class Edit> st::Result<void> amend(st::Product& p, Edit edit) {
+    auto record = p.metadata();
+    edit(record);
+    auto next = p.rebind(std::move(record));
+    if (!next) return std::unexpected(next.error());
+    p = std::move(*next);
+    return {};
+}
 using M = methods::Method;                   ///< Request identifiers in this suite.
 constexpr auto day0 = 2025y / January / 1;   ///< UTC day of the synthetic encounter.
 constexpr double center = .3934693402873666; ///< Exact disk mass rounded to binary64.
@@ -87,7 +101,7 @@ void check_transfer(double step, bool missing) {
         auto& p = std::get<st::Campaign>(s.source).catalog.back();
         auto oem = std::get<io::Oem>(p.input());
         oem.segments.front().covariances.clear();
-        p = st::Product::from_oem(p, std::move(oem)).value();
+        p = st::Product::from_oem(p.metadata(), std::move(oem)).value();
     }
     const auto frozen = st::prepare(std::move(s));
     CHECK(frozen && frozen->duties().size() == 4);
@@ -273,14 +287,16 @@ void multi() {
     // B changes on the baseline while the immutable joint case remains as submitted.
     auto revised = s;
     auto& refreshed = std::get<st::Campaign>(revised.source);
-    auto& b = refreshed.catalog[1];
-    b.revision = 3;
-    b.source = digest::sha256("replacement B");
+    CHECK(amend(refreshed.catalog[1], [](st::ProductMetadata& record) {
+        record.revision = 3;
+        record.source = digest::sha256("replacement B");
+    }));
     CHECK(st::prepare(revised) == std::unexpected(st::Error::invalid_lineage));
     // Advance both B replacements and check the changed dependency independently.
     for (auto& branch : refreshed.scenarios)
         for (auto& replacement : branch.overlay)
-            if (replacement.id == 2) replacement.revision = 4;
+            if (replacement->id == 2)
+                CHECK(amend(replacement, [](st::ProductMetadata& record) { record.revision = 4; }));
     const auto fresh = st::prepare(revised);
     CHECK(fresh && fresh->duties().size() == 10);
     if (fresh)
@@ -289,8 +305,12 @@ void multi() {
             const bool changed = duty.primary == "B" || duty.secondary == "B";
             CHECK(changed != (duty.identity == frozen->duties()[i].identity));
         }
-    c.scenarios.back().overlay.back().canceled = true;
-    CHECK(st::prepare(s) == std::unexpected(st::Error::unavailable_revision));
+    // A canceled revision is not a product. The factory rejects the edit and the study
+    // keeps the revision it was given.
+    CHECK(amend(c.scenarios.back().overlay.back(), [](st::ProductMetadata& record) {
+              record.canceled = true;
+          }) == std::unexpected(st::Error::unavailable_revision));
+    CHECK(!c.scenarios.back().overlay.back()->canceled && st::prepare(s));
 }
 /// @brief Reject invalid histories before execution, preserving identified coverage faults.
 void guard() {
@@ -303,17 +323,22 @@ void guard() {
     c.dependence = static_cast<st::Dependence>(200);
     CHECK(st::prepare(s) == std::unexpected(st::Error::invalid_input));
     c.dependence = st::Dependence::independent;
-    alternative.overlay.front().created = Instant{at(0).tai_ns - 1};
+    CHECK(amend(alternative.overlay.front(),
+                [](st::ProductMetadata& record) { record.created = Instant{at(0).tai_ns - 1}; }));
     CHECK(st::prepare(s) == std::unexpected(st::Error::invalid_lineage));
-    alternative.overlay.front().created = at(0);
+    CHECK(amend(alternative.overlay.front(),
+                [](st::ProductMetadata& record) { record.created = at(0); }));
     // A replacement requires its own trajectory. A history alone cannot create a path.
     auto empty = s;
     std::get<st::Campaign>(empty.source).scenarios.back().overlay.clear();
     CHECK(st::prepare(empty) == std::unexpected(st::Error::invalid_lineage));
-    c.catalog.front().marginalized = {"burn"};
-    c.catalog.front().perturbed = {"burn"};
-    CHECK(st::prepare(s) == std::unexpected(st::Error::duplicate_uncertainty));
-    c.catalog.front().perturbed.clear();
+    // One error source cannot be both integrated into the covariance and sampled.
+    CHECK(amend(c.catalog.front(), [](st::ProductMetadata& record) {
+              record.marginalized = {"burn"};
+              record.perturbed = {"burn"};
+          }) == std::unexpected(st::Error::duplicate_uncertainty));
+    CHECK(amend(c.catalog.front(),
+                [](st::ProductMetadata& record) { record.marginalized = {"burn"}; }));
     c.dependence = st::Dependence::correlated;
     const auto f = st::prepare(s);
     CHECK(f.has_value());
@@ -329,8 +354,10 @@ void execution_lineage() {
     auto s = transfer(1.e-5);
     auto& c = std::get<st::Campaign>(s.source);
     auto actual = product('A');
-    actual.revision = 3;
-    actual.source = digest::sha256("reconstructed A");
+    CHECK(amend(actual, [](st::ProductMetadata& record) {
+        record.revision = 3;
+        record.source = digest::sha256("reconstructed A");
+    }));
     c.scenarios.push_back({"flown", st::Role::reconstruction, "burn_A", {actual}, {9}});
     CHECK(st::prepare(s) == std::unexpected(st::Error::invalid_lineage));
     c.workflow = st::Workflow::post_execution;
@@ -382,22 +409,23 @@ void bindings() {
         if (i == 0 || i == 1) {
             auto oem = std::get<io::Oem>(p.input());
             oem.raw = "wrong archive bytes";
-            if (i == 1)
-                CHECK(st::Product::from_oem(p, oem) ==
-                      std::unexpected(st::Error::invalid_inventory));
-            const auto source = p.source;
-            p.source = digest::sha256(oem.raw);
-            p = st::Product::from_oem(p, std::move(oem)).value();
-            if (i == 1) p.source = source;
+            // A record must name the bytes it archives, so a product whose source digest
+            // disagrees with its bytes cannot exist.
+            CHECK(st::Product::from_oem(p.metadata(), oem) ==
+                  std::unexpected(st::Error::invalid_inventory));
+            if (i == 1) continue;
+            auto record = p.metadata();
+            record.source = digest::sha256(oem.raw);
+            p = st::Product::from_oem(std::move(record), std::move(oem)).value();
             CHECK(!st::prepare(test));
         } else if (i == 2) {
             auto oem = std::get<io::Oem>(p.input());
             oem.header.creation_date = {day0, 3ms};
             oem.header.originator = "PROVIDER";
-            p = st::Product::from_oem(p, std::move(oem)).value();
+            p = st::Product::from_oem(p.metadata(), std::move(oem)).value();
             st::PreparationIssue issue;
             CHECK(st::prepare(test, &issue) == std::unexpected(st::Error::unavailable_revision));
-            CHECK(issue.reason == st::Error::unavailable_revision && issue.object == p.id &&
+            CHECK(issue.reason == st::Error::unavailable_revision && issue.object == p->id &&
                   issue.epoch == at(3) && issue.input == "oem.creation_date");
         } else if (i == 3 || i == 4) {
             test.methods[i == 3 ? 0 : 1].required = false;
@@ -407,10 +435,12 @@ void bindings() {
             else
                 CHECK(st::prepare(test).has_value());
         } else {
-            if (i == 5) p.conditioning = "independent OD revision";
-            if (i == 6) p.expires = at(8);
+            CHECK(amend(p, [i](st::ProductMetadata& record) {
+                if (i == 5) record.conditioning = "independent OD revision";
+                if (i == 6) record.expires = at(8);
+                if (i == 8) record.marginalized = {"execution"};
+            }));
             if (i == 7) c.cutoff = at(1);
-            if (i == 8) p.marginalized = {"execution"};
             const auto next = st::prepare(test);
             CHECK(next && next->duties().front().identity != original->duties().front().identity);
         }
@@ -426,9 +456,10 @@ void degraded() {
         auto& block = oem.segments.front();
         if (i == 0) block.samples.erase(block.samples.begin() + 2);
         if (i == 1) block.frame = static_cast<io::Frame>(99);
-        if (i == 2) p.expires = c.window.end;
+        auto record = p.metadata();
+        if (i == 2) record.expires = c.window.end;
         if (i == 3) c.dependence = st::Dependence::unknown;
-        p = st::Product::from_oem(p, std::move(oem)).value();
+        p = st::Product::from_oem(std::move(record), std::move(oem)).value();
         const auto frozen = st::prepare(std::move(s));
         CHECK(frozen.has_value());
         if (!frozen) continue;

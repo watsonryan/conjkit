@@ -67,6 +67,10 @@ as `schedule::ErrorBounds`.
   A native creation time, if present, must agree with the archive.
   The [transfer example](../examples/trajectory_comparison/trajectory_comparison.cpp)
   constructs `ProductMetadata` and compares complete source revisions.
+  A product keeps the record its factory checked. Read it with
+  `product.metadata()` or one field as `product->revision`. To change
+  it, call `product.rebind(edited)`, which runs the same checks and
+  returns a new product.
   Preparation checks metadata again against the common cutoff.
   The optional `study::PreparationIssue` identifies the field, reason
   and, when available, object ID and TAI epoch. Use `study::error_name`

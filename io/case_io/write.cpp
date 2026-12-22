@@ -172,25 +172,25 @@ Object manifest(const Case& c, const study::PreparedStudy& prepared) {
         model["offsets_end"] = q(date(v.offsets_end));
         const auto add = [&](const st::Product& p, const std::string& name) {
             List residual, perturbed;
-            for (const auto& item : p.marginalized)
+            for (const auto& item : p->marginalized)
                 residual.push_back(q(item));
-            for (const auto& item : p.perturbed)
+            for (const auto& item : p->perturbed)
                 perturbed.push_back(q(item));
-            products.push_back(
-                obj({{"scenario", q(name)},
-                     {"marginalized", list(residual)},
-                     {"perturbed", list(perturbed)},
-                     {"position_error_m", p.error ? number(p.error->position_m) : "null"},
-                     {"derivative_error_m",
-                      p.error && p.error->derivative_m ? number(*p.error->derivative_m) : "null"},
-                     {"id", integer(p.id)},
-                     {"name", q(p.object_id())},
-                     {"revision", integer(p.revision)},
-                     {"source", q(digest::hex(p.source))},
-                     {"created_ns", integer(p.created.tai_ns)},
-                     {"received_ns", integer(p.received.tai_ns)},
-                     {"expires_ns", integer(p.expires.tai_ns)},
-                     {"conditioning", q(p.conditioning)}}));
+            products.push_back(obj(
+                {{"scenario", q(name)},
+                 {"marginalized", list(residual)},
+                 {"perturbed", list(perturbed)},
+                 {"position_error_m", p->error ? number(p->error->position_m) : "null"},
+                 {"derivative_error_m",
+                  p->error && p->error->derivative_m ? number(*p->error->derivative_m) : "null"},
+                 {"id", integer(p->id)},
+                 {"name", q(p.object_id())},
+                 {"revision", integer(p->revision)},
+                 {"source", q(digest::hex(p->source))},
+                 {"created_ns", integer(p->created.tai_ns)},
+                 {"received_ns", integer(p->received.tai_ns)},
+                 {"expires_ns", integer(p->expires.tai_ns)},
+                 {"conditioning", q(p->conditioning)}}));
         };
         for (const auto& p : v.catalog)
             add(p, v.scenarios.front().id);

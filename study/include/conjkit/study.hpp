@@ -150,9 +150,10 @@ struct ProductMetadata {
 };
 
 /// @brief One supplied Cartesian trajectory with its archive metadata.
-/// @details Creation checks identity and provenance. Preparation rechecks the metadata
-/// against the campaign cutoff, UTC schedule and other products.
-class Product final : public ProductMetadata {
+/// @details Creation checks identity and provenance, and nothing can change the metadata
+/// afterward. Preparation rechecks it against the campaign cutoff, UTC schedule and other
+/// products.
+class Product final {
   public:
     /// @brief Exactly one owned UTC or TAI trajectory.
     using Input = std::variant<io::Oem, trajectory::NativeProduct>;
@@ -174,6 +175,17 @@ class Product final : public ProductMetadata {
                                                      trajectory::NativeProduct native,
                                                      PreparationIssue* issue = nullptr);
 
+    /// @brief Bind the same trajectory to an edited archive record through the same checks.
+    /// @param metadata Complete replacement record, usually a copy of metadata() with a change.
+    /// @param[out] issue Optional first failure context, cleared on success.
+    /// @return A new product, or the validation error of the edited record.
+    [[nodiscard]] Result<Product> rebind(ProductMetadata metadata,
+                                         PreparationIssue* issue = nullptr) const;
+
+    /// @return The archive record that the factory checked.
+    [[nodiscard]] const ProductMetadata& metadata() const noexcept { return metadata_; }
+    /// @return The checked archive record, for reading one field as `product->id`.
+    [[nodiscard]] const ProductMetadata* operator->() const noexcept { return &metadata_; }
     /// @return Original trajectory in its supplied representation.
     [[nodiscard]] const Input& input() const noexcept { return input_; }
     /// @return Object identifier of the selected source.
@@ -186,8 +198,9 @@ class Product final : public ProductMetadata {
     /// @param metadata Supplied archive record.
     /// @param input Owned trajectory.
     Product(ProductMetadata metadata, Input input)
-        : ProductMetadata(std::move(metadata)), input_(std::move(input)) {}
-    Input input_; ///< Supplied trajectory, independent of caller storage.
+        : metadata_(std::move(metadata)), input_(std::move(input)) {}
+    ProductMetadata metadata_; ///< Checked archive record. Read through metadata().
+    Input input_;              ///< Supplied trajectory, independent of caller storage.
 };
 /// @brief Distinguish frozen historical studies from planning and measured execution.
 enum class Workflow {

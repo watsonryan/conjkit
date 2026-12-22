@@ -60,41 +60,42 @@ std::unexpected<Error> reject(PreparationIssue* issue, Error reason, std::string
 /// @param[out] issue Optional context for a rejected product.
 /// @return A typed rejection for invalid provenance.
 Result<void> admissible(const Product& p, const Campaign* c, PreparationIssue* issue) {
-    if (!p.id) return reject(issue, Error::invalid_inventory, "id", p.id);
-    if (!p.revision) return reject(issue, Error::invalid_inventory, "revision", p.id);
-    if (p.object_id().empty()) return reject(issue, Error::invalid_inventory, "object_id", p.id);
-    if (p.conditioning.find_first_not_of(" \r\n\t") == std::string::npos)
-        return reject(issue, Error::invalid_inventory, "conditioning", p.id);
-    if (p.source == digest::Hash{}) return reject(issue, Error::invalid_inventory, "source", p.id);
-    if (!p.trusted || p.canceled)
-        return reject(issue, Error::unavailable_revision, p.canceled ? "canceled" : "trusted", p.id,
-                      p.received);
-    if (p.created > p.received || (c && p.received > c->cutoff))
-        return reject(issue, Error::unavailable_revision, "received", p.id, p.received);
+    if (!p->id) return reject(issue, Error::invalid_inventory, "id", p->id);
+    if (!p->revision) return reject(issue, Error::invalid_inventory, "revision", p->id);
+    if (p.object_id().empty()) return reject(issue, Error::invalid_inventory, "object_id", p->id);
+    if (p->conditioning.find_first_not_of(" \r\n\t") == std::string::npos)
+        return reject(issue, Error::invalid_inventory, "conditioning", p->id);
+    if (p->source == digest::Hash{})
+        return reject(issue, Error::invalid_inventory, "source", p->id);
+    if (!p->trusted || p->canceled)
+        return reject(issue, Error::unavailable_revision, p->canceled ? "canceled" : "trusted",
+                      p->id, p->received);
+    if (p->created > p->received || (c && p->received > c->cutoff))
+        return reject(issue, Error::unavailable_revision, "received", p->id, p->received);
     if (const auto* native = std::get_if<trajectory::NativeProduct>(&p.input())) {
-        if (native->created && *native->created != p.created)
-            return reject(issue, Error::unavailable_revision, "native.created", p.id,
+        if (native->created && *native->created != p->created)
+            return reject(issue, Error::unavailable_revision, "native.created", p->id,
                           native->created);
     } else {
         const auto& oem = std::get<io::Oem>(p.input());
-        if (c && c->offsets.empty()) return reject(issue, Error::invalid_input, "offsets", p.id);
-        if (!oem.raw.empty() && digest::sha256(oem.raw) != p.source)
-            return reject(issue, Error::invalid_inventory, "oem.raw", p.id);
+        if (c && c->offsets.empty()) return reject(issue, Error::invalid_input, "offsets", p->id);
+        if (!oem.raw.empty() && digest::sha256(oem.raw) != p->source)
+            return reject(issue, Error::invalid_inventory, "oem.raw", p->id);
         const auto& header = oem.header;
         if (c &&
             (!oem.raw.empty() || !header.originator.empty() || header.creation_date != io::Utc{})) {
             const auto created = io::resolve(header.creation_date, {c->offsets, c->offsets_end});
-            if (!created || *created != p.created)
-                return reject(issue, Error::unavailable_revision, "oem.creation_date", p.id,
-                              created ? *created : p.created);
+            if (!created || *created != p->created)
+                return reject(issue, Error::unavailable_revision, "oem.creation_date", p->id,
+                              created ? *created : p->created);
         }
     }
     std::set<std::string_view> owners;
-    for (const auto* list : {&p.marginalized, &p.perturbed})
+    for (const auto* list : {&p->marginalized, &p->perturbed})
         for (const auto& id : *list)
             if (id.empty() || !owners.insert(id).second)
                 return reject(issue, Error::duplicate_uncertainty,
-                              list == &p.marginalized ? "marginalized" : "perturbed", p.id);
+                              list == &p->marginalized ? "marginalized" : "perturbed", p->id);
     return {};
 }
 
@@ -186,14 +187,14 @@ digest::Hash dependencies(const Campaign& c, const Scenario& s, const Product& a
     add(std::to_string(unsigned(c.dependence)));
     for (const auto* p : {&a, &b}) {
         add(p->object_id());
-        add(std::to_string(p->id));
-        add(std::to_string(p->revision));
-        add(digest::hex(p->source));
-        add(p->conditioning);
-        add(std::to_string(p->created.tai_ns));
-        add(std::to_string(p->received.tai_ns));
-        add(std::to_string(p->expires.tai_ns));
-        for (const auto* list : {&p->marginalized, &p->perturbed}) {
+        add(std::to_string(p->metadata().id));
+        add(std::to_string(p->metadata().revision));
+        add(digest::hex(p->metadata().source));
+        add(p->metadata().conditioning);
+        add(std::to_string(p->metadata().created.tai_ns));
+        add(std::to_string(p->metadata().received.tai_ns));
+        add(std::to_string(p->metadata().expires.tai_ns));
+        for (const auto* list : {&p->metadata().marginalized, &p->metadata().perturbed}) {
             add(std::to_string(list->size()));
             for (const auto& item : *list)
                 add(item);
@@ -216,6 +217,12 @@ Result<Product> Product::from_native(ProductMetadata metadata, trajectory::Nativ
     Product p{std::move(metadata), std::move(native)};
     if (auto ok = admissible(p, nullptr, issue); !ok) return error_of(ok);
     return p;
+}
+
+Result<Product> Product::rebind(ProductMetadata metadata, PreparationIssue* issue) const {
+    if (const auto* oem = std::get_if<io::Oem>(&input_))
+        return from_oem(std::move(metadata), *oem, issue);
+    return from_native(std::move(metadata), std::get<trajectory::NativeProduct>(input_), issue);
 }
 
 Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
@@ -246,8 +253,8 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
     std::set<std::string> names;
     for (const auto& p : c.catalog) {
         if (auto ok = admissible(p, &c, issue); !ok) return error_of(ok);
-        if (!names.insert(p.object_id()).second || !baseline.emplace(p.id, &p).second)
-            return reject(issue, Error::invalid_inventory, "catalog", p.id);
+        if (!names.insert(p.object_id()).second || !baseline.emplace(p->id, &p).second)
+            return reject(issue, Error::invalid_inventory, "catalog", p->id);
     }
     if (!baseline.contains(c.protected_id))
         return reject(issue, Error::invalid_inventory, "protected_id", c.protected_id);
@@ -285,18 +292,19 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
             const auto planned_product = parent->second.changed.find(e->object);
             // Treat a partial execution as its actual subset, never as a copy of unflown changes.
             if (c.workflow == Workflow::pre_execution || !e->command || !e->trusted ||
-                s.overlay.size() != 1 || s.overlay.front().id != e->object ||
+                s.overlay.size() != 1 || s.overlay.front()->id != e->object ||
                 planned_product == parent->second.changed.end() ||
                 !flown.insert(e->object).second || e->plan != plan.maneuver_history ||
                 e->measurement == digest::Hash{} || e->measurement == e->plan ||
                 e->measurement == s.maneuver_history ||
-                e->measurement == s.overlay.front().source || s.maneuver_history == e->plan ||
-                e->epoch < planned_product->second->received || e->epoch > c.window.begin ||
-                e->epoch > e->created || e->created > e->received || e->received > c.cutoff ||
-                e->expires <= c.cutoff || e->received > s.overlay.front().received ||
-                e->created > s.overlay.front().created ||
-                s.overlay.front().revision <= planned_product->second->revision ||
-                s.overlay.front().source == planned_product->second->source)
+                e->measurement == s.overlay.front()->source || s.maneuver_history == e->plan ||
+                e->epoch < planned_product->second->metadata().received ||
+                e->epoch > c.window.begin || e->epoch > e->created || e->created > e->received ||
+                e->received > c.cutoff || e->expires <= c.cutoff ||
+                e->received > s.overlay.front()->received ||
+                e->created > s.overlay.front()->created ||
+                s.overlay.front()->revision <= planned_product->second->metadata().revision ||
+                s.overlay.front()->source == planned_product->second->metadata().source)
                 return reject(issue, Error::invalid_lineage, "execution", e->object, e->epoch);
         } else {
             work.changed = parent->second.changed;
@@ -304,15 +312,16 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
         std::set<Id> seen;
         for (const auto& p : s.overlay) {
             if (auto ok = admissible(p, &c, issue); !ok) return error_of(ok);
-            if (!seen.insert(p.id).second || !baseline.contains(p.id) ||
-                baseline.at(p.id)->object_id() != p.object_id())
-                return reject(issue, Error::invalid_inventory, "overlay", p.id);
+            if (!seen.insert(p->id).second || !baseline.contains(p->id) ||
+                baseline.at(p->id)->object_id() != p.object_id())
+                return reject(issue, Error::invalid_inventory, "overlay", p->id);
             const auto* prior =
-                work.changed.contains(p.id) ? work.changed.at(p.id) : baseline.at(p.id);
-            if (p.revision <= prior->revision || p.source == prior->source ||
-                p.created < prior->created || p.received < prior->received)
-                return reject(issue, Error::invalid_lineage, "overlay", p.id, p.received);
-            work.changed[p.id] = &p;
+                work.changed.contains(p->id) ? work.changed.at(p->id) : baseline.at(p->id);
+            if (p->revision <= prior->metadata().revision ||
+                p->source == prior->metadata().source || p->created < prior->metadata().created ||
+                p->received < prior->metadata().received)
+                return reject(issue, Error::invalid_lineage, "overlay", p->id, p->received);
+            work.changed[p->id] = &p;
         }
     }
     if (c.workflow == Workflow::post_execution && flown.empty())
@@ -339,8 +348,8 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
             for (const auto& product : expected.products) {
                 const auto entry = products.find(product.id);
                 if (entry == products.end() || !seen.insert(product.id).second ||
-                    entry->second->revision != product.revision ||
-                    entry->second->source != product.source)
+                    entry->second->metadata().revision != product.revision ||
+                    entry->second->metadata().source != product.source)
                     return reject(issue, Error::inconsistent_inventory, "required_executions",
                                   product.id);
             }
@@ -385,15 +394,15 @@ Result<PreparedStudy> prepare(StudySpec spec, PreparationIssue* issue) {
                         return reject(issue, Error::invalid_inventory, "oem.raw", track.id);
             } else if (archived(a) || archived(b)) {
                 // No normalized track exists to authenticate the submitted decoded fields.
-                return reject(issue, Error::invalid_input, "oem.raw", archived(a) ? a.id : b.id);
+                return reject(issue, Error::invalid_input, "oem.raw", archived(a) ? a->id : b->id);
             }
-            const bool expired = a.expires <= c.cutoff || b.expires <= c.cutoff ||
-                                 a.expires <= c.window.end || b.expires <= c.window.end;
+            const bool expired = a->expires <= c.cutoff || b->expires <= c.cutoff ||
+                                 a->expires <= c.window.end || b->expires <= c.window.end;
             const auto status = expired  ? Status::outside_validity
                                 : ledger ? Status::computed
                                          : Status::invalid_trajectory;
             data->duties.push_back(
-                {s.id, s.parent, a.object_id(), b.object_id(), a.revision, b.revision,
+                {s.id, s.parent, a.object_id(), b.object_id(), a->revision, b->revision,
                  dependencies(c, s, a, b, ledger ? ledger->identity() : digest::Hash{}),
                  c.window.begin, c.window.end});
             data->status.push_back(status);

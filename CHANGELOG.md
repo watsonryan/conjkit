@@ -63,6 +63,10 @@ Commits before the tag carried the same version number. Compared with those:
 - `pc::PrincipalOptions::mode` is a `pc::PrincipalMode` with a named rule in
   place of an integer. `PrincipalMode::from_cara()` and `cara()` convert
   CARA's integer, which a YAML case still uses.
+- `study::Product` holds its archive record privately. Read it with
+  `metadata()` or `product->field`, and change it with `rebind()`, which
+  repeats the factory's checks. A field can no longer be assigned after
+  the product is created.
 - Every public error type has `error_name()`, which gives a stable identifier
   for each value. `error_of(result)` in `<conjkit/errors.hpp>` hands the
   error of a failed result to a caller with another value type.
