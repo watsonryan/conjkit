@@ -344,6 +344,70 @@ void fault_cases() {
         CHECK(std::fesetround(original) == 0);
     }
 }
+/// @brief Pin what a slab and an error bound report when arithmetic leaves the binary64 range.
+/// @details A slab whose enclosures are lost is unavailable. It keeps the nodes examined
+/// before the loss, contributes no cell and leaves both of its boundary limits unset.
+void overflow() {
+    const auto huge = std::numeric_limits<double>::max();
+    const auto lost = [](const Study& study, std::size_t nodes) {
+        const auto& slab = study.slabs[0];
+        return slab.status == Status::arithmetic_range && slab.nodes == nodes && slab.count == 0 &&
+               !slab.exclusion && study.cells.empty() && study.visits.empty() &&
+               study.stationary.empty() && study.unavailable == 1 && !study.boundaries[0].after &&
+               !study.boundaries[1].before;
+    };
+    // The derivative controls overflow before any node is examined.
+    CHECK(lost(single(arc(-huge, huge, huge, huge)), 0));
+    // A distant fast pass is outside at the root. The product for its range trend overflows.
+    const auto far = arc(1.e200, 2.e200, 3.e200, 4.e200);
+    CHECK(lost(single(far), 1));
+    // The norm of a distant position overflows in the first boundary test of a box.
+    const double h = .6 * huge;
+    const Motion corner{{Vec3{h, h, h}, Vec3{h, h, h}, Vec3{h, h, h}, Vec3{h, h, h}}, {0., 0.}};
+    const Sweep box{screen::Box{{1, 1, 1}}, screen::Box{{1, 1, 1}}};
+    CHECK(lost(single(corner, box), 0));
+    // A certified exclusion needs no partition. A trend that cannot be enclosed is unknown,
+    // and an exact plateau is still a plateau.
+    const auto excluded = [](const Motion& motion, const Sweep& sweep, RangeTrend trend) {
+        const std::array input{Slab{motion, sweep}};
+        const auto study = schedule::scan_indexed(one, input, opts).value();
+        const auto& slab = study.slabs[0];
+        return slab.status == Status::analyzed && slab.exclusion && slab.nodes == 0 &&
+               slab.count == 1 && study.cells.size() == 1 && study.unavailable == 0 &&
+               study.cells[0].occupancy == Occupancy::outside &&
+               study.cells[0].stop == Stop::excluded && study.cells[0].trend == trend &&
+               study.boundaries[0].after == Occupancy::outside &&
+               study.boundaries[1].before == Occupancy::outside;
+    };
+    CHECK(excluded(far, ball, RangeTrend::possible_stationary));
+    CHECK(excluded(corner, box, RangeTrend::plateau));
+    // A lost slab between two analyzed ones removes only its own cells.
+    const std::array edges{Instant{0}, Instant{1'000'000'000}, Instant{2'000'000'000},
+                           Instant{3'000'000'000}};
+    const auto pass = arc(-9, 13, -13, 9);
+    const std::array mixed{Slab{pass, ball}, Slab{far, ball}, Slab{pass, ball}};
+    const auto study = schedule::scan(edges, mixed, opts).value();
+    CHECK(study.unavailable == 1 && study.cells.size() == 284 && study.visits.size() == 2 &&
+          study.stationary.size() == 10);
+    CHECK(study.slabs[0].nodes == 283 && study.slabs[0].count == 142 &&
+          study.slabs[1].status == Status::arithmetic_range && study.slabs[1].nodes == 1 &&
+          study.slabs[1].first_cell == 142 && study.slabs[1].count == 0 &&
+          study.slabs[2].first_cell == 142 && study.slabs[2].count == 142);
+    CHECK(study.boundaries[1].before == Occupancy::outside && !study.boundaries[1].after &&
+          !study.boundaries[2].before && study.boundaries[2].after == Occupancy::outside);
+    // Each product and sum of an error bound is checked. A zero factor loses nothing.
+    for (const auto& bound :
+         {hermite_error(1.e200, 1., 0., 0., 0.), hermite_error(1.e200, 0., 0., 1.e200, 0.),
+          hermite_error(1., 1., huge, 0., 0.), hermite_error(1., 0., 0., 0., huge)})
+        CHECK(bound == std::unexpected(Error::arithmetic_range));
+    const auto wide = hermite_error(1., huge, 0., 0., 0.);
+    const double inf = std::numeric_limits<double>::infinity();
+    CHECK(wide && wide->position_m == std::nextafter(huge / 384., inf) &&
+          wide->derivative_m == std::nextafter(.5 * huge, inf));
+    const auto still = hermite_error(huge, 0., 0., 0., 0.);
+    CHECK(still && still->position_m == 0. && still->derivative_m == 0.);
+}
+
 /// @brief Require outward support, strict signed separation and safe arithmetic fallback.
 void certificates() {
     auto run = [](Motion motion, const Sweep& volume = ball) {
@@ -397,5 +461,6 @@ int main() {
     edges_and_gaps();
     uncertainty();
     fault_cases();
+    overflow();
     return finish();
 }

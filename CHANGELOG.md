@@ -116,6 +116,10 @@ Commits before the tag carried the same version number. Compared with those:
 - `rescreen::BoundedFailure` gained `shards::Error`. A bounded rescreen with
   local workers returns the failure of a worker in place of
   `worker_failure`.
+- The scheduler's interval arithmetic no longer throws inside its own file.
+  It records an operation that has no finite enclosure, and each entry
+  point tests that record before it uses a result. A slab or an error bound
+  whose arithmetic leaves the binary64 range is reported exactly as before.
 - `--explain` chooses its advice from the kind of failure, set where the
   failure is raised, and no longer from words in the message. An invalid
   option value gets usage advice.

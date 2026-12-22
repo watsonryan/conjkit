@@ -37,10 +37,8 @@ bool bound(double x) {
 }
 
 /// @brief Closed real interval with finite endpoints.
-/// @details The operators below abort by throwing Error::arithmetic_range. An operator
-/// cannot return an error, and a validity flag would let a later comparison act on an
-/// endpoint that no longer bounds anything. Every entry point of this file catches the
-/// fault and returns it, so no exception leaves the file.
+/// @details Only an Arithmetic combines intervals, and it records any operation that has no
+/// finite enclosure.
 struct I {
     double lo; ///< Inclusive lower bound.
     double hi; ///< Inclusive upper bound.
@@ -53,57 +51,6 @@ I point(double x) {
     return {x, x};
 }
 
-/// @brief Round one computed value outward and guard overflow.
-/// @param x Result of one correctly rounded operation.
-/// @param direction Either positive or negative infinity.
-/// @return Finite one-sided enclosure.
-/// @throws Error When no finite enclosure is available.
-double out(double x, double direction) {
-    const auto y = std::nextafter(x, direction);
-    if (!std::isfinite(x) || !std::isfinite(y)) throw Error::arithmetic_range;
-    return y;
-}
-
-/// @brief Bound one endpoint of a sum while preserving exact cancellation.
-/// @param a First summand.
-/// @param b Second summand.
-/// @param d Outward direction for this endpoint.
-/// @return One-sided rounded bound.
-double add(double a, double b, double d) {
-    return a == 0. || b == 0. || a == -b ? a + b : out(a + b, d);
-}
-
-/// @brief Bound an interval sum.
-/// @param a First summand.
-/// @param b Second summand.
-/// @return Outward sum enclosure.
-I operator+(I a, I b) {
-    return {add(a.lo, b.lo, -inf), add(a.hi, b.hi, inf)};
-}
-
-/// @brief Bound an interval difference.
-/// @param a Minuend.
-/// @param b Subtrahend.
-/// @return Outward difference enclosure.
-I operator-(I a, I b) {
-    return a + I{-b.hi, -b.lo};
-}
-
-/// @brief Bound a product with exact zero and identity handling.
-/// @param a First factor.
-/// @param b Second factor.
-/// @return Outward product enclosure.
-I operator*(I a, I b) {
-    if (a.lo == a.hi) {
-        if (a.lo == 0.) return point(0.);
-        if (a.lo == 1.) return b;
-        if (a.lo == -1.) return {-b.hi, -b.lo};
-    }
-    if (b.lo == b.hi && (b.lo == 0. || std::abs(b.lo) == 1.)) return b * a;
-    const auto [lo, hi] = std::minmax({a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi});
-    return {out(lo, -inf), out(hi, inf)};
-}
-
 /// @brief Bound the magnitude of an interval.
 /// @param x Signed range.
 /// @return Nonnegative range of absolute values.
@@ -111,91 +58,8 @@ I magnitude(I x) {
     return {std::max({0., x.lo, -x.hi}), std::max(-x.lo, x.hi)};
 }
 
-/// @brief Bound a square with a nonnegative lower limit.
-/// @param x Signed range.
-/// @return Squared interval.
-I square(I x) {
-    auto a = magnitude(x);
-    auto product = a * a;
-    return {std::max(0., product.lo), product.hi};
-}
-
-/// @brief Bound division by a strictly positive denominator.
-/// @param a Signed numerator.
-/// @param b Positive range.
-/// @return Quotient enclosure.
-I divide(I a, I b) {
-    if (!(b.lo > 0.)) throw Error::arithmetic_range;
-    if (a.lo == 0. && a.hi == 0.) return point(0.);
-    const auto lo = a.lo / (a.lo < 0. ? b.lo : b.hi);
-    const auto hi = a.hi / (a.hi > 0. ? b.lo : b.hi);
-    return {out(lo, -inf), out(hi, inf)};
-}
-
-/// @brief Enclose an affine function at a dyadic fraction.
-/// @param a Initial value or enclosure.
-/// @param b Final value or enclosure.
-/// @param u Exact dyadic interpolation fraction.
-/// @return Outward interpolation clamped to the convex hull.
-I mix(I a, I b, double u) {
-    if (u == 0. || (a.lo == b.lo && a.hi == b.hi)) return a;
-    if (u == 1.) return b;
-    auto c = point(1. - u) * a + point(u) * b;
-    return {std::max(c.lo, std::min(a.lo, b.lo)), std::min(c.hi, std::max(a.hi, b.hi))};
-}
-
-/// @brief Enclose a scalar affine function over an entire time cell.
-/// @param a Initial scalar.
-/// @param b Final scalar.
-/// @param u Closed dyadic time domain.
-/// @return Interval spanning both endpoint enclosures.
-I affine(double a, double b, I u) {
-    auto first = mix(point(a), point(b), u.lo), last = mix(point(a), point(b), u.hi);
-    return {std::min(first.lo, last.lo), std::max(first.hi, last.hi)};
-}
-
 /// @brief Three Cartesian coordinate intervals.
 using Box = std::array<I, 3>;
-
-/// @brief Enclose a cross product in right-handed axes.
-/// @param a First vector.
-/// @param b Second vector.
-/// @return Component enclosures.
-Box cross(const Box& a, const Box& b) {
-    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-}
-
-/// @brief Bound the normalized linear quaternion action without taking a square root.
-/// @param x Nominal position enclosure in meters.
-/// @param sweep Orientation path from inertial to shape axes.
-/// @param u Exact dyadic cell.
-/// @param norm Upper bound on position norm in meters.
-/// @return Enclosures of the rotated nominal components in meters.
-Box rotate(const Box& x, const Sweep& sweep, I u, double norm) {
-    const auto& a = sweep.begin_frame;
-    const auto& b = sweep.end_frame;
-    if (a == Quaternion{1, 0, 0, 0} && a == b) return x;
-    const I w = affine(a[0], b[0], u);
-    Box v{};
-    I denominator = square(w);
-    for (std::size_t k = 0; k < 3; ++k) {
-        v[k] = affine(a[k + 1], b[k + 1], u);
-        denominator = denominator + square(v[k]);
-    }
-    Box result{};
-    if (denominator.lo <= 0.) {
-        // Component intervals can all contain zero even for a nonsingular path.
-        result.fill(I{-norm, norm});
-        return result;
-    }
-    auto inner = cross(v, x);
-    for (std::size_t k = 0; k < 3; ++k)
-        inner[k] = inner[k] + w * x[k];
-    const auto outer = cross(v, inner);
-    for (std::size_t k = 0; k < 3; ++k)
-        result[k] = x[k] + divide(point(2.) * outer[k], denominator);
-    return result;
-}
 
 /// @brief Read centered shape lengths in axis order.
 /// @param volume Radius, semi-axes or half-widths in meters.
@@ -242,71 +106,6 @@ bool valid(const Motion& motion) {
            (!motion.error.derivative_m || bound(*motion.error.derivative_m));
 }
 
-/// @brief Bound a nonnegative squared ratio while preserving exact equality.
-/// @param x Nonnegative component magnitude in meters.
-/// @param a Axis length in meters, at least x.
-/// @param direction Rounding direction.
-/// @return Lower or upper bound on the dimensionless contribution.
-double term(double x, double a, double direction) {
-    if (x == 0.) return 0.;
-    if (x == a) return 1.;
-    const auto r = std::max(0., out(x / a, direction));
-    return std::max(0., out(r * r, direction));
-}
-
-/// @brief Classify an entire closed cell using interval shape dimensions and position.
-/// @param position Nominal component enclosures in inertial axes, meters.
-/// @param error Position error bound in meters.
-/// @param sweep Interpolated axes, dimensions and residual error bounds.
-/// @param u Exact normalized time interval.
-/// @return Uniform disjointness, uniform contact or unresolved membership.
-Occupancy membership(const Box& position, double error, const Sweep& sweep, I u) {
-    const auto first = axes(sweep.first), last = axes(sweep.last);
-    auto projected = position;
-    if (!std::holds_alternative<screen::Sphere>(sweep.first)) {
-        double norm = 0.;
-        for (const auto& x : position)
-            norm = add(norm, magnitude(x).hi, inf);
-        projected = rotate(position, sweep, u, norm);
-        const auto displacement = point(norm) * point(std::min(2., sweep.rotation_error_rad));
-        error = add(error, displacement.hi, inf);
-    }
-    const bool box = std::holds_alternative<screen::Box>(sweep.first);
-    bool inside = true;
-    double low = 0., high = 0.;
-    for (std::size_t k = 0; k < 3; ++k) {
-        const auto a =
-            affine(first[k], last[k], u) + I{-sweep.dimension_error_m, sweep.dimension_error_m};
-        const auto x = magnitude(projected[k] + I{-error, error});
-        if (x.lo > a.hi) return Occupancy::outside;
-        if (x.hi > a.lo) inside = false;
-        if (box) continue;
-        low = add(low, term(x.lo, a.hi, -inf), -inf);
-        if (low > 1.) return Occupancy::outside;
-        if (inside) {
-            high = add(high, term(x.hi, a.lo, inf), inf);
-            if (high > 1.) inside = false;
-        }
-    }
-    return inside ? Occupancy::inside : Occupancy::unresolved;
-}
-
-/// @brief Subdivide all three Cartesian components at a normalized midpoint.
-/// @tparam N Number of Bernstein coefficients.
-/// @param polygon Full parent coefficients.
-/// @param[out] left First half coefficients.
-/// @param[out] right Second half coefficients.
-template <std::size_t N>
-void bisect(std::array<Box, N> polygon, std::array<Box, N>& left, std::array<Box, N>& right) {
-    for (std::size_t n = N; n > 0; --n) {
-        left[N - n] = polygon[0];
-        right[n - 1] = polygon[n - 1];
-        for (std::size_t i = 1; i < n; ++i)
-            for (std::size_t k = 0; k < 3; ++k)
-                polygon[i - 1][k] = mix(polygon[i - 1][k], polygon[i][k], .5);
-    }
-}
-
 /// @brief Enclose a Bernstein polynomial by its coefficient hull.
 /// @tparam N Number of coefficients.
 /// @param polygon Control points of the restricted trajectory.
@@ -329,62 +128,277 @@ struct Node {
     unsigned depth;       ///< Bisections from root.
 };
 
-/// @brief Establish the sign of the derivative of squared Euclidean range.
-/// @param x Nominal position enclosures in meters.
-/// @param v Nominal derivative enclosures in meters per original fraction.
-/// @param error Uniform position and derivative uncertainty.
-/// @return Signed trend, exact plateau or possible stationarity.
-RangeTrend trend(const Box& x, const Box& v, const ErrorBounds& error) {
-    if (!error.derivative_m && error.position_m != 0.) return RangeTrend::possible_stationary;
-    const auto r = error.derivative_m.value_or(0.);
-    I slope = point(0.);
-    bool constant = true;
-    for (std::size_t k = 0; k < 3; ++k) {
-        const I rate = v[k] + I{-r, r};
-        if (rate.lo == 0. && rate.hi == 0.) continue;
-        constant = false;
-        slope = slope + (x[k] + I{-error.position_m, error.position_m}) * rate;
-    }
-    if (constant) return RangeTrend::plateau;
-    if (slope.lo > 0.) return RangeTrend::increasing;
-    if (slope.hi < 0.) return RangeTrend::decreasing;
-    return RangeTrend::possible_stationary;
-}
+/// @brief Outward-rounded interval arithmetic of one analysis, with a record of any loss.
+/// @details An operation that has no finite enclosure sets lost and returns an infinite
+/// bound in place of the finite one. Values computed after a loss prove nothing. The
+/// function that owns the object tests lost after each step, before it stores or returns
+/// anything derived from that step, so no such value leaves this file. A loss never clears.
+struct Arithmetic {
+    bool lost{}; ///< Set once an operation had no finite enclosure.
 
-/// @brief Bound elapsed seconds without signed subtraction overflow.
-/// @param begin Earlier TAI timestamp.
-/// @param end Later TAI timestamp.
-/// @return Upper bound on the elapsed seconds.
-double elapsed(Instant begin, Instant end) {
-    const auto ns =
-        static_cast<std::uint64_t>(end.tai_ns) - static_cast<std::uint64_t>(begin.tai_ns);
-    return out(out(static_cast<double>(ns), inf) / 1.e9, inf);
-}
-
-/// @brief Prepare both position and normalized derivative hulls even for an excluded slab.
-/// @param[out] root Full unit-interval Bernstein controls.
-/// @param motion Validated one-sided relative motion.
-void initialize(Node& root, const Motion& motion) {
-    root.time = {0., 1.};
-    root.depth = 0;
-    for (std::size_t i = 0; i < 4; ++i)
-        for (std::size_t k = 0; k < 3; ++k) {
-            root.x[i][k] = point(motion.control_m[i][k]);
-            if (i != 0) root.v[i - 1][k] = point(3.) * (root.x[i][k] - root.x[i - 1][k]);
+    /// @brief Round one computed value outward and guard overflow.
+    /// @param x Result of one correctly rounded operation.
+    /// @param direction Either positive or negative infinity.
+    /// @return Finite one-sided bound. When none exists, the loss is recorded and the infinity
+    /// in that direction is returned, which is still a bound.
+    double out(double x, double direction) noexcept {
+        const auto y = std::nextafter(x, direction);
+        if (!std::isfinite(x) || !std::isfinite(y)) [[unlikely]] {
+            lost = true;
+            return direction;
         }
-}
+        return y;
+    }
+
+    /// @brief Bound one endpoint of a sum while preserving exact cancellation.
+    /// @param a First summand.
+    /// @param b Second summand.
+    /// @param d Outward direction for this endpoint.
+    /// @return One-sided rounded bound.
+    double add(double a, double b, double d) noexcept {
+        return a == 0. || b == 0. || a == -b ? a + b : out(a + b, d);
+    }
+
+    /// @brief Bound an interval sum.
+    /// @param a First summand.
+    /// @param b Second summand.
+    /// @return Outward sum enclosure.
+    I sum(I a, I b) noexcept { return {add(a.lo, b.lo, -inf), add(a.hi, b.hi, inf)}; }
+
+    /// @brief Bound an interval difference.
+    /// @param a Minuend.
+    /// @param b Subtrahend.
+    /// @return Outward difference enclosure.
+    I difference(I a, I b) noexcept { return sum(a, I{-b.hi, -b.lo}); }
+
+    /// @brief Bound a product with exact zero and identity handling.
+    /// @param a First factor.
+    /// @param b Second factor.
+    /// @return Outward product enclosure.
+    I product(I a, I b) noexcept {
+        if (a.lo == a.hi) {
+            if (a.lo == 0.) return point(0.);
+            if (a.lo == 1.) return b;
+            if (a.lo == -1.) return {-b.hi, -b.lo};
+        }
+        if (b.lo == b.hi && (b.lo == 0. || std::abs(b.lo) == 1.)) return product(b, a);
+        const auto [lo, hi] = std::minmax({a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi});
+        return {out(lo, -inf), out(hi, inf)};
+    }
+
+    /// @brief Bound a square with a nonnegative lower limit.
+    /// @param x Signed range.
+    /// @return Squared interval.
+    I square(I x) noexcept {
+        auto a = magnitude(x);
+        const auto squared = product(a, a);
+        return {std::max(0., squared.lo), squared.hi};
+    }
+
+    /// @brief Bound division by a strictly positive denominator.
+    /// @param a Signed numerator.
+    /// @param b Positive range.
+    /// @return Quotient enclosure. A denominator that is not strictly positive is recorded as a
+    /// loss and gives the whole real line.
+    I divide(I a, I b) noexcept {
+        if (!(b.lo > 0.)) {
+            lost = true;
+            return {-inf, inf};
+        }
+        if (a.lo == 0. && a.hi == 0.) return point(0.);
+        const auto lo = a.lo / (a.lo < 0. ? b.lo : b.hi);
+        const auto hi = a.hi / (a.hi > 0. ? b.lo : b.hi);
+        return {out(lo, -inf), out(hi, inf)};
+    }
+
+    /// @brief Enclose an affine function at a dyadic fraction.
+    /// @param a Initial value or enclosure.
+    /// @param b Final value or enclosure.
+    /// @param u Exact dyadic interpolation fraction.
+    /// @return Outward interpolation clamped to the convex hull.
+    I mix(I a, I b, double u) noexcept {
+        if (u == 0. || (a.lo == b.lo && a.hi == b.hi)) return a;
+        if (u == 1.) return b;
+        auto c = sum(product(point(1. - u), a), product(point(u), b));
+        return {std::max(c.lo, std::min(a.lo, b.lo)), std::min(c.hi, std::max(a.hi, b.hi))};
+    }
+
+    /// @brief Enclose a scalar affine function over an entire time cell.
+    /// @param a Initial scalar.
+    /// @param b Final scalar.
+    /// @param u Closed dyadic time domain.
+    /// @return Interval spanning both endpoint enclosures.
+    I affine(double a, double b, I u) noexcept {
+        auto first = mix(point(a), point(b), u.lo), last = mix(point(a), point(b), u.hi);
+        return {std::min(first.lo, last.lo), std::max(first.hi, last.hi)};
+    }
+
+    /// @brief Enclose a cross product in right-handed axes.
+    /// @param a First vector.
+    /// @param b Second vector.
+    /// @return Component enclosures.
+    Box cross(const Box& a, const Box& b) noexcept {
+        return {difference(product(a[1], b[2]), product(a[2], b[1])),
+                difference(product(a[2], b[0]), product(a[0], b[2])),
+                difference(product(a[0], b[1]), product(a[1], b[0]))};
+    }
+
+    /// @brief Bound the normalized linear quaternion action without taking a square root.
+    /// @param x Nominal position enclosure in meters.
+    /// @param sweep Orientation path from inertial to shape axes.
+    /// @param u Exact dyadic cell.
+    /// @param norm Upper bound on position norm in meters.
+    /// @return Enclosures of the rotated nominal components in meters.
+    Box rotate(const Box& x, const Sweep& sweep, I u, double norm) noexcept {
+        const auto& a = sweep.begin_frame;
+        const auto& b = sweep.end_frame;
+        if (a == Quaternion{1, 0, 0, 0} && a == b) return x;
+        const I w = affine(a[0], b[0], u);
+        Box v{};
+        I denominator = square(w);
+        for (std::size_t k = 0; k < 3; ++k) {
+            v[k] = affine(a[k + 1], b[k + 1], u);
+            denominator = sum(denominator, square(v[k]));
+        }
+        Box result{};
+        if (denominator.lo <= 0.) {
+            // Component intervals can all contain zero even for a nonsingular path.
+            result.fill(I{-norm, norm});
+            return result;
+        }
+        auto inner = cross(v, x);
+        for (std::size_t k = 0; k < 3; ++k)
+            inner[k] = sum(inner[k], product(w, x[k]));
+        const auto outer = cross(v, inner);
+        for (std::size_t k = 0; k < 3; ++k)
+            result[k] = sum(x[k], divide(product(point(2.), outer[k]), denominator));
+        return result;
+    }
+
+    /// @brief Bound a nonnegative squared ratio while preserving exact equality.
+    /// @param x Nonnegative component magnitude in meters.
+    /// @param a Axis length in meters, at least x.
+    /// @param direction Rounding direction.
+    /// @return Lower or upper bound on the dimensionless contribution.
+    double term(double x, double a, double direction) noexcept {
+        if (x == 0.) return 0.;
+        if (x == a) return 1.;
+        const auto r = std::max(0., out(x / a, direction));
+        return std::max(0., out(r * r, direction));
+    }
+
+    /// @brief Classify an entire closed cell using interval shape dimensions and position.
+    /// @param position Nominal component enclosures in inertial axes, meters.
+    /// @param error Position error bound in meters.
+    /// @param sweep Interpolated axes, dimensions and residual error bounds.
+    /// @param u Exact normalized time interval.
+    /// @return Uniform disjointness, uniform contact or unresolved membership.
+    Occupancy membership(const Box& position, double error, const Sweep& sweep, I u) noexcept {
+        const auto first = axes(sweep.first), last = axes(sweep.last);
+        auto projected = position;
+        if (!std::holds_alternative<screen::Sphere>(sweep.first)) {
+            double norm = 0.;
+            for (const auto& x : position)
+                norm = add(norm, magnitude(x).hi, inf);
+            projected = rotate(position, sweep, u, norm);
+            const auto displacement =
+                product(point(norm), point(std::min(2., sweep.rotation_error_rad)));
+            error = add(error, displacement.hi, inf);
+        }
+        const bool box = std::holds_alternative<screen::Box>(sweep.first);
+        bool inside = true;
+        double low = 0., high = 0.;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const auto a = sum(affine(first[k], last[k], u),
+                               I{-sweep.dimension_error_m, sweep.dimension_error_m});
+            const auto x = magnitude(sum(projected[k], I{-error, error}));
+            if (x.lo > a.hi) return Occupancy::outside;
+            if (x.hi > a.lo) inside = false;
+            if (box) continue;
+            low = add(low, term(x.lo, a.hi, -inf), -inf);
+            if (low > 1.) return Occupancy::outside;
+            if (inside) {
+                high = add(high, term(x.hi, a.lo, inf), inf);
+                if (high > 1.) inside = false;
+            }
+        }
+        return inside ? Occupancy::inside : Occupancy::unresolved;
+    }
+
+    /// @brief Subdivide all three Cartesian components at a normalized midpoint.
+    /// @tparam N Number of Bernstein coefficients.
+    /// @param polygon Full parent coefficients.
+    /// @param[out] left First half coefficients.
+    /// @param[out] right Second half coefficients.
+    template <std::size_t N>
+    void bisect(std::array<Box, N> polygon, std::array<Box, N>& left,
+                std::array<Box, N>& right) noexcept {
+        for (std::size_t n = N; n > 0; --n) {
+            left[N - n] = polygon[0];
+            right[n - 1] = polygon[n - 1];
+            for (std::size_t i = 1; i < n; ++i)
+                for (std::size_t k = 0; k < 3; ++k)
+                    polygon[i - 1][k] = mix(polygon[i - 1][k], polygon[i][k], .5);
+        }
+    }
+
+    /// @brief Establish the sign of the derivative of squared Euclidean range.
+    /// @param x Nominal position enclosures in meters.
+    /// @param v Nominal derivative enclosures in meters per original fraction.
+    /// @param error Uniform position and derivative uncertainty.
+    /// @return Signed trend, exact plateau or possible stationarity.
+    RangeTrend trend(const Box& x, const Box& v, const ErrorBounds& error) noexcept {
+        if (!error.derivative_m && error.position_m != 0.) return RangeTrend::possible_stationary;
+        const auto r = error.derivative_m.value_or(0.);
+        I slope = point(0.);
+        bool constant = true;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const I rate = sum(v[k], I{-r, r});
+            if (rate.lo == 0. && rate.hi == 0.) continue;
+            constant = false;
+            slope = sum(slope, product(sum(x[k], I{-error.position_m, error.position_m}), rate));
+        }
+        if (constant) return RangeTrend::plateau;
+        if (slope.lo > 0.) return RangeTrend::increasing;
+        if (slope.hi < 0.) return RangeTrend::decreasing;
+        return RangeTrend::possible_stationary;
+    }
+
+    /// @brief Bound elapsed seconds without signed subtraction overflow.
+    /// @param begin Earlier TAI timestamp.
+    /// @param end Later TAI timestamp.
+    /// @return Upper bound on the elapsed seconds.
+    double elapsed(Instant begin, Instant end) noexcept {
+        const auto ns =
+            static_cast<std::uint64_t>(end.tai_ns) - static_cast<std::uint64_t>(begin.tai_ns);
+        return out(out(static_cast<double>(ns), inf) / 1.e9, inf);
+    }
+
+    /// @brief Prepare both position and normalized derivative hulls even for an excluded slab.
+    /// @param[out] root Full unit-interval Bernstein controls.
+    /// @param motion Validated one-sided relative motion.
+    void initialize(Node& root, const Motion& motion) noexcept {
+        root.time = {0., 1.};
+        root.depth = 0;
+        for (std::size_t i = 0; i < 4; ++i)
+            for (std::size_t k = 0; k < 3; ++k) {
+                root.x[i][k] = point(motion.control_m[i][k]);
+                if (i != 0)
+                    root.v[i - 1][k] =
+                        product(point(3.), difference(root.x[i][k], root.x[i - 1][k]));
+            }
+    }
+};
 
 /// @brief Preserve a provable trend without subdividing a certified exterior slab.
 /// @param motion Original relative controls and errors.
 /// @return Unknown trend when the derivative cannot be enclosed.
 RangeTrend exterior_trend(const Motion& motion) {
-    try {
-        Node root;
-        initialize(root, motion);
-        return trend(hull(root.x), hull(root.v), motion.error);
-    } catch (Error) {
-        return RangeTrend::possible_stationary;
-    }
+    Arithmetic arithmetic;
+    Node root;
+    arithmetic.initialize(root, motion);
+    const auto sign = arithmetic.trend(hull(root.x), hull(root.v), motion.error);
+    return arithmetic.lost ? RangeTrend::possible_stationary : sign;
 }
 
 /// @brief Build a complete dyadic partition, reserving work for pending siblings.
@@ -393,24 +407,31 @@ RangeTrend exterior_trend(const Motion& motion) {
 /// @param motion Validated relative trajectory.
 /// @param sweep Validated volume model.
 /// @param options Per-slab tolerance and work limits.
-void partition(Study& study, std::size_t slab, const Motion& motion, const Sweep& sweep,
+/// @return False when an enclosure was lost. The caller then discards the cells of this
+/// slab. The count of nodes examined before the loss stays in the report.
+bool partition(Study& study, std::size_t slab, const Motion& motion, const Sweep& sweep,
                screen::RefinementOptions options) {
     auto& report = study.slabs[slab];
     auto& first = study.boundaries[slab];
     auto& last = study.boundaries[slab + 1];
-    const auto duration = elapsed(first.time, last.time);
+    Arithmetic arithmetic;
+    const auto duration = arithmetic.elapsed(first.time, last.time);
     std::array<Node, screen::max_refinement_depth + 1> stack;
     auto& root = stack[0];
-    initialize(root, motion);
-    const auto begin = membership(root.x.front(), motion.error.position_m, sweep, point(0.));
-    const auto end = membership(root.x.back(), motion.error.position_m, sweep, point(1.));
+    arithmetic.initialize(root, motion);
+    const auto begin =
+        arithmetic.membership(root.x.front(), motion.error.position_m, sweep, point(0.));
+    const auto end =
+        arithmetic.membership(root.x.back(), motion.error.position_m, sweep, point(1.));
+    if (arithmetic.lost) return false;
     std::size_t pending = 1;
     while (pending) {
         const auto node = stack[--pending];
         ++report.nodes;
         const auto x = hull(node.x);
-        const auto contact = membership(x, motion.error.position_m, sweep, node.time);
-        const auto sign = trend(x, hull(node.v), motion.error);
+        const auto contact = arithmetic.membership(x, motion.error.position_m, sweep, node.time);
+        const auto sign = arithmetic.trend(x, hull(node.v), motion.error);
+        if (arithmetic.lost) return false;
         Stop stop = Stop::certified;
         if (contact == Occupancy::unresolved || sign == RangeTrend::possible_stationary) {
             if (contact != Occupancy::unresolved && motion.error.position_m > 0. &&
@@ -429,8 +450,9 @@ void partition(Study& study, std::size_t slab, const Motion& motion, const Sweep
                 left.time = {node.time.lo, mid};
                 right.time = {mid, node.time.hi};
                 left.depth = right.depth = node.depth + 1;
-                bisect(node.x, left.x, right.x);
-                bisect(node.v, left.v, right.v);
+                arithmetic.bisect(node.x, left.x, right.x);
+                arithmetic.bisect(node.v, left.v, right.v);
+                if (arithmetic.lost) return false;
                 pending += 2;
                 continue;
             }
@@ -441,6 +463,7 @@ void partition(Study& study, std::size_t slab, const Motion& motion, const Sweep
     last.before = end;
     report.count = study.cells.size() - report.first_cell;
     report.status = Status::analyzed;
+    return true;
 }
 
 /// @brief Bound directional support for all times and screening orientations.
@@ -512,9 +535,7 @@ void analyze(Study& study, std::size_t i, const Slab& input, screen::RefinementO
             report.count = 1;
             return;
         }
-        try {
-            partition(study, i, *input.motion, *input.volume, options);
-        } catch (Error) {
+        if (!partition(study, i, *input.motion, *input.volume, options)) {
             study.cells.resize(report.first_cell);
             report.status = Status::arithmetic_range;
         }
@@ -582,21 +603,26 @@ bool Study::retain_at_tca() const noexcept {
 
 std::expected<ErrorBounds, Error>
 hermite_error(double duration_upper_s, double fourth_derivative_mps4, double endpoint_position_m,
-              double endpoint_velocity_mps, double control_roundoff_m) noexcept try {
+              double endpoint_velocity_mps, double control_roundoff_m) noexcept {
     if (!strict()) return std::unexpected(Error::unsupported_environment);
     if (!(duration_upper_s > 0.) || !std::isfinite(duration_upper_s) ||
         !bound(fourth_derivative_mps4) || !bound(endpoint_position_m) ||
         !bound(endpoint_velocity_mps) || !bound(control_roundoff_m))
         return std::unexpected(Error::invalid_bounds);
+    Arithmetic arithmetic;
+    const auto sum = [&](I a, I b) { return arithmetic.sum(a, b); };
+    const auto times = [&](I a, I b) { return arithmetic.product(a, b); };
     const auto h = point(duration_upper_s);
-    const auto remainder = point(fourth_derivative_mps4) * h * h * h * h;
-    const auto p = point(endpoint_position_m), v = h * point(endpoint_velocity_mps),
+    const auto remainder = times(times(times(times(point(fourth_derivative_mps4), h), h), h), h);
+    const auto p = point(endpoint_position_m), v = times(h, point(endpoint_velocity_mps)),
                c = point(control_roundoff_m);
-    const auto position = divide(remainder, point(384.)) + p + point(.25) * v + c;
-    const auto derivative = point(.5) * remainder + point(3.) * p + point(2.) * v + point(6.) * c;
+    const auto position =
+        sum(sum(sum(arithmetic.divide(remainder, point(384.)), p), times(point(.25), v)), c);
+    const auto derivative =
+        sum(sum(sum(times(point(.5), remainder), times(point(3.), p)), times(point(2.), v)),
+            times(point(6.), c));
+    if (arithmetic.lost) return std::unexpected(Error::arithmetic_range);
     return ErrorBounds{position.hi, derivative.hi};
-} catch (Error error) {
-    return std::unexpected(error);
 }
 
 namespace {

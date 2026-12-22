@@ -175,8 +175,7 @@ function(conjkit_check_domains)
       endforeach()
     endwhile()
   endforeach()
-  set(throwing io/src/epoch_text.hpp io/src/products.cpp io/src/xml.cpp
-      screening/refinement/schedule.cpp study/execution.cpp)
+  set(throwing io/src/epoch_text.hpp io/src/products.cpp io/src/xml.cpp study/execution.cpp)
   # Tests, examples and drivers follow the same rule for naming a header.
   # Name the source trees. A glob of the whole checkout would also scan every build tree.
   set(sources "")
@@ -193,8 +192,8 @@ function(conjkit_check_domains)
       message(FATAL_ERROR "${source} reaches a header through a parent directory: ${parents}")
     endif()
     # A library reports a failure through its return type. The exceptions are the parser
-    # diagnostics, the interval arithmetic and the rollback of a caller's sink, each of
-    # which is caught inside its own file or rethrown unchanged.
+    # diagnostics and the rollback of a caller's sink, each of which is caught inside its
+    # own file or rethrown unchanged.
     if(source MATCHES "^(core|encounter|assessment|trajectory|probability|screening|study|io/src|io/include)/"
        AND NOT source IN_LIST throwing)
       file(STRINGS "${PROJECT_SOURCE_DIR}/${source}" throws REGEX "(^|[^A-Za-z0-9_])throw([ ;]|$)")
