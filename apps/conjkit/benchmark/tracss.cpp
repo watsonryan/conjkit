@@ -233,8 +233,7 @@ Event decode(const Csv& csv, const Columns& col, std::optional<double> scale,
     if (!csv.get(col.pc).empty()) {
         result.pc = csv.real(col.pc);
         if (*result.pc < 0 || *result.pc > 1) csv.invalid("probability outside [0,1]");
-    } else
-        result.pc_reason = "missing_reference_pc";
+    }
     for (unsigned n = 0; n < 2; ++n) {
         result.ids[n] = csv.get(col.ids[n]);
         result.files[n] = csv.get(col.files[n]);

@@ -107,7 +107,7 @@ struct Request {
 struct Estimate {
     Method method;                          ///< Requested estimator.
     std::optional<CollisionProbability> pc; ///< Local probability when available.
-    std::string_view reason{};              ///< Empty on success, otherwise the failure reason.
+    Reason reason{};                        ///< Reason::none on success, otherwise the cause.
     unsigned evaluations{}; ///< Completed quadrature nodes, zero for a closed form or no estimate.
     double refinement_delta{}; ///< Final absolute change on success, never an error bound.
     bool adaptive_fallback{};  ///< A fixed principal rule fell back to adaptive integration.
@@ -122,7 +122,7 @@ struct Visit {
     std::optional<TcaWindow> entry; ///< Inward crossing bracket when bounded on both sides.
     std::optional<TcaWindow> exit;  ///< Outward crossing bracket when bounded on both sides.
     std::optional<TcaWindow> tca;   ///< Unique local minimum, when established.
-    std::string_view tca_reason{};  ///< Reason for an unavailable TCA.
+    Reason tca_reason{};            ///< Why the TCA is unavailable, or Reason::none.
     std::optional<double>
         tca_offset_ns;            ///< Estimated offset from the integer midpoint of the bracket.
     std::optional<double> miss_m; ///< Range at the refined time of closest approach.
@@ -131,10 +131,10 @@ struct Visit {
     std::optional<double> speed_mps;   ///< Norm of the relative velocity.
     std::optional<Vec3> rtn_m; ///< Separation in the primary radial, transverse and normal axes.
     std::optional<CollisionProbability> pc; ///< Local probability for Request::method.
-    std::string_view pc_reason{};           ///< Why the single estimate was omitted or unavailable.
+    Reason pc_reason{};                     ///< Why the single estimate is absent, or Reason::none.
     std::vector<Estimate> estimates{};      ///< One row for each entry in Request::methods.
     std::optional<pc::Plane> plane{}; ///< Shared relative moments at the corrected local minimum.
-    std::string_view plane_reason{"not_requested"};  ///< Empty on successful preparation.
+    Reason plane_reason{Reason::not_requested};      ///< Reason::none on successful preparation.
     std::optional<pc::CovarianceAudit> covariance{}; ///< Single method's covariance diagnostics.
 };
 

@@ -134,7 +134,7 @@ std::string key(const Issue& issue) {
         text += id;
         text += '"';
     }
-    text += issue.reason;
+    text += pair_screen::reason_name(issue.reason);
     text += '"';
     return text;
 }
@@ -194,7 +194,7 @@ void refine(const Request& request, std::span<const Source> roster, const Entry&
     const auto result =
         pair_screen::minima(std::span{edges}.first(n + 1), std::span{primary}.first(n),
                             std::span{secondary}.first(n), pair, core);
-    std::string_view issue;
+    pair_screen::Reason issue{};
     if (!result.gaps.empty()) issue = result.gaps.front().reason;
     for (const auto& e : result.events) {
         std::array<bool, 2> criteria{!boxes, !boxes};
@@ -203,7 +203,7 @@ void refine(const Request& request, std::span<const Source> roster, const Entry&
                 const auto& box = side ? q.box_m : p.box_m;
                 if (!box) continue;
                 if (!e.rtn_m[side]) {
-                    issue = "undefined_rtn";
+                    issue = pair_screen::Reason::undefined_rtn;
                     continue;
                 }
                 criteria[side] = true;
@@ -220,13 +220,13 @@ void refine(const Request& request, std::span<const Source> roster, const Entry&
                  e.miss_m,
                  e.speed_mps,
                  e.pc,
-                 std::string(e.pc_reason),
+                 e.pc_reason,
                  e.states,
                  e.covariances,
                  p.radius_m && q.radius_m ? std::optional{*p.radius_m + *q.radius_m} : std::nullopt,
                  e.covariance_audit});
     }
-    if (!issue.empty()) {
+    if (issue != pair_screen::Reason::none) {
         ++batch.unresolved;
         remember(batch.issues, {{p.id, q.id}, lo, hi, issue}, request.issue_limit);
     }

@@ -27,10 +27,10 @@ struct LocalMinimum {
     Vec3 velocity_mps{}; ///< Secondary minus primary velocity in m/s.
     std::array<CartesianState, 2> states{}; ///< Both inertial Cartesian states in SI units.
     std::array<std::optional<CartesianCovariance>, 2> covariances{}; ///< Inertial SI matrices.
-    std::array<std::string_view, 2> covariance_reason{}; ///< Cause of each absent matrix.
+    std::array<Reason, 2> covariance_reason{};  ///< Cause of each absent matrix, or Reason::none.
     std::array<std::optional<Vec3>, 2> rtn_m{}; ///< Other object in each body's own RTN frame.
-    std::optional<double> pc{};   ///< Local disk probability, including a computed zero.
-    std::string_view pc_reason{}; ///< Cause of an absent local estimate.
+    std::optional<double> pc{}; ///< Local disk probability, including a computed zero.
+    Reason pc_reason{};         ///< Cause of an absent local estimate, or Reason::none.
     std::optional<pc::CovarianceAudit>
         covariance_audit{}; ///< Projected variance decision for the local method.
 };
@@ -98,7 +98,7 @@ struct Event {
     double miss_m{};          ///< Nominal center separation in meters.
     double speed_mps{};       ///< Relative speed in meters per second.
     std::optional<double> pc; ///< Local probability where eligible, including computed zero.
-    std::string pc_reason;    ///< Diagnostic for absent estimates.
+    pair_screen::Reason pc_reason{};        ///< Cause of an absent estimate, or Reason::none.
     std::array<CartesianState, 2> states{}; ///< Inertial states in SI at closest approach.
     std::array<std::optional<CartesianCovariance>, 2> covariances; ///< Position or state in SI.
     std::optional<double> combined_radius_m{}; ///< Sum of physical radii when both are known.
@@ -110,7 +110,7 @@ struct Issue {
     std::array<std::string, 2> ids; ///< Catalog designators in roster order.
     Instant begin{};                ///< Start of the common interval.
     Instant end{};                  ///< End of the common interval.
-    std::string_view reason;        ///< Stable cause with static storage.
+    pair_screen::Reason reason{};   ///< Why the minima could not be classified.
 };
 
 /// @brief Search results for one time tile, or for one worker's share of it.

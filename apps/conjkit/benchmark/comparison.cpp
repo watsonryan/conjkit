@@ -244,8 +244,9 @@ json::Object benchmark_fleet(const Settings& settings,
         line += "," + (r && a ? flag(row.criteria_match) : "") + "," +
                 (reference ? number(*reference) : "") + "," + (actual ? number(*actual) : "") +
                 "," + (actual && reference ? flag(flip) : "") + "," +
-                (a ? cell(a->pc_reason) : "") + "," + (r ? std::to_string(r->tca.tai_ns) : "") +
-                "," + (a ? std::to_string(a->tca.tai_ns) : "") + "," +
+                (a ? cell(reason_name(a->pc_reason)) : "") + "," +
+                (r ? std::to_string(r->tca.tai_ns) : "") + "," +
+                (a ? std::to_string(a->tca.tai_ns) : "") + "," +
                 (a && a->combined_radius_m ? number(*a->combined_radius_m) : "");
         for (const auto* e : {r, a})
             for (unsigned side = 0; side < 2; ++side)

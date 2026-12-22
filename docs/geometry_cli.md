@@ -67,14 +67,17 @@ The command uses the same search.
 ```cpp
 const auto survey = conjkit::pair_screen::survey(ledger);
 if (survey.minimum) report(survey.minimum->tca, survey.minimum->miss_m);
-for (const auto& gap : survey.gaps) report(gap.begin, gap.end, gap.reason);
+for (const auto& gap : survey.gaps)
+    report(gap.begin, gap.end, conjkit::pair_screen::reason_name(gap.reason));
 ```
 
 `survey` takes one or two normalized tracks and returns the usable interval
 count, the merged gaps and, for two tracks, the minimum above.
 `pair_screen::relative` gives the relative position, velocity and RTN
-displacement at one instant of one interval. `trajectory::status_reason`
-names the reason an interval is unusable.
+displacement at one instant of one interval. A gap carries a
+`pair_screen::Reason`. Compare it with an enumerator to decide what to do,
+and print it with `reason_name`, which returns the identifier that the
+reports use. `find_reason` reads a saved identifier back.
 
 ## Select the interval
 

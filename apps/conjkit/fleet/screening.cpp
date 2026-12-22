@@ -516,7 +516,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
     if (!pairs && issues.size() < 32) issues.push_back(obj({{"reason", q("no_eligible_pair")}}));
     std::size_t events{}, directions{}, pc_count{}, remediated{};
     std::array<std::size_t, 10> bins{};
-    std::map<std::string, std::size_t> reasons;
+    std::map<pair_screen::Reason, std::size_t> reasons;
     List sample;
     const auto publish = [&](const Event& e) {
         out(e);
@@ -537,7 +537,7 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
                                   {"speed_mps", number(e.speed_mps)},
                                   {"pc", e.pc ? number(*e.pc) : "null"},
                                   {"covariance", covariance_json(e.covariance_audit)},
-                                  {"pc_reason", q(e.pc_reason)}}));
+                                  {"pc_reason", q(reason_name(e.pc_reason))}}));
     };
     Progress searching{settings.progress, "Screen"};
     std::size_t done{};
@@ -574,8 +574,9 @@ Object screen_fleet(const Settings& settings, const std::function<void(const Eve
                                  {"count", std::to_string(bins[i])}}));
     Object pc_reasons, advice;
     for (const auto& [reason, count] : reasons) {
-        pc_reasons[reason] = std::to_string(count);
-        if (o.explain) advice[reason] = q(pair::advice(remedy_of(reason)));
+        const std::string name{reason_name(reason)};
+        pc_reasons[name] = std::to_string(count);
+        if (o.explain) advice[name] = q(pair::advice(remedy_of(reason)));
     }
     const auto seconds = std::chrono::duration<double>(Clock::now() - start).count();
     return {{"schema", q("conjkit.fleet.v1")},

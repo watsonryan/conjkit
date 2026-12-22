@@ -94,24 +94,24 @@ void compare(const tr::Ledger& ledger, ps::Request request) {
     };
     invalid(); // Both selectors were supplied.
     request.method.reset();
-    const auto check_rows = [&](const tr::Ledger& source, std::string_view reason) {
+    const auto check_rows = [&](const tr::Ledger& source, pair_screen::Reason reason) {
         const auto result = ps::evaluate(source, request).value();
         const auto& visit = result.visits.at(0);
         CHECK(!visit.pc && visit.estimates.size() == request.methods.size());
         for (std::size_t i = 0; i < visit.estimates.size(); ++i) {
             const auto& row = visit.estimates[i];
             CHECK(row.method == request.methods.at(i) && row.reason == reason);
-            if (reason.empty())
+            if (reason == pair_screen::Reason::none)
                 CHECK(row.pc && std::abs(row.pc->value / displaced_pc - 1.) < 1.e-12);
             else
                 CHECK(!row.pc);
         }
     };
     check_rows(ledger, {});
-    check_rows(tracks(30., {.invalid = true}), "invalid_covariance");
-    check_rows(tracks(30., {.speed = 0.}), "unresolved_tca");
+    check_rows(tracks(30., {.invalid = true}), pair_screen::Reason::invalid_covariance);
+    check_rows(tracks(30., {.speed = 0.}), pair_screen::Reason::unresolved_tca);
     request.secondary.reset();
-    check_rows(ledger, "missing_radius");
+    check_rows(ledger, pair_screen::Reason::missing_radius);
     request.methods = {disk, elrod, disk};
     invalid();
     request.methods = {static_cast<ps::Method>(-1)};
@@ -125,8 +125,10 @@ void compare(const tr::Ledger& ledger, ps::Request request) {
     const auto fast = tracks(0., {.speed = 1000.});
     const auto result = ps::evaluate(fast, request).value();
     const auto& rows = result.visits.at(0).estimates;
-    CHECK(rows.size() == 2 && !rows[0].pc && rows[0].reason == "numerical_range");
-    CHECK(rows.size() == 2 && rows[1].pc && rows[1].pc->value == 1. && rows[1].reason.empty());
+    CHECK(rows.size() == 2 && !rows[0].pc &&
+          rows[0].reason == pair_screen::Reason::numerical_range);
+    CHECK(rows.size() == 2 && rows[1].pc && rows[1].pc->value == 1. &&
+          rows[1].reason == pair_screen::Reason::none);
 }
 } // namespace
 
@@ -231,7 +233,7 @@ int main() {
         const auto result = run(central);
         CHECK(result.complete && result.contact == ps::Decision::inside);
         const auto& v = result.visits.at(0);
-        CHECK(v.clearance_m.value() < 0. && v.pc && v.pc_reason.empty());
+        CHECK(v.clearance_m.value() < 0. && v.pc && v.pc_reason == pair_screen::Reason::none);
         CHECK(v.pc && std::abs(v.pc->value / -std::expm1(-.5) - 1.) < 1.e-12);
         const auto pc = run(displaced).visits.at(0).pc;
         CHECK(pc && std::abs(pc->value / displaced_pc - 1.) < 1.e-12);
@@ -243,7 +245,7 @@ int main() {
         CHECK(knot.pc && std::abs(knot.pc->value / displaced_pc - 1.) < 1.e-12);
     }
     const auto late = run(tracks(30., {.center = 5.000000001, .first = {0, 5}})).visits.at(0);
-    CHECK(!late.pc && late.pc_reason == "missing_covariance");
+    CHECK(!late.pc && late.pc_reason == pair_screen::Reason::missing_covariance);
     // Geometry must resolve a high-speed minimum even with Pc disabled. The
     // unrefined midpoint would overstate the central miss by 1.785 mm.
     const auto selected = request.method;
@@ -261,15 +263,17 @@ int main() {
     }
     request.method = selected;
     const auto chord = run(tracks(30., {.profile = tr::Profile::linear})).visits.at(0);
-    CHECK(chord.speed_mps == 100. && !chord.pc && chord.pc_reason == "linear_interpolation");
+    CHECK(chord.speed_mps == 100. && !chord.pc &&
+          chord.pc_reason == pair_screen::Reason::linear_interpolation);
     const auto bad = run(tracks(30., {.invalid = true})).visits.at(0);
-    CHECK(bad.confirmed && !bad.pc && bad.pc_reason == "invalid_covariance");
+    CHECK(bad.confirmed && !bad.pc && bad.pc_reason == pair_screen::Reason::invalid_covariance);
     const auto clipped = run(tracks(30., {.center = -0.1})).visits.at(0);
-    CHECK(!clipped.entry && clipped.exit && !clipped.pc && clipped.pc_reason == "window_boundary");
+    CHECK(!clipped.entry && clipped.exit && !clipped.pc &&
+          clipped.pc_reason == pair_screen::Reason::window_boundary);
     const auto gap = run(tracks(30., {.spacing = 5s}));
     CHECK(!gap.complete && gap.decision == ps::Decision::indeterminate &&
           gap.coverage.missing == 2);
-    CHECK(gap.gaps.size() == 2 && gap.gaps[0].reason == "spacing_limit");
+    CHECK(gap.gaps.size() == 2 && gap.gaps[0].reason == pair_screen::Reason::spacing_limit);
     const auto early =
         run(tracks(30., {.center = 2., .spacing = 5s, .first = {0, 4}, .second = {0, 4}}));
     CHECK(!early.complete && early.coverage.missing == 2 && early.decision == ps::Decision::inside);
@@ -280,7 +284,7 @@ int main() {
     CHECK(run(tracks(80.)).decision == ps::Decision::indeterminate);
     CHECK(run(tracks(5.)).contact == ps::Decision::indeterminate);
     request.independent = false;
-    CHECK(run(central).visits.at(0).pc_reason == "missing_dependence");
+    CHECK(run(central).visits.at(0).pc_reason == pair_screen::Reason::missing_dependence);
     request.secondary.reset();
     const auto unknown = run(central);
     CHECK(!unknown.combined && !unknown.contact && !unknown.visits.at(0).clearance_m);

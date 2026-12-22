@@ -39,7 +39,7 @@ Batch search(const Settings& settings, std::span<const Source> roster,
             json::obj({{"ids", json::list({json::q(issue.ids[0]), json::q(issue.ids[1])})},
                        {"begin_ns", json::q(std::to_string(issue.begin.tai_ns))},
                        {"end_ns", json::q(std::to_string(issue.end.tai_ns))},
-                       {"reason", json::q(issue.reason)}}));
+                       {"reason", json::q(reason_name(issue.reason))}}));
     std::ranges::sort(result.issues);
     return result;
 }

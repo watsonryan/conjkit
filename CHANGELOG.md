@@ -77,9 +77,19 @@ Commits before the tag carried the same version number. Compared with those:
 - Every public error type has `error_name()`, which gives a stable identifier
   for each value. `error_of(result)` in `<conjkit/errors.hpp>` hands the
   error of a failed result to a caller with another value type.
+- The pair and fleet results give the cause of an unavailable interval,
+  time of closest approach or estimate as a `pair_screen::Reason` in place
+  of text: `Gap::reason`, `Visit::tca_reason`, `pc_reason` and
+  `plane_reason`, `Estimate::reason`, `LocalMinimum::covariance_reason` and
+  `pc_reason`, `fleet_minima::Minima::pc_reason` and
+  `fleet_minima::Issue::reason`. `Reason::none` replaces the empty string.
+  `reason_name()` returns the identifier that reports print, which is
+  unchanged, and `find_reason()` reads one back.
 - `--explain` chooses its advice from the kind of failure, set where the
   failure is raised, and no longer from words in the message. An invalid
   option value gets usage advice.
+- `benchmark tracss` rejects a saved fleet record whose `pc_reason` is not a
+  published identifier.
 - The OCM reader and the benchmark key reader convert numbers under the
   classic locale. A process locale with a decimal comma no longer makes
   them reject a valid number.

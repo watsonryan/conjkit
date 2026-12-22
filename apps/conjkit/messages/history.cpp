@@ -272,7 +272,8 @@ std::string_view obstacle(const pair_screen::Result& r) {
     const auto& v = r.visits.front();
     if (!v.confirmed) return "unconfirmed_visit";
     if (!v.tca || !v.tca_offset_ns || !v.miss_m)
-        return v.tca_reason.empty() ? "unresolved_minimum" : v.tca_reason;
+        return v.tca_reason == pair_screen::Reason::none ? "unresolved_minimum"
+                                                         : reason_name(v.tca_reason);
     return {};
 }
 
@@ -386,7 +387,9 @@ Report predictions(const Options& o) {
             speed = v.speed_mps;
             if (v.plane) plane = plane_json(*v.plane);
             if (v.pc) pc = v.pc->value;
-            status = pc ? "estimated" : (v.pc_reason.empty() ? "geometry_only" : v.pc_reason);
+            status = pc                                         ? "estimated"
+                     : v.pc_reason == pair_screen::Reason::none ? "geometry_only"
+                                                                : reason_name(v.pc_reason);
         }
         previous = tca;
         const auto utc = tca ? *pair::utc_label(*tca) : "";

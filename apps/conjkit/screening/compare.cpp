@@ -98,18 +98,20 @@ void describe(std::ostream& out, const Screen& screen, bool requested, bool expl
         if (v.tca_offset_ns)
             out << "  " << timestamp(display_time(v), screen.inputs.relative);
         else
-            out << "  " << v.tca_reason;
+            out << "  " << reason_name(v.tca_reason);
         if (v.miss_m) out << "  miss " << *v.miss_m << " m";
         if (v.clearance_m) out << "  clearance " << *v.clearance_m << " m";
         if (v.pc)
             out << "  Pc " << v.pc->value;
         else if (requested)
-            out << "  Pc unavailable (" << v.pc_reason << ')';
+            out << "  Pc unavailable (" << reason_name(v.pc_reason) << ')';
         if (explain && requested && !v.pc) out << "  " << advice(remedy_of(v.pc_reason));
-        if (explain && !v.tca_reason.empty()) out << "  " << advice(remedy_of(v.tca_reason));
+        if (explain && v.tca_reason != pair_screen::Reason::none)
+            out << "  " << advice(remedy_of(v.tca_reason));
     }
     for (const auto& g : r.gaps) {
-        out << "\n    " << g.reason << " [" << timestamp(g.begin, screen.inputs.relative) << ", "
+        out << "\n    " << reason_name(g.reason) << " ["
+            << timestamp(g.begin, screen.inputs.relative) << ", "
             << timestamp(g.end, screen.inputs.relative) << "]";
         if (explain) out << "  " << advice(remedy_of(g.reason));
     }

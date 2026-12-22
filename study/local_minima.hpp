@@ -123,26 +123,25 @@ inline bool repeated(Row<6> slope, std::uint64_t duration, std::uint64_t offset,
 /// @param[in,out] budget Remaining subdivisions on this original slab.
 /// @param multiple Check the original polynomial for a multiple root on the integer time grid.
 /// @param emit Evaluate one minimum using the original two trajectories.
-/// @return Empty on complete isolation or a reason to retain an unresolved interval.
+/// @return Reason::none on complete isolation, or why the interval stays unresolved.
 template <class Multiple, class Emit>
-std::string_view isolate(const Curve& curve, const Row<6>& slope, Signs direction, Wide start,
-                         double width, unsigned& budget, const Multiple& multiple,
-                         const Emit& emit) {
-    if (!direction.valid) return "arithmetic_range";
-    if (!direction.first) return "plateau";
-    if (!direction.changes) return {};
+Reason isolate(const Curve& curve, const Row<6>& slope, Signs direction, Wide start, double width,
+               unsigned& budget, const Multiple& multiple, const Emit& emit) {
+    if (!direction.valid) return Reason::arithmetic_range;
+    if (!direction.first) return Reason::plateau;
+    if (!direction.changes) return Reason::none;
     if (direction.changes == 1) {
         if (direction.first < 0) return emit(crossing(slope, start, width));
-        return {};
+        return Reason::none;
     }
-    if (!budget) return "work_limit";
+    if (!budget) return Reason::work_limit;
     if (width <= 1. && width > .5) {
         const double knot = std::round((start + width * .5).hi);
         const double local = (knot - start).hi;
         if (local > 0. && local < width && multiple(knot, direction.changes))
-            return (direction.first < 0 && direction.last > 0) ? emit(knot) : std::string_view{};
+            return (direction.first < 0 && direction.last > 0) ? emit(knot) : Reason::none;
     }
-    if (width < 1.e-9) return "unresolved_extrema";
+    if (width < 1.e-9) return Reason::unresolved_extrema;
     --budget;
     Curve left, right;
     closest_detail::split(curve.x, left.x, right.x);
@@ -153,10 +152,10 @@ std::string_view isolate(const Curve& curve, const Row<6>& slope, Signs directio
     const auto middle = start + half;
     auto issue = isolate(left, l, before, start, half, budget, multiple, emit);
     if (l.back().hi == 0. && before.last < 0 && after.first > 0) {
-        if (const auto why = emit(middle); !why.empty()) issue = why;
+        if (const auto why = emit(middle); why != Reason::none) issue = why;
     }
     const auto next = isolate(right, r, after, middle, half, budget, multiple, emit);
-    return issue.empty() ? next : issue;
+    return issue == Reason::none ? next : issue;
 }
 
 /// @brief Recover the exact nominal endpoint data of a common slab on the original stencils.
@@ -195,22 +194,19 @@ inline Curve restrict_pair(const trajectory::Arc& a, const trajectory::Arc& b, I
 /// @param request Validated sphere, selected integral and physical assumptions.
 /// @param bodies Relative state and two marginal covariances in their common inertial basis.
 /// @param[in,out] event Physical geometry and destination for the optional estimate.
-/// @return Empty on success or an explicit reason for an absent estimate.
-inline std::string_view local_pc(const Request& request,
-                                 const std::array<encounter::Object, 2>& bodies,
-                                 FleetMinimum& event) {
-    if (!request.method) return "not_requested";
-    if (!request.primary || !request.secondary) return "missing_radius";
-    if (!request.independent) return "missing_dependence";
-    if (!event.pc_reason.empty()) return event.pc_reason;
+/// @return Reason::none on success, or why the estimate is absent.
+inline Reason local_pc(const Request& request, const std::array<encounter::Object, 2>& bodies,
+                       FleetMinimum& event) {
+    if (!request.method) return Reason::not_requested;
+    if (!request.primary || !request.secondary) return Reason::missing_radius;
+    if (!request.independent) return Reason::missing_dependence;
+    if (event.pc_reason != Reason::none) return event.pc_reason;
     for (auto why : event.covariance_reason)
-        if (!why.empty()) return why;
+        if (why != Reason::none) return why;
     const auto projection = encounter::prepare(
         bodies[0], bodies[1], encounter::Independent{},
         {request.minimum_speed_mps, request.refinement.tolerance_s, accepts_semidefinite(request)});
-    if (!projection)
-        return encounter::error_name(projection.error())
-            .substr(std::string_view{"encounter."}.size());
+    if (!projection) return reason(projection.error());
     Visit visit;
     const auto why = integrate(projection->plane,
                                request.primary->meters + request.secondary->meters, request, visit);
@@ -226,9 +222,9 @@ inline std::string_view local_pc(const Request& request,
 /// @param ns Candidate nanosecond offset inside this slab.
 /// @param request Screening threshold, radius and method controls.
 /// @param[out] result Destination for the encounter when it meets the threshold.
-/// @return Empty on success or a numerical failure of the nominal geometry.
-inline std::string_view record(const std::array<Arcs, 2>& tracks, std::size_t i, Instant origin,
-                               Wide ns, const Request& request, FleetResult& result) {
+/// @return Reason::none on success, or a numerical failure of the nominal geometry.
+inline Reason record(const std::array<Arcs, 2>& tracks, std::size_t i, Instant origin, Wide ns,
+                     const Request& request, FleetResult& result) {
     const auto rounded = std::llround(ns.hi) - (ns.hi - std::floor(ns.hi) == .5 && ns.lo < 0.);
     FleetMinimum event;
     event.tca = {origin.tai_ns + rounded};
@@ -242,8 +238,9 @@ inline std::string_view record(const std::array<Arcs, 2>& tracks, std::size_t i,
     const auto length = [](Vec3 x) { return std::hypot(x[0], x[1], x[2]); };
     event.miss_m = length(event.position_m);
     event.speed_mps = length(event.velocity_mps);
-    if (!std::isfinite(event.miss_m) || !std::isfinite(event.speed_mps)) return "arithmetic_range";
-    if (event.miss_m > request.sphere.radius_m) return {};
+    if (!std::isfinite(event.miss_m) || !std::isfinite(event.speed_mps))
+        return Reason::arithmetic_range;
+    if (event.miss_m > request.sphere.radius_m) return Reason::none;
     std::array<encounter::Object, 2> bodies{};
     // Translation and common velocity cancel on projection with inertial covariances.
     bodies[1].state = {event.position_m, event.velocity_mps};
@@ -263,12 +260,12 @@ inline std::string_view record(const std::array<Arcs, 2>& tracks, std::size_t i,
         event.rtn_m[n] = rtn(states[n], delta);
         if (arc.profile != trajectory::Profile::cubic ||
             (ns.hi == 0. && i && tracks[n][i - 1].profile != trajectory::Profile::cubic))
-            event.pc_reason = "linear_interpolation";
+            event.pc_reason = Reason::linear_interpolation;
         auto j = i;
         // A peer's interior time edge can subdivide the first arc following a burn.
         // Only the original segment start is the maneuver epoch.
         const bool at_transition = arc.impulse_at_start && origin == arc.state.begin && ns.hi == 0.;
-        if (at_transition) event.pc_reason = "trajectory_transition";
+        if (at_transition) event.pc_reason = Reason::trajectory_transition;
         if (ns.hi == 0. && i && !at_transition &&
             arc.covariance_status != trajectory::Status::available &&
             tracks[n][i - 1].status == trajectory::Status::available &&
@@ -277,11 +274,11 @@ inline std::string_view record(const std::array<Arcs, 2>& tracks, std::size_t i,
         auto& matrix = event.covariances[n].emplace();
         event.covariance_reason[n] =
             covariance(n + 1, tracks[n][j], residual, body, &matrix, accepts_semidefinite(request));
-        if (!event.covariance_reason[n].empty()) event.covariances[n].reset();
+        if (event.covariance_reason[n] != Reason::none) event.covariances[n].reset();
     }
     event.pc_reason = local_pc(request, bodies, event);
     result.events.push_back(event);
-    return {};
+    return Reason::none;
 }
 } // namespace minima
 
@@ -303,7 +300,7 @@ inline FleetResult fleet_minima(std::span<const Instant> edges, minima::Arcs a, 
         (request.method && registered(*request.method) == methods::Method::unknown) ||
         !request.methods.empty()) {
         result.gaps.push_back({edges.empty() ? Instant{} : edges.front(),
-                               edges.empty() ? Instant{} : edges.back(), "invalid_input"});
+                               edges.empty() ? Instant{} : edges.back(), Reason::invalid_input});
         return result;
     }
     int previous{};
@@ -312,20 +309,19 @@ inline FleetResult fleet_minima(std::span<const Instant> edges, minima::Arcs a, 
         if (owned && i > *owned) break;
         const bool report = !owned || i == *owned;
         const auto lo = edges[i], hi = edges[i + 1];
-        const auto issue = [&](std::string_view why) {
-            if (report && !why.empty()) result.gaps.push_back({lo, hi, why});
+        const auto issue = [&](Reason why) {
+            if (report && why != Reason::none) result.gaps.push_back({lo, hi, why});
         };
         const auto left = previous;
         previous = 0;
         if (a[i].status != trajectory::Status::available ||
             b[i].status != trajectory::Status::available) {
-            issue(status_reason(a[i].status != trajectory::Status::available ? a[i].status
-                                                                             : b[i].status));
+            issue(reason(a[i].status != trajectory::Status::available ? a[i].status : b[i].status));
             continue;
         }
         if (lo >= hi || a[i].frame != b[i].frame || lo < a[i].state.begin ||
             lo < b[i].state.begin || hi > a[i].state.end || hi > b[i].state.end) {
-            issue("invalid_input");
+            issue(Reason::invalid_input);
             continue;
         }
         if (fleet_separated(a[i], b[i], request.sphere.radius_m)) {
@@ -336,13 +332,13 @@ inline FleetResult fleet_minima(std::span<const Instant> edges, minima::Arcs a, 
         const auto slope = closest_detail::range_slope(curve);
         const auto direction = minima::signs(slope);
         if (!direction.valid) {
-            issue("arithmetic_range");
+            issue(Reason::arithmetic_range);
             continue;
         }
         if (!direction.first) {
             const auto& p = curve.x.front();
             if (std::hypot(p[0].hi, p[1].hi, p[2].hi) / 3. <= request.sphere.radius_m)
-                issue("plateau");
+                issue(Reason::plateau);
             continue;
         }
         previous = direction.last;

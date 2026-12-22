@@ -199,10 +199,11 @@ int geometry(std::string_view command, std::span<const std::string> args) {
         separation(inputs, result, row, text);
     text << "Usable intervals " << result.available << '/' << grid.size() - 1 << '\n';
     for (const auto& g : result.gaps) {
-        text << "  " << g.reason << " [" << time(g.begin) << ", " << time(g.end) << "]\n";
+        text << "  " << reason_name(g.reason) << " [" << time(g.begin) << ", " << time(g.end)
+             << "]\n";
         gaps.push_back(json::obj({{"begin_ns", integer(g.begin.tai_ns)},
                                   {"end_ns", integer(g.end.tai_ns)},
-                                  {"reason", q(g.reason)}}));
+                                  {"reason", q(reason_name(g.reason))}}));
     }
     row["gaps"] = json::list(gaps);
     if (o.explain) {

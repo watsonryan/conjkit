@@ -7,7 +7,7 @@ Regenerate with python3 -B tools/test_inventory.py build/presets/cli > docs/test
 
 # Test inventory
 
-The CLI preset registers 96 tests: 82 library tests and 14 process tests.
+The CLI preset registers 98 tests: 83 library tests and 15 process tests.
 The release and validation presets register the library tests alone.
 `cli.test_inventory` fails when this file differs from the build.
 
@@ -96,6 +96,7 @@ The release and validation presets register the library tests alone.
 | `study.pair_geometry` | study |
 | `study.pair_screen` | review_regression, study |
 | `study.policy` | review_regression, study |
+| `study.reasons` | study |
 | `trajectory.native_client` | — |
 
 ## Process tests
@@ -112,6 +113,7 @@ These run the command-line executable.
 | `cli.ocm` | cli, review_regression |
 | `cli.operator` | cli, review_regression |
 | `cli.path_sampling` | cli, review_regression |
+| `cli.remedy` | cli, review_regression |
 | `cli.screen` | cli, review_regression |
 | `cli.study` | cli, review_regression |
 | `cli.test_inventory` | cli |

@@ -108,7 +108,7 @@ bool stationary(const Curve& curve, double a, double b, unsigned& budget,
 /// @param begin First epoch in the clipped interval.
 /// @param end Final epoch in the clipped interval.
 /// @return Best nominal estimate or an explicit reason to flag this interval as incomplete.
-inline std::expected<Closest, std::string_view>
+inline std::expected<Closest, Reason>
 closest(const trajectory::Arc& first, const trajectory::Arc& second, Instant begin, Instant end) {
     using namespace closest_detail;
     const auto ns = static_cast<double>(elapsed(begin, end));
@@ -144,7 +144,7 @@ closest(const trajectory::Arc& first, const trajectory::Arc& second, Instant beg
         }
         return true;
     };
-    if (!consider(0.) || !consider(ns)) return std::unexpected("arithmetic_range");
+    if (!consider(0.) || !consider(ns)) return std::unexpected(Reason::arithmetic_range);
     for (unsigned k = 0; k < 3; ++k) {
         curve.x[1][k] = curve.x[0][k] + seconds * curve.v[0][k] / 3.;
         curve.x[2][k] = curve.x[3][k] - seconds * curve.v[2][k] / 3.;
@@ -152,7 +152,7 @@ closest(const trajectory::Arc& first, const trajectory::Arc& second, Instant beg
     }
     unsigned budget = 4096;
     if (!stationary(curve, 0., ns, budget, consider))
-        return std::unexpected(budget ? "arithmetic_range" : "work_limit");
+        return std::unexpected(budget ? Reason::arithmetic_range : Reason::work_limit);
     return *best;
 }
 } // namespace conjkit::pair_screen::detail

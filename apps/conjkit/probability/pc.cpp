@@ -174,7 +174,7 @@ std::string entries(const trajectory::Ledger& ledger, double radius, const Optio
 /// @return Verified disk counts or a failure.
 std::expected<sampling::Counts, string_view>
 plane_trials(const Options& o, const pair_screen::Visit& visit, double radius) {
-    if (!visit.plane) return std::unexpected(visit.plane_reason);
+    if (!visit.plane) return std::unexpected(reason_name(visit.plane_reason));
     const sampling::Study plan{*visit.plane, radius, o.seed, o.trials};
     const auto shard = sampling::disk(plan, 0, o.trials);
     if (!shard) return std::unexpected(sampling::error_name(shard.error()));
@@ -234,7 +234,7 @@ json::Object compare(const Options& o, const pair_screen::Visit& visit, bool& fi
     unsigned successful{};
     for (const auto& e : visit.estimates) {
         json::Object row{{"method", q(method_id(e.method))},
-                         {"reason", e.pc ? "null" : q(e.reason)}};
+                         {"reason", e.pc ? "null" : q(reason_name(e.reason))}};
         if (e.pc) {
             if (!selected) selected = &e;
             ++successful;
@@ -270,8 +270,8 @@ json::Object compare(const Options& o, const pair_screen::Visit& visit, bool& fi
             out << "  Auto selected " << method_id(selected->method)
                 << " for local Pc = " << selected->pc->value << '\n';
         } else {
-            const auto why =
-                visit.plane ? string_view{"no_successful_quadrature"} : visit.plane_reason;
+            const auto why = visit.plane ? string_view{"no_successful_quadrature"}
+                                         : reason_name(visit.plane_reason);
             comparison["reason"] = q(why);
             out << "  No eligible local estimate (" << why << ")\n";
             finished = false;

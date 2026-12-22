@@ -63,6 +63,8 @@ conjkit_test(study.pair_screen SOURCE pair_screen.cpp LINKS conjkit::study
              LABELS study review_regression)
 conjkit_test(study.pair_geometry SOURCE pair_geometry.cpp LINKS conjkit::study LABELS study)
 conjkit_test(study.fleet_search SOURCE fleet_search.cpp LINKS conjkit::study LABELS study)
+conjkit_test(study.reasons TARGET test_study_reasons SOURCE study/reasons.cpp LINKS conjkit::study
+             LABELS study)
 conjkit_test(study.fleet_minima SOURCE study/fleet_minima.cpp LINKS conjkit::study
              LABELS study review_regression)
 conjkit_test(study.adapters SOURCE study/adapters.cpp LINKS conjkit::study

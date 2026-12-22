@@ -72,6 +72,11 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
   add_executable(test_roundtrip "${conjkit_root}/tests/study/roundtrip.cpp")
   target_link_libraries(test_roundtrip PRIVATE conjkit::case_io)
   conjkit_configure_target(test_roundtrip)
+  add_executable(test_remedy "${conjkit_root}/tests/remedy.cpp")
+  target_link_libraries(test_remedy PRIVATE conjkit::case_io)
+  target_include_directories(test_remedy PRIVATE "${conjkit_root}" "${conjkit_root}/tests")
+  conjkit_configure_target(test_remedy)
+  add_test(NAME cli.remedy COMMAND test_remedy)
   add_test(NAME cli.study COMMAND "${Python3_EXECUTABLE}" -B
            "${conjkit_root}/tests/study/cli.py" $<TARGET_FILE:conjkit_cli>
            $<TARGET_FILE:test_roundtrip>)
@@ -79,7 +84,7 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
            "${conjkit_root}/tests/screen_cli.py" $<TARGET_FILE:conjkit_cli>)
   add_test(NAME cli.trajectories COMMAND "${Python3_EXECUTABLE}" -B
            "${conjkit_root}/tests/trajectory_commands.py" $<TARGET_FILE:conjkit_cli>)
-  set(cli_tests cli.study cli.screen cli.trajectories)
+  set(cli_tests cli.remedy cli.study cli.screen cli.trajectories)
   foreach(name IN ITEMS operator geometry messages advanced_pc fleet tracss ocm
                         trajectory_mc path_sampling baseline)
     add_test(NAME cli.${name} COMMAND "${Python3_EXECUTABLE}" -B

@@ -50,7 +50,9 @@ Event decode(const std::string& line) {
     e.miss_m = real(field(d, "miss_m"));
     e.speed_mps = real(field(d, "speed_mps"));
     if (!field(d, "pc").IsNull()) e.pc = real(field(d, "pc"));
-    e.pc_reason = str(d, "pc_reason");
+    const auto why = pair_screen::find_reason(str(d, "pc_reason"));
+    if (!why) fail(3, "unknown pc_reason in a fleet record");
+    e.pc_reason = *why;
     const auto& radius = field(d, "combined_radius_m");
     if (!radius.IsNull()) e.combined_radius_m = real(radius);
     if ((e.combined_radius_m && *e.combined_radius_m <= 0.) || (e.pc && !e.combined_radius_m))
@@ -139,7 +141,7 @@ std::string encode(const Event& e) {
                 {"speed_mps", number(e.speed_mps)},
                 {"pc", e.pc ? number(*e.pc) : "null"},
                 {"covariance", covariance_json(e.covariance_audit)},
-                {"pc_reason", q(e.pc_reason)},
+                {"pc_reason", q(reason_name(e.pc_reason))},
                 {"combined_radius_m", e.combined_radius_m ? number(*e.combined_radius_m) : "null"},
                 {"states", list(states)},
                 {"covariance_dimensions", list(dimensions)},
