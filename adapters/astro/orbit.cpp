@@ -65,13 +65,20 @@ std::shared_ptr<const af::PerturbationStack> gravity() {
                                .mu_earth_m3_s2 = constants::kEarthMuM3S2,
                                .earth_equatorial_radius_m = constants::kEarthEquatorialRadiusM};
     std::ofstream(config.gravity_model_file)
-        << "tide_system tide_free\nend_of_head\ngfc 0 0 1 0\ngfc 2 0 " << std::setprecision(17)
-        << -constants::kEarthJ2 / std::sqrt(5.) << " 0\n";
+        << std::setprecision(17)
+        << "product_type gravity_field\nnorm fully_normalized\nerrors no\nmax_degree 2\n"
+        << "earth_gravity_constant " << constants::kEarthMuM3S2 << '\n'
+        << "radius " << constants::kEarthEquatorialRadiusM << '\n'
+        << "tide_system tide_free\nend_of_head\ngfc 0 0 1 0\ngfc 2 0 "
+        << -constants::kEarthJ2 / std::sqrt(5.) << " 0\ngfc 2 1 0 0\ngfc 2 2 0 0\n";
     std::ofstream(config.cip_xys_file) << "58848 0 0 0\n58849 0 0 0\n58850 0 0 0\n";
+    // The 0.1 reader needs at least 78 characters per row. The 0.2 reader
+    // checks all 14 fields, including uncertainties for UT1 and LOD.
+    constexpr char orientation[] =
+        " I 0.000000 0.000000 0.000000 0.000000 I 0.0000000 0.0000000 0.0000 0.0000\n";
     std::ofstream(config.eop_finals_file)
-        << "19 12 31 58848.00 I 0.000000 0.000000 0.000000 0.000000 I 0.0000000 0.0000000 0.0000\n"
-           "20  1  1 58849.00 I 0.000000 0.000000 0.000000 0.000000 I 0.0000000 0.0000000 0.0000\n"
-           "20  1  2 58850.00 I 0.000000 0.000000 0.000000 0.000000 I 0.0000000 0.0000000 0.0000\n";
+        << "19 12 31 58848.00" << orientation << "20  1  1 58849.00" << orientation
+        << "20  1  2 58850.00" << orientation;
 
     auto stack = std::make_shared<af::PerturbationStack>();
     stack->add(std::make_unique<af::GravitySphPerturbationModel>(Model::Create(config)));

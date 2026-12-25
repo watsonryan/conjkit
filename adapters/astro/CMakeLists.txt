@@ -52,6 +52,9 @@ else()
           "${gravity}/tides/solid_earth_tide.cpp" "${gravity}/tides/solid_earth_tide_freqdep.cpp"
           "${gravity}/tides/pole_tide.cpp" "${gravity}/tides/constituent_tide.cpp"
           "${gravity}/tides/aod1b_tide.cpp")
+        if(EXISTS "${gravity}/icgem_reader.cpp")
+          target_sources(conjkit_astro PRIVATE "${gravity}/icgem_reader.cpp")
+        endif()
         target_link_libraries(conjkit_astro PRIVATE "${jpl_ephemeris}")
       endif()
     endif()
@@ -62,6 +65,13 @@ else()
   endif()
   if(ASTROFORCES_LIBRARY)
     target_link_libraries(conjkit_astro PUBLIC "${ASTROFORCES_LIBRARY}")
+    # Raw archives omit the spacecraft dependency carried by the 0.2 CMake target.
+    get_filename_component(astroforces_lib_dir "${ASTROFORCES_LIBRARY}" DIRECTORY)
+    find_library(ASTROFORCES_SC_LIBRARY NAMES astroforces_sc_props
+                 PATHS "${astroforces_lib_dir}" NO_DEFAULT_PATH NO_CACHE)
+    if(ASTROFORCES_SC_LIBRARY)
+      target_link_libraries(conjkit_astro PUBLIC "${ASTROFORCES_SC_LIBRARY}")
+    endif()
     if(ASTROFORCES_JPL_LIBRARY)
       target_link_libraries(conjkit_astro PRIVATE "${ASTROFORCES_JPL_LIBRARY}")
     endif()
@@ -74,7 +84,8 @@ if(CONJKIT_ASTRO_TESTS)
   add_executable(recoil recoil.cpp)
   if(recoil_dir)
     target_sources(recoil PRIVATE "${recoil_dir}/antenna_thrust_model.cpp"
-                                  "${recoil_dir}/antenna_thrust_perturbation.cpp")
+                                  "${recoil_dir}/antenna_thrust_perturbation.cpp"
+                                  "${ASTROFORCES_ROOT}/libs/sc-props/src/spacecraft.cpp")
   endif()
   target_link_libraries(recoil PRIVATE conjkit::astro)
   add_test(NAME adapter.astro.recoil COMMAND recoil)

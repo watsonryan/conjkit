@@ -30,17 +30,19 @@ cmake --build build/astro --parallel 2
 ctest --test-dir build/astro -V
 ```
 
-This builds the Astroforces perturbation stack from source and compiles its
-antenna recoil model into the test. Astrointegrator supplies RKF78 headers from
-its source or installation prefix. The build downloads nothing. Tested revisions
-were Astroforces `76ff83e` and Astrointegrator `e1ef077`.
+This builds the Astroforces perturbation stack from source and compiles the
+antenna recoil model and spacecraft geometry into the test. Astrointegrator
+supplies RKF78 headers from its source or installation prefix. The build
+downloads nothing. The adapter supports the Astroforces 0.1 and 0.2 layouts.
 
 For other force models, link their implementations into your application or set
 `ASTROFORCES_LIBRARY` to a full `astroforces_forces_core` library built from the
 same headers. A mismatched archive can link successfully and return invalid
 force data. With this option, `ASTROFORCES_ROOT` can also be an installation prefix
-containing `include/astroforces`. Supply `ASTROFORCES_JPL_LIBRARY` as the path to
-the matching `jpl_eph` library to enable the degree-two gravity test.
+containing `include/astroforces`. For Astroforces 0.2, keep the matching
+`astroforces_sc_props` library beside the force archive or supply its path
+with `ASTROFORCES_SC_LIBRARY`. Supply `ASTROFORCES_JPL_LIBRARY` as the path
+to the matching `jpl_eph` library to enable the degree-two gravity test.
 
 ### Reproduce the gravity test
 
@@ -48,8 +50,9 @@ To compile the spherical harmonic and tide implementations from source,
 add `-DASTROFORCES_DEPS_DIR=/path/to/astroforces/build/macos-debug/_deps`
 to the first configure command. This directory must contain `eigen-src`,
 `jpl_eph_ext-src` and `jpl_eph_ext-build` with a built JPL library. Omit
-`ASTROFORCES_LIBRARY` for this build. The test uses synthetic gravity and
-Earth orientation data.
+`ASTROFORCES_LIBRARY` for this build. CMake includes the separate ICGEM
+reader when present. The test uses a fully normalized synthetic field
+with only the monopole and J₂ active and synthetic Earth orientation data.
 
 ### Link an application
 
