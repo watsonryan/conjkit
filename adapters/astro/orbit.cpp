@@ -19,6 +19,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 #include <string>
 #include <system_error>
 
@@ -36,8 +37,8 @@ constexpr Instant origin{1'577'836'837'000'000'000};
 /// @brief Supply synthetic orientation and gravity files to the Astroforces file readers.
 /// @details An aligned rotation axis leaves a zonal field invariant under Earth rotation.
 /// The temporary directory is private to this run and contains no external data.
-/// @return A stack containing the monopole and fully normalized degree-two zonal term.
-std::shared_ptr<const af::PerturbationStack> gravity() {
+/// @return A model containing the monopole and fully normalized degree-two zonal term.
+std::shared_ptr<const astroforces::Model> gravity() {
     const auto path = fs::temp_directory_path() /
                       ("conjkit-j2-" +
                        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -72,17 +73,20 @@ std::shared_ptr<const af::PerturbationStack> gravity() {
         << "tide_system tide_free\nend_of_head\ngfc 0 0 1 0\ngfc 2 0 "
         << -constants::kEarthJ2 / std::sqrt(5.) << " 0\ngfc 2 1 0 0\ngfc 2 2 0 0\n";
     std::ofstream(config.cip_xys_file) << "58848 0 0 0\n58849 0 0 0\n58850 0 0 0\n";
-    // The 0.1 reader needs at least 78 characters per row. The 0.2 reader
-    // checks all 14 fields, including uncertainties for UT1 and LOD.
+    // Include all 14 IERS fields, including the UT1 and LOD uncertainties.
     constexpr char orientation[] =
         " I 0.000000 0.000000 0.000000 0.000000 I 0.0000000 0.0000000 0.0000 0.0000\n";
     std::ofstream(config.eop_finals_file)
         << "19 12 31 58848.00" << orientation << "20  1  1 58849.00" << orientation
         << "20  1  2 58850.00" << orientation;
 
-    auto stack = std::make_shared<af::PerturbationStack>();
-    stack->add(std::make_unique<af::GravitySphPerturbationModel>(Model::Create(config)));
-    return stack;
+    astroforces::Config forces;
+    auto gravity = Model::Create(config);
+    if (!gravity) throw std::runtime_error("Cannot load the synthetic gravity field");
+    forces.add("gravity", std::make_unique<af::GravitySphPerturbationModel>(std::move(gravity)));
+    auto model = astroforces::Model::load(std::move(forces));
+    if (!model) throw std::runtime_error(model.error().message);
+    return std::make_shared<const astroforces::Model>(std::move(*model));
 }
 
 /// @brief Evaluate a circular solution without an integrator or a force evaluation.

@@ -104,17 +104,12 @@ void advance(const Realization& sample, const Utc& utc, ode::IntegratorOptions& 
                                     {stage[3], stage[4], stage[5]},
                                     af::Frame::ECI,
                                     dcm};
-        const auto forces = sample.forces->evaluate({state, &sample.vehicle});
-        const auto& a = forces.total_acceleration_mps2;
+        const auto result =
+            sample.forces->evaluate({.state = state, .spacecraft = &sample.vehicle});
+        if (!result || result->contributions.empty()) throw mc::Error::source_failure;
+        const auto& a = result->acceleration_mps2;
         rate = {stage[3], stage[4], stage[5], a.x, a.y, a.z};
-        const bool failed = std::ranges::any_of(forces.contributions, [](const auto& term) {
-            const auto& acceleration = term.acceleration_mps2;
-            return term.status != af::Status::Ok ||
-                   !finite(Vec3{acceleration.x, acceleration.y, acceleration.z});
-        });
-        if (failed || forces.status != af::Status::Ok || forces.contributions.empty() ||
-            !finite(rate))
-            throw mc::Error::source_failure;
+        if (!finite(rate)) throw mc::Error::source_failure;
     };
     const auto result = ode::integrate_adaptive<ode::TableauRKF78>(rhs, 0., y, dt, options);
     if (result.status != ode::IntegratorStatus::Success || result.t != dt || !finite(result.y))

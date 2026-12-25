@@ -13,6 +13,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 using namespace std::chrono_literals;
@@ -39,13 +40,16 @@ void require(bool condition, const char* message) {
 
 /// @brief A body-fixed antenna pointing along inertial +Z. The force has no central component.
 /// @param watts Transmitted power in watts.
-/// @return The single-term force stack.
-std::shared_ptr<const af::PerturbationStack> recoil(double watts) {
-    auto stack = std::make_shared<af::PerturbationStack>();
+/// @return The single-term force model.
+std::shared_ptr<const astroforces::Model> recoil(double watts) {
+    astroforces::Config forces;
     using Antenna = af::AntennaThrustAccelerationModel;
-    stack->add(std::make_unique<af::AntennaThrustPerturbationModel>(Antenna{
-        {.transmit_power_w = watts, .direction_mode = af::AntennaThrustDirectionMode::BodyFixed}}));
-    return stack;
+    forces.add("recoil", std::make_unique<af::AntennaThrustPerturbationModel>(Antenna{
+                             {.transmit_power_w = watts,
+                              .direction_mode = af::AntennaThrustDirectionMode::BodyFixed}}));
+    auto model = astroforces::Model::load(std::move(forces));
+    if (!model) throw std::runtime_error(model.error().message);
+    return std::make_shared<const astroforces::Model>(std::move(*model));
 }
 
 /// @brief Set up two crossing paths with state uncertainty and a shared mass error.
@@ -69,7 +73,7 @@ astro::Plan crossing() {
         object.epoch = i ? at(-4) : at(-1);
         object.bounds = {1e-6, 1e-6};
         object.bounds_provenance = digest::sha256("synthetic quadratic recoil, 1 um test budget");
-        object.sample = [i, stack = recoil(i ? 80 : 120)](const mc::Draw& draw) {
+        object.sample = [i, model = recoil(i ? 80 : 120)](const mc::Draw& draw) {
             require(draw.normal.size() == 2, "expected two independent modes");
             const double dx = i ? 1.0 + 0.25 * std::tanh(draw.normal[0]) : 0.0;
             const double vy = i ? 7502.0 : 7500.0;
@@ -77,7 +81,7 @@ astro::Plan crossing() {
             // The relative Y coordinate is 2t - 1 m. The crossing is between output knots.
             sample.state = {{7e6 + dx, i ? -4.0 * vy - 1.0 : -vy, 0}, {0, vy, 0}};
             sample.vehicle.mass_kg = 2.0 + 0.1 * std::tanh(draw.normal[1]);
-            sample.forces = stack;
+            sample.forces = model;
             sample.attitude = [](astroforces::core::Epoch, const CartesianState&) {
                 return std::array<double, 9>{0, 0, 1, 1, 0, 0, 0, 1, 0};
             };
@@ -145,7 +149,7 @@ void check_failures(const mc::Draw& draw) {
             return result;
         };
     });
-    for (auto forces : {recoil(-1), std::make_shared<const af::PerturbationStack>()}) {
+    for (auto forces : {recoil(-1), std::shared_ptr<const astroforces::Model>{}}) {
         rejects([&](auto& p) {
             auto& sample = p.objects[1].sample;
             sample = [sample, forces](const mc::Draw& d) {

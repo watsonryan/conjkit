@@ -6,7 +6,7 @@
 #pragma once
 
 #include <conjkit/trajectory_mc.hpp>
-#include <astroforces/forces/core/perturbation.hpp>
+#include <astroforces/model.hpp>
 
 #include <array>
 #include <chrono>
@@ -27,8 +27,8 @@ using Attitude =
 struct Realization {
     CartesianState state{}; ///< Cartesian position and velocity in the object's inertial frame.
     astroforces::sc::SpacecraftProperties vehicle{}; ///< Sampled mass, coefficients and geometry.
-    std::shared_ptr<const astroforces::forces::PerturbationStack>
-        forces;        ///< All acceleration terms.
+    std::shared_ptr<const astroforces::Model>
+        forces;        ///< Loaded acceleration model shared across draws.
     Attitude attitude; ///< Required orientation at each force evaluation.
 };
 

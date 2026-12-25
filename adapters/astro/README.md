@@ -9,7 +9,7 @@ Use this optional C++ adapter when you have Cartesian states, vehicle
 parameters and a force model. `conjkit::astro::make_source` returns a
 callback that integrates both objects for each draw requested by
 `trajectory_mc::run`. Supply every acceleration term, including gravity,
-in the force stack. The adapter applies no maneuvers or state resets.
+in the force model. The adapter applies no maneuvers or state resets.
 
 The CLI and installed Conjkit libraries build independently of this
 adapter. For existing trajectories, use [paired realizations or joint
@@ -18,57 +18,43 @@ with any maneuver effects already present in the paths.
 
 ## Build
 
-From the Conjkit source directory, set these paths to an installed
-Conjkit package and local copies of the two upstream projects.
+Build with C++23, Conjkit 0.4, Astroforces 0.3 and Astrointegrator.
+From the Conjkit source directory, provide both installation prefixes
+and the Astrointegrator source or installation prefix.
 
 ```sh
 cmake -S adapters/astro -B build/astro -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_PREFIX_PATH=/path/to/conjkit-install \
-  -DASTROFORCES_ROOT=/path/to/astroforces \
+  -DCMAKE_PREFIX_PATH="/path/to/conjkit-install;/path/to/astroforces-install" \
   -DASTROINTEGRATOR_ROOT=/path/to/astrointegrator
 cmake --build build/astro --parallel 2
 ctest --test-dir build/astro -V
 ```
 
-This builds the Astroforces perturbation stack from source and compiles the
-antenna recoil model and spacecraft geometry into the test. Astrointegrator
-supplies RKF78 headers from its source or installation prefix. The build
-downloads nothing. The adapter supports the Astroforces 0.1 and 0.2 layouts.
+The adapter links `astroforces::model`. The antenna recoil test runs
+with the base package. CMake also enables the synthetic degree-two
+gravity test when `astroforces::gravity` is available. Provide Eigen 5
+and the matching JPL ephemeris dependency for this test.
 
-For other force models, link their implementations into your application or set
-`ASTROFORCES_LIBRARY` to a full `astroforces_forces_core` library built from the
-same headers. A mismatched archive can link successfully and return invalid
-force data. With this option, `ASTROFORCES_ROOT` can also be an installation prefix
-containing `include/astroforces`. For Astroforces 0.2, keep the matching
-`astroforces_sc_props` library beside the force archive or supply its path
-with `ASTROFORCES_SC_LIBRARY`. Supply `ASTROFORCES_JPL_LIBRARY` as the path
-to the matching `jpl_eph` library to enable the degree-two gravity test.
-
-### Reproduce the gravity test
-
-To compile the spherical harmonic and tide implementations from source,
-add `-DASTROFORCES_DEPS_DIR=/path/to/astroforces/build/macos-debug/_deps`
-to the first configure command. This directory must contain `eigen-src`,
-`jpl_eph_ext-src` and `jpl_eph_ext-build` with a built JPL library. Omit
-`ASTROFORCES_LIBRARY` for this build. CMake includes the separate ICGEM
-reader when present. The test uses a fully normalized synthetic field
-with only the monopole and J₂ active and synthetic Earth orientation data.
-
-### Link an application
-
-To use the adapter in a CMake application, add this directory with
-`add_subdirectory` and link `conjkit::astro`. Existing targets `conjkit::study`,
-`astroforces_forces_core` and `ode::ode` take precedence over paths.
+For a source build, add Conjkit, Astroforces and Astrointegrator to
+a parent project before `add_subdirectory(conjkit/adapters/astro)`.
+The adapter reuses `conjkit::study`, `astroforces::model` and `ode::ode`
+when present. Set `CONJKIT_ASTRO_TESTS=ON` to build the integration tests
+in a parent project. Link your application to `conjkit::astro`.
 
 ## Supply the model
 
-[recoil.cpp](recoil.cpp) is a complete two-object example. Both samplers receive
-the same draw. Use its normal coordinates for a joint state factor, shared
-environmental errors and individual vehicle parameters as appropriate. Sample
-each object's SI state at its own TAI epoch. Supply a positive mass, a nonempty
-force stack and an attitude function for every realization. The attitude matrix
-maps inertial axes into body axes by row. Its row dot products and determinant
-must agree with a proper rotation within `1e-10`.
+[recoil.cpp](recoil.cpp) is a complete two-object example. Populate an
+`astroforces::Config` with named forces and check `astroforces::Model::load`
+before sharing the immutable model across draws. Set `Realization::forces` to
+a `std::shared_ptr<const astroforces::Model>`. Each integration stage supplies
+the sampled spacecraft to the model.
+
+Both samplers receive the same draw. Use its normal coordinates for a joint
+state factor, shared environmental errors and individual vehicle parameters
+as appropriate. Sample each object's SI state at its own TAI epoch. Supply a
+positive mass, a nonempty force model and an attitude function for every
+realization. The attitude matrix maps inertial axes into body axes by row.
+Its row dot products and determinant must agree with a proper rotation within `1e-10`.
 
 Declare the same GCRF or EME2000 axes for both objects. Every force model must
 interpret Astroforces' ECI flag in those axes. The adapter performs no frame
