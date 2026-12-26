@@ -7,3 +7,9 @@
 /.cache/
 .DS_Store
 __pycache__/
+
+# Local plans and design notes
+superpowers/
+.superpowers/
+superpowers*.md
+.superpowers*.md
