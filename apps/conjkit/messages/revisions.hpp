@@ -34,16 +34,16 @@ struct Options {
 /// @brief One original observation and its separately computed quantities.
 struct Row {
     io::Cdm source;                           ///< Provider values in SI plus exact evidence.
-    std::optional<double> miss;               ///< Provider distance in meters, rounded for display.
-    std::optional<double> provider_pc;        ///< Rounded probability for comparison.
-    std::optional<double> radius;             ///< Combined HBR in meters, if known.
-    std::optional<double> creation_gap;       ///< Seconds since the preceding update.
-    std::optional<double> tca_shift;          ///< Change in reported TCA in seconds.
+    std::optional<double> miss{};             ///< Provider distance in meters, rounded for display.
+    std::optional<double> provider_pc{};      ///< Rounded probability for comparison.
+    std::optional<double> radius{};           ///< Combined HBR in meters, if known.
+    std::optional<double> creation_gap{};     ///< Seconds since the preceding update.
+    std::optional<double> tca_shift{};        ///< Change in reported TCA in seconds.
     bool gap{};                               ///< Creation interval exceeds the requested limit.
     std::string_view status{"provider_only"}; ///< Local estimate status or specific failure.
-    std::optional<encounter::Prepared> geometry; ///< Local straight-line solution.
-    std::optional<double> local_pc;              ///< Estimated disk probability.
-    std::optional<double> difference;            ///< Local minus reported Pc.
+    std::optional<encounter::Prepared> geometry{}; ///< Local straight-line solution.
+    std::optional<double> local_pc{};              ///< Estimated disk probability.
+    std::optional<double> difference{};            ///< Local minus reported Pc.
 };
 
 /// @brief Results to publish for a single message or a sequence of revisions.
