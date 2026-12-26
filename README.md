@@ -173,6 +173,7 @@ for the dependency graph, migration notes and narrower study headers.
 | `conjkit::io` | CDM, OEM, OCM and CSV readers and their adapters to the methods |
 | `conjkit::assessment` | Policy, evidence, history and audit |
 | `conjkit::study` | Study, pair and fleet services and the method catalog |
+| `conjkit::astro` | [Optional trajectory adapter](adapters/astro/README.md) for Astroforces and Astrointegrator |
 | `conjkit::encounter` | Encounter frame and projection |
 | `conjkit::digest` | Content digest |
 | `conjkit::core` | Shared types and reporting rules: `conjkit::types` and `conjkit::reporting` |

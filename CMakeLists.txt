@@ -16,6 +16,10 @@ include(CMakePackageConfigHelpers)
 option(CONJKIT_VALIDATION "Build optional plane and orbital validation drivers" OFF)
 option(CONJKIT_FLIGHT "Build without exceptions or RTTI and audit the reporting archive" OFF)
 option(CONJKIT_BUILD_CLI "Build the host study CLI and resolve its parser dependencies" OFF)
+option(CONJKIT_BUILD_ASTRO "Build and install the Astroforces trajectory adapter" OFF)
+if(CONJKIT_FLIGHT AND CONJKIT_BUILD_ASTRO)
+  message(FATAL_ERROR "CONJKIT_BUILD_ASTRO requires the full ground profile")
+endif()
 if(CONJKIT_FLIGHT AND CONJKIT_BUILD_CLI)
   message(FATAL_ERROR "CONJKIT_BUILD_CLI requires the full ground profile")
 endif()
@@ -55,6 +59,9 @@ conjkit_link_libraries()
 if(CONJKIT_BUILD_CLI)
   add_subdirectory(apps/conjkit)
 endif()
+if(CONJKIT_BUILD_ASTRO)
+  add_subdirectory(adapters/astro)
+endif()
 
 get_property(conjkit_install GLOBAL PROPERTY CONJKIT_INSTALL)
 set(conjkit_package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/conjkit")
@@ -73,6 +80,13 @@ install(TARGETS ${conjkit_install} EXPORT conjkitTargets
         FILE_SET HEADERS DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 install(EXPORT conjkitTargets FILE conjkitTargets.cmake NAMESPACE conjkit::
         DESTINATION "${conjkit_package_dir}")
+# Keep ordinary Conjkit consumers independent of the optional dynamics libraries.
+if(CONJKIT_BUILD_ASTRO)
+  install(TARGETS conjkit_astro EXPORT conjkitAstroTargets
+          ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+          FILE_SET HEADERS DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+  install(EXPORT conjkitAstroTargets NAMESPACE conjkit:: DESTINATION "${conjkit_package_dir}")
+endif()
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/conjkitConfig.cmake"
               "${CMAKE_CURRENT_BINARY_DIR}/conjkitConfigVersion.cmake"
         DESTINATION "${conjkit_package_dir}")

@@ -11,16 +11,33 @@ callback that integrates both objects for each draw requested by
 `trajectory_mc::run`. Supply every acceleration term, including gravity,
 in the force model. The adapter applies no maneuvers or state resets.
 
-The CLI and installed Conjkit libraries build independently of this
-adapter. For existing trajectories, use [paired realizations or joint
+The adapter is off by default. For existing trajectories, use [paired realizations or joint
 error factors](../../docs/advanced_pc.md#contact-over-a-time-window)
 with any maneuver effects already present in the paths.
 
 ## Build
 
-Build with C++23, Conjkit 0.4, Astroforces 0.3 and Astrointegrator.
-From the Conjkit source directory, provide both installation prefixes
-and the Astrointegrator source or installation prefix.
+To install the C++23 adapter with Conjkit, supply the Astroforces 0.3
+and Astrointegrator installation prefixes.
+
+```sh
+cmake -S . -B build/ground -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+  -DCONJKIT_BUILD_ASTRO=ON \
+  -DCMAKE_PREFIX_PATH="/path/to/astroforces-install;/path/to/astrointegrator-install"
+cmake --build build/ground --parallel 2
+cmake --install build/ground --prefix /path/to/conjkit-install
+```
+
+Consumers need the Conjkit and Astroforces prefixes. Only the adapter's
+implementation uses Astrointegrator headers.
+
+```cmake
+find_package(conjkit 0.4 CONFIG REQUIRED COMPONENTS astro)
+target_link_libraries(my_application PRIVATE conjkit::astro)
+```
+
+For a standalone test against an existing Conjkit installation, use
+the Astrointegrator source tree or its installation prefix.
 
 ```sh
 cmake -S adapters/astro -B build/astro -DCMAKE_BUILD_TYPE=Release \
@@ -35,11 +52,9 @@ with the base package. CMake also enables the synthetic degree-two
 gravity test when `astroforces::gravity` is available. Provide Eigen 5
 and the matching JPL ephemeris dependency for this test.
 
-For a source build, add Conjkit, Astroforces and Astrointegrator to
-a parent project before `add_subdirectory(conjkit/adapters/astro)`.
-The adapter reuses `conjkit::study`, `astroforces::model` and `ode::ode`
-when present. Set `CONJKIT_ASTRO_TESTS=ON` to build the integration tests
-in a parent project. Link your application to `conjkit::astro`.
+In a parent build, define `astroforces::model` and `ode::ode` before
+calling `add_subdirectory(conjkit)` with `CONJKIT_BUILD_ASTRO=ON`.
+Set `CONJKIT_ASTRO_TESTS=ON` to build the integration tests.
 
 ## Supply the model
 
