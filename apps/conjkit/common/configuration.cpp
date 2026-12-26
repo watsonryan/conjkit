@@ -40,10 +40,10 @@ bool has(const Args& args, std::string_view name) {
 /// @details Files cannot request browser launches or choose output paths.
 /// @param[in,out] args Command tokens augmented with applicable settings.
 void configure(Args& args) {
-    const auto pos = std::ranges::find(args, "--config");
-    if (pos == args.end()) return;
-    const Path path = argument(args, pos);
-    args.erase(pos, pos + 2);
+    const auto config_flag = std::ranges::find(args, "--config");
+    if (config_flag == args.end()) return;
+    const Path path = argument(args, config_flag);
+    args.erase(config_flag, config_flag + 2);
     if (args.empty() || has(args, "--config"))
         fail(Exit::usage, "supply one command and one --config");
     const yaml::Document config(path.string(), json::bytes(path));

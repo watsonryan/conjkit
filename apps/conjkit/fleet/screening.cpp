@@ -176,8 +176,11 @@ class Tiles {
             count,            ///< Number of original arcs including neighboring stencils.
             size;             ///< Compressed payload size in bytes.
     };
-    std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{std::tmpfile(),
-                                                             std::fclose}; ///< Scratch handle.
+    /// @brief Close the scratch file when the tile store is destroyed.
+    using FileCloser = decltype([](std::FILE* file) noexcept { std::fclose(file); });
+
+    /// @brief Scratch handle for compressed tiles.
+    std::unique_ptr<std::FILE, FileCloser> file_{std::tmpfile()};
     std::vector<Bytef> raw_;        ///< Uncompressed edges and arcs.
     std::vector<Bytef> compressed_; ///< Shared compression buffer.
     static_assert(std::is_trivially_copyable_v<tr::Arc> && std::is_trivially_copyable_v<Instant>);
