@@ -54,6 +54,8 @@ jobs:
     env:
       CXX: clang++-18
       CXXFLAGS: -stdlib=libc++
+      # Ubuntu builds the Clang 18 runtime against libstdc++. Conjkit uses libc++ for C++23.
+      LDFLAGS: -Wl,-lstdc++
     steps:
       - uses: actions/checkout@v4
       - name: Install Clang with libc++ and the fuzzing runtime

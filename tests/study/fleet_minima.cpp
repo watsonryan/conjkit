@@ -6,7 +6,11 @@
 #include "reporting/check.hpp"
 #include "study/local_minima.hpp"
 
+#include <array>
+#include <chrono>
 #include <cmath>
+#include <initializer_list>
+#include <utility>
 
 namespace {
 using namespace conjkit;
@@ -38,7 +42,7 @@ tr::Ledger path(std::initializer_list<std::array<int, 3>> samples,
         segment.frame = ReferenceFrame::gcrf;
         segment.profile = profile;
         const bool second = object == &b;
-        for (const auto [t, z, v] : samples)
+        for (const auto& [t, z, v] : samples)
             segment.samples.push_back(
                 {at(t),
                  {{7.e6 + (second ? 30. : 0.), 7500. * t, second ? double(z) : 0.},
@@ -67,7 +71,7 @@ int main() {
     const auto cubic = path({{0, -80, 66}, {10, 80, 66}});
     // Even when the sum is positive, both individual radii must be valid and the
     // screening sphere must enclose the combined hard body.
-    for (const auto [a, b] : {std::pair{-1., 6.}, {5., 0.}, {100., 101.}}) {
+    for (const auto& [a, b] : {std::pair{-1., 6.}, {5., 0.}, {100., 101.}}) {
         auto bad = request;
         bad.primary = HardBodyRadius{a};
         bad.secondary = HardBodyRadius{b};

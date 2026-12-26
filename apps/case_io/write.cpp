@@ -116,10 +116,10 @@ Object manifest(const Case& c, const study::PreparedStudy& prepared) {
                  {"max_trials", integer(spec.budget.max_trials)},
                  {"max_requests", integer(spec.budget.max_requests)},
                  {"decoder", q(io::decoder_revision)}};
-    if (const auto* p = std::get_if<st::Plane>(&spec.source)) {
-        const auto& x = p->moments;
+    if (const auto* plane = std::get_if<st::Plane>(&spec.source)) {
+        const auto& x = plane->moments;
         model["source"] = q("encounter_plane");
-        model["radius_m"] = number(p->radius_m);
+        model["radius_m"] = number(plane->radius_m);
         model["mean_m"] = list({number(x.mean_m[0]), number(x.mean_m[1])});
         model["covariance_m2"] = list(
             {list({number(x.xx_m2), number(x.xy_m2)}), list({number(x.xy_m2), number(x.yy_m2)})});
