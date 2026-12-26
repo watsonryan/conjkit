@@ -115,6 +115,7 @@ def check(tmp):
            if k in ("conj_id", "epoch", "obj1", "obj2", "Vrel", "min_range", "prob")})
     sparse = run(*args)
     assert sparse["pc_missing_reference"] == 1 and sparse["pc_compared"] == 0
+    assert sparse["sample"][0]["reference_pc"] is None and sparse["sample"][0]["actual_pc"] > 0
     assert sparse["metrics"]["position_error_1_m"]["max_abs"] is None
     assert sparse["complete"] and sparse["metrics"]["pc_abs_error"]["count"] == 0
     # Object 2's in-track direction is (0, 75, 1) / sqrt(5626).
@@ -128,6 +129,7 @@ def check(tmp):
     absent = run("benchmark", "tracss", "--results", rotated, "--reference", key,
                  "--covariance-units", "m2", code=4)
     assert absent["pc_missing_local"] == 1 and not absent["complete"]
+    assert absent["sample"][0]["actual_pc"] is None and absent["sample"][0]["reference_pc"] > 0
     assert absent["metrics"]["covariance_error_1_m2"]["max_abs"] < 1e-10
     write(dict(row, obj2_file="unrelated.csv"))
     score = run(*args, code=5)
@@ -137,6 +139,7 @@ def check(tmp):
     write(dict(row, prob="0"))
     zero = run(*args, code=5)
     assert zero["pc_threshold_flips"] == 1
+    assert zero["sample"][0]["reference_pc"] == 0
     assert all(t["above_only_local"] == 1 for t in zero["thresholds"])
     assert zero["metrics"]["pc_rel_error"]["count"] == 0
     assert zero["metrics"]["pc_abs_error"]["count"] == 1

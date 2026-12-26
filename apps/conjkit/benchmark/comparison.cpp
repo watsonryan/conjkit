@@ -197,7 +197,9 @@ json::Object benchmark_fleet(const Settings& settings,
         const auto& ids = r ? r->ids : a->ids;
         const auto status = !r ? "extra" : !a ? "missing" : "matched";
         std::array<std::optional<double>, names.size()> values{};
-        const auto actual = a ? a->pc : std::nullopt, reference = r ? r->pc : std::nullopt;
+        constexpr std::optional<double> no_pc;
+        const auto& actual = a ? a->pc : no_pc;
+        const auto& reference = r ? r->pc : no_pc;
         bool flip = false;
         if (!r)
             ++extra;
