@@ -63,7 +63,7 @@ jobs:
       - name: Build one fuzz target per decoder
         run: |
           cmake --preset fuzz -DCONJKIT_FUZZ_SECONDS=60
-          cmake --build --preset fuzz
+          bash .github/build.sh --preset fuzz
       - name: Fuzz each decoder for one minute
         run: ctest --preset fuzz
       - uses: actions/upload-artifact@v4
@@ -117,7 +117,7 @@ jobs:
       - name: Build with coverage instrumentation
         run: |
           cmake --preset coverage -DCONJKIT_DEPENDENCIES=FETCH
-          cmake --build --preset coverage
+          bash .github/build.sh --preset coverage
       - name: Run the tests and report line coverage by directory
         run: |
           python3 -B tools/coverage.py build/presets/coverage
@@ -212,7 +212,7 @@ jobs:
           fi
       - name: Build and test
         run: |
-          cmake --build --preset "$CONJKIT_PRESET"
+          bash .github/build.sh --preset "$CONJKIT_PRESET"
           ctest --preset "$CONJKIT_PRESET"
       - name: Check sparse and dense screening benchmark results
         if: matrix.mode == 'host'
